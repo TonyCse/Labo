@@ -1,0 +1,8 @@
+Model Information:
+* title:	Simple Lab Round Bottom Flask
+* source:	https://sketchfab.com/3d-models/simple-lab-round-bottom-flask-f3485f7acc44458997e77463f73b422b
+* author:	Lxnely_Andy (https://sketchfab.com/lxnely_andy)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works
