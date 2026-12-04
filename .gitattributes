@@ -1,0 +1,14 @@
+# Fins de ligne normalisées (dépôt LF, quel que soit l'OS)
+* text=auto eol=lf
+
+# Binaires
+*.glb binary
+*.bin binary
+*.pdf binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ico binary
