@@ -1,0 +1,44 @@
+import * as THREE from 'three';
+import { LIQUID_PALETTE } from '@/config/experience';
+
+// État runtime mutable partagé entre les composants du canvas (lu/écrit dans useFrame).
+// Volontairement hors React et hors zustand : il change à chaque frame.
+
+export const flaskRuntime = {
+  /** Centre du ballon en espace monde. */
+  ballCenter: new THREE.Vector3(0, -0.388, 0),
+  /** Matrice monde de la fiole (pour placer la brume au col). */
+  matrix: new THREE.Matrix4(),
+  /** Hauteur monde du centre de la surface libre. */
+  surfaceY: -0.49,
+  /** Niveau courant (relatif au centre du ballon) : animé à l'entrée en scène. */
+  fill: -0.6,
+  /** Pente de la surface (dh/dx, dh/dz) et sa vitesse : ressort amorti du ballottement. */
+  tilt: new THREE.Vector2(),
+  tiltVelocity: new THREE.Vector2(),
+  ripple: 0,
+  /** Ébullition (survol) lissée, 0 → 1. */
+  boil: 0,
+  /** Gerbe de bulles (clic / passage d'un mot), décroît vers 0. */
+  burst: 0,
+  /** Horloges des bulles et de la mousse (accélèrent avec l'ébullition). */
+  bubbleClock: 0,
+  foamClock: 0,
+  /** Couleurs du liquide (espace linéaire) : principale, profonde, claire, pastel (aurora). */
+  color: new THREE.Color(LIQUID_PALETTE[0]),
+  colorDeep: new THREE.Color(LIQUID_PALETTE[0]),
+  colorLight: new THREE.Color(LIQUID_PALETTE[0]),
+  colorPastel: new THREE.Color('#ffffff'),
+  /** Thème animé (0 clair → 1 sombre) et intensité du tube néon (scintillement). */
+  theme: 0,
+  neon: 0,
+  /** Recouvrement mot ↔ ballon (0–1), pour l'effet loupe du manifeste. */
+  wordOverlap: 0,
+  /** Hauteur de la fiole au-dessus de sa position de repos (ombre au sol). */
+  lift: 0,
+  /** Entrée en scène : apparition de la fiole puis remplissage (0 → 1, animés par GSAP). */
+  intro: 0,
+  introFill: 0,
+};
+
+export type FlaskRuntime = typeof flaskRuntime;

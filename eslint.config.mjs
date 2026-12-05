@@ -5,6 +5,12 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // Scène R3F : uniforms, attributs et objets three sont mutés dans useFrame (motif idiomatique
+  // de R3F, sans re-render). La règle « immutability » du React Compiler l'interdit à tort ici.
+  {
+    files: ["src/components/{canvas,flask,background,words}/**/*.{ts,tsx}"],
+    rules: { "react-hooks/immutability": "off" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

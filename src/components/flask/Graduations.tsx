@@ -1,0 +1,105 @@
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
+import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
+import { PALETTE } from '@/config/experience';
+import { useTuning } from '@/store/useTuning';
+import { FLASK_OUTER_PROFILE } from './flask.constants';
+import { flaskRuntime } from './flaskRuntime';
+import { flagGlassPass } from './glassPass';
+
+// Graduations gravées (moodboard) : traits horizontaux sur l'avant gauche du ballon.
+// Trait clair + filet sombre décalé dessous : lisible sur le liquide comme sur le fond blanc.
+
+const Y_MIN = -0.42;
+const PITCH = 0.076;
+const MARKS = 10;
+const PHI_START = -1.0;
+const PHI_LENGTH = 0.62;
+/** Abscisse angulaire du montant vertical (bord droit de la bande). */
+const PHI_SPINE = PHI_START + PHI_LENGTH - 0.028;
+const Y_TOP = Y_MIN + PITCH * MARKS;
+
+const f = (n: number) => n.toFixed(4);
+
+const VERTEX = /* glsl */ `
+varying vec3 vLocal;
+void main() {
+  vec3 p = position + normal * 0.0018;
+  vLocal = p;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+
+const FRAGMENT = /* glsl */ `
+uniform float uOpacity;
+uniform float uTheme;
+uniform float uGlassPass;
+uniform vec3 uInk;
+uniform vec3 uCyan;
+varying vec3 vLocal;
+
+// Trait horizontal d'epaisseur w centre en y = c, antialiase
+float hline(float y, float c, float w) {
+  float aa = fwidth(y) * 1.2;
+  return 1.0 - smoothstep(w - aa, w + aa, abs(y - c));
+}
+
+void main() {
+  if (uGlassPass > 0.5) discard;
+  float phi = atan(vLocal.x, vLocal.z);
+  float y = vLocal.y;
+  float k = clamp(floor((y - ${f(Y_MIN)}) / ${f(PITCH)} + 0.5), 0.0, ${f(MARKS)});
+  float c = ${f(Y_MIN)} + k * ${f(PITCH)};
+  bool major = mod(k, 2.0) < 0.5;
+  // Traits alignes sur le montant, plus longs pour les graduations principales
+  float len = major ? 0.42 : 0.2;
+  float span = smoothstep(${f(PHI_SPINE)} - len - 0.004, ${f(PHI_SPINE)} - len, phi)
+    * (1.0 - smoothstep(${f(PHI_SPINE)} - 0.002, ${f(PHI_SPINE)} + 0.002, phi));
+  float w = major ? 0.0032 : 0.0024;
+  float mark = hline(y, c, w) * span;
+  float shadow = hline(y, c - 0.0062, w * 0.8) * span;
+  float spine = (1.0 - smoothstep(0.0, fwidth(phi) * 1.5, abs(phi - ${f(PHI_SPINE)})))
+    * step(${f(Y_MIN)} - 0.004, y) * step(y, ${f(Y_TOP)} + 0.004);
+  mark = max(mark, spine * 0.8);
+  vec3 lightCol = mix(vec3(1.0), uCyan * 1.6, uTheme);
+  float a = mark * uOpacity;
+  float sa = shadow * uOpacity * 0.32 * (1.0 - uTheme);
+  vec3 col = mix(uInk, lightCol, a / max(a + sa, 1e-4));
+  gl_FragColor = vec4(col, clamp(a + sa, 0.0, 1.0));
+  #include <colorspace_fragment>
+}`;
+
+export function Graduations() {
+  const enabled = useTuning((s) => s.graduations.enabled);
+  const geometry = useMemo(() => {
+    const profile = FLASK_OUTER_PROFILE.filter(([, y]) => y >= Y_MIN - 0.03 && y <= Y_TOP + 0.03).map(
+      ([r, y]) => new THREE.Vector2(r, y),
+    );
+    return new THREE.LatheGeometry(profile, 48, PHI_START, PHI_LENGTH);
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  const { material, uniforms } = useShaderMaterial(() => ({
+    vertexShader: VERTEX,
+    fragmentShader: FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uOpacity: { value: 0.8 },
+      uTheme: { value: 0 },
+      uGlassPass: { value: 0 },
+      uInk: { value: new THREE.Color(PALETTE.ink) },
+      uCyan: { value: new THREE.Color(PALETTE.neonCyan) },
+    },
+  }));
+
+  useFrame(() => {
+    uniforms.uOpacity.value = useTuning.getState().graduations.opacity;
+    uniforms.uTheme.value = flaskRuntime.theme;
+  }, -1);
+
+  if (!enabled) return null;
+  return (
+    <mesh geometry={geometry} renderOrder={6} onBeforeRender={flagGlassPass} material={material} />
+  );
+}
