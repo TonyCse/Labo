@@ -8,6 +8,7 @@ import { GlassFilters } from '@/components/ui/GlassFilters';
 import { Header } from '@/components/ui/Header';
 import { Loader } from '@/components/ui/Loader';
 import { Providers } from '@/components/ui/Providers';
+import { SmoothScroll } from '@/components/ui/SmoothScroll';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
             Aller au contenu
           </a>
           <GlassFilters />
+          <SmoothScroll />
           <ExperienceClient />
           <Header />
           {children}

@@ -33,12 +33,15 @@ export const LIQUID_FORMULAS = [
 
 export const LIQUID_PALETTE = LIQUID_FORMULAS.map((formula) => formula.color);
 
-/** Mots du manifeste (placeholders) et couleur que prend le liquide à leur passage. */
+/**
+ * Mots du manifeste (placeholders), couleur que prend le liquide à leur passage et phrase
+ * d'accompagnement (texte DOM, lisible par tous). Lettres latines uniquement (police troika).
+ */
 export const MANIFESTO_WORDS = [
-  { text: 'CRÉATIF', color: '#FF2E9A' },
-  { text: 'ENGAGÉ', color: '#39E75F' },
-  { text: 'CURIEUX', color: '#18C5F0' },
-  { text: 'AUDACIEUX', color: '#9B5CFF' },
+  { text: 'CRÉATIF', color: '#FF2E9A', line: 'Des idées qui pétillent, jamais des formules toutes faites.' },
+  { text: 'ENGAGÉ', color: '#39E75F', line: 'Des marques qui prennent position, et le temps de bien faire.' },
+  { text: 'CURIEUX', color: '#18C5F0', line: 'On teste, on mesure, on recommence : c’est ça, un labo.' },
+  { text: 'AUDACIEUX', color: '#9B5CFF', line: 'Les mélanges improbables donnent les plus belles réactions.' },
 ] as const;
 
 /** Hauteur de défilement par mot (en vh) dans la section épinglée du manifeste. */
@@ -220,6 +223,23 @@ export const TUNING_DEFAULTS = {
   intro: {
     /** Durée de l'entrée en scène (montée de la fiole puis remplissage). */
     duration: 2.6,
+  },
+  words: {
+    /** Profondeur du plan des mots (derrière le ballon, devant les panneaux). */
+    depth: -1.25,
+    /** Largeur occupée par un mot (part de l'écran), paysage / portrait ; hauteur max. */
+    widthFill: 0.8,
+    widthFillPortrait: 0.92,
+    maxHeight: 0.2,
+    /** Effet loupe : surcroît d'épaisseur et d'indice du verre quand un mot traverse le ballon. */
+    magnify: 0.18,
+    magnifyIor: 0.02,
+    /** Pendant la traversée : moins de flou et d'aberration, pour que les lettres restent lisibles. */
+    clarity: 0.75,
+    /** Le liquide s'éclaircit au passage du mot (on le devine au travers). */
+    liquidReveal: 0.24,
+    /** Secousse au changement de mot. */
+    impulse: 0.55,
   },
   neon: {
     offset: 0.012,

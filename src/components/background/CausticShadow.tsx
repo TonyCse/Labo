@@ -112,7 +112,7 @@ export function CausticShadow() {
   }, -1);
 
   return (
-    <mesh position={[0, REST_BOTTOM_Y - tuningGap, 0]} rotation-x={-Math.PI / 2} renderOrder={-100} material={material}>
+    <mesh position={[0, REST_BOTTOM_Y - tuningGap, 0]} rotation-x={-Math.PI / 2} renderOrder={-450} material={material}>
       <planeGeometry args={[SIZE, SIZE]} />
     </mesh>
   );

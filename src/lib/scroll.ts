@@ -1,0 +1,55 @@
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import Lenis from 'lenis';
+
+// Défilement doux (Lenis) cadencé par le ticker GSAP, qui alimente ScrollTrigger.
+// Les valeurs qui changent à chaque frame vivent dans `scrollRuntime` (lu dans useFrame),
+// jamais dans un état React.
+
+export const scrollRuntime = {
+  /** Vitesse de défilement lissée par Lenis (px par frame, signée). */
+  velocity: 0,
+  /**
+   * Progression du manifeste en « mots » : 0 quand la section touche le haut de l'écran,
+   * i quand le mot i commence sa traversée. Négative avant la section.
+   */
+  manifesto: -1,
+};
+
+let lenis: Lenis | null = null;
+let registered = false;
+
+export function registerScrollPlugins() {
+  if (registered) return;
+  gsap.registerPlugin(ScrollTrigger);
+  registered = true;
+}
+
+export function getLenis() {
+  return lenis;
+}
+
+/** Démarre Lenis ; renvoie la fonction de nettoyage. Lenis respecte prefers-reduced-motion. */
+export function initSmoothScroll(): () => void {
+  registerScrollPlugins();
+  const instance = new Lenis({ lerp: 0.1, anchors: true, stopInertiaOnNavigate: true });
+  lenis = instance;
+  const onScroll = () => {
+    scrollRuntime.velocity = instance.velocity;
+    ScrollTrigger.update();
+  };
+  instance.on('scroll', onScroll);
+  const tick = (time: number) => {
+    instance.raf(time * 1000);
+    // Lenis ne signale pas l'arrêt : la vitesse retombe d'elle-même
+    if (!instance.isScrolling) scrollRuntime.velocity *= 0.85;
+  };
+  gsap.ticker.add(tick);
+  gsap.ticker.lagSmoothing(0);
+  return () => {
+    gsap.ticker.remove(tick);
+    instance.destroy();
+    lenis = null;
+    scrollRuntime.velocity = 0;
+  };
+}

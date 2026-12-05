@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mix, organicNoise } from '@/lib/math';
+import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { Bubbles } from './Bubbles';
@@ -76,6 +77,7 @@ export function Flask() {
     smoothAcc: new THREE.Vector3(),
     prevRoll: 0,
     prevRollVelocity: 0,
+    scroll: 0,
     initialized: false,
   });
 
@@ -136,10 +138,16 @@ export function Flask() {
     s.kickVelocity += (-kw * kw * s.kick - 2 * 0.16 * kw * s.kickVelocity) * dt;
     s.kick += s.kickVelocity * dt;
 
+    // Défilement : la fiole bascule légèrement avec la vitesse, le liquide en garde l'inertie
+    const scrollLean = THREE.MathUtils.clamp(scrollRuntime.velocity / 60, -1, 1) * moving;
+    const previousScroll = s.scroll;
+    s.scroll = THREE.MathUtils.damp(s.scroll, scrollLean, 5, dt);
+    flaskRuntime.tiltVelocity.y += (s.scroll - previousScroll) * 1.6;
+
     const intro = easeOutCubic(flaskRuntime.intro);
     group.position.set(drift, bob - (1 - intro) * 0.6, 0);
     group.rotation.set(
-      -s.look.y * look * 0.45 + (1 - intro) * 0.2,
+      -s.look.y * look * 0.45 + (1 - intro) * 0.2 + s.scroll * 0.14,
       s.look.x * look,
       sway - s.look.x * look * 0.4 + s.kick * 0.32 + (1 - intro) * -0.12,
     );

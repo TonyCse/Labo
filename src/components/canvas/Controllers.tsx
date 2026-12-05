@@ -8,6 +8,7 @@ import { createOklchMix, parseRgb, rgbToThree, shadeOklch, toHex, towards } from
 import { easeInOutCubic } from '@/lib/math';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
+import { sceneHoldsReleased } from './readiness';
 
 /** Écrit la couleur du liquide et ses dérivées (profonde, claire, pastel pour l'aurora). */
 function applyLiquidColor(rgb: Rgb) {
@@ -126,7 +127,8 @@ export function SceneReady() {
     let frame = 0;
     // Développement : scène inspectable depuis la console et les scripts de capture
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __three: { gl, scene, camera } });
-    gl.compileAsync(scene, camera)
+    sceneHoldsReleased()
+      .then(() => (cancelled ? undefined : gl.compileAsync(scene, camera)))
       .catch(() => undefined)
       .then(() => {
         if (cancelled) return;

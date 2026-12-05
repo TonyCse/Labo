@@ -14,6 +14,7 @@ type TransmissionMaterial = THREE.MeshPhysicalMaterial & {
   chromaticAberration: number;
   distortion: number;
   temporalDistortion: number;
+  anisotropicBlur: number;
 };
 
 /**
@@ -49,20 +50,22 @@ export function FlaskGlass() {
     glassPass.mesh = mesh.current;
     glassPass.material = m;
     const t = useTuning.getState().glass;
+    const words = useTuning.getState().words;
     const boil = flaskRuntime.boil;
     const overlap = flaskRuntime.wordOverlap;
     const dt = Math.min(delta, 1 / 30);
     // Ébullition : miroitement (distorsion, aberration) ; mot dans le ballon : effet loupe
-    live.current.thickness = THREE.MathUtils.damp(live.current.thickness, t.thickness * (1 + overlap * 0.7), 6, dt);
+    live.current.thickness = THREE.MathUtils.damp(live.current.thickness, t.thickness * (1 + overlap * words.magnify), 6, dt);
     live.current.aberration = THREE.MathUtils.damp(
       live.current.aberration,
-      t.chromaticAberration + t.hoverAberration * boil + overlap * 0.05,
+      (t.chromaticAberration + t.hoverAberration * boil) * (1 - overlap * words.clarity),
       5,
       dt,
     );
-    live.current.ior = t.ior + overlap * 0.08;
+    live.current.ior = t.ior + overlap * words.magnifyIor;
     m.distortion = t.distortion * (1 + boil * 1.4);
     m.temporalDistortion = t.temporalDistortion * (1 + boil * 3);
+    m.anisotropicBlur = t.anisotropicBlur * (1 - overlap * words.clarity);
     m.envMapIntensity = t.envMapIntensity * (1 - flaskRuntime.theme * 0.25);
   }, -1);
 

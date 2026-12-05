@@ -8,6 +8,7 @@ import { Aurora } from '@/components/background/Aurora';
 import { CausticShadow } from '@/components/background/CausticShadow';
 import { FlutedPanels } from '@/components/background/FlutedPanels';
 import { Stars } from '@/components/background/Stars';
+import { ManifestoWords } from '@/components/words/ManifestoWords';
 import { Flask } from '@/components/flask/Flask';
 import { preloadFlaskModel } from '@/components/flask/FlaskModel';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
@@ -49,6 +50,7 @@ export default function Experience() {
         <Aurora />
         <Stars />
         <FlutedPanels />
+        <ManifestoWords />
         <Flask />
         <CausticShadow />
         <Controllers />

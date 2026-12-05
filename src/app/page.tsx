@@ -1,3 +1,4 @@
+import { Manifesto } from '@/components/sections/Manifesto';
 import { FormulaLabel, ShakeButton } from '@/components/ui/HeroControls';
 
 /** Annotation de laboratoire reliée à la fiole par un filet (décor, ignorée des lecteurs d'écran). */
@@ -58,6 +59,32 @@ export default function Home() {
           <span className="relative h-10 w-px overflow-hidden bg-[var(--fg-faint)]">
             <span className="absolute inset-x-0 top-0 h-1/2 animate-[scroll-cue_2.4s_var(--ease-glass)_infinite] bg-[var(--fg)]" />
           </span>
+        </div>
+      </section>
+
+      <Manifesto />
+
+      {/* Fin provisoire du parcours : les scènes 3 à 5 (recette, explosion, nouvel univers) arrivent */}
+      <section id="suite" aria-labelledby="suite-title" className="relative flex h-svh min-h-[560px] items-end">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-[34rem]">
+            <p className="micro mb-4">Exp. 002 — En cours de formulation</p>
+            <h2
+              id="suite-title"
+              className="font-display text-[clamp(1.8rem,3.6vw,3rem)] font-semibold leading-[1.04] tracking-[-0.045em] text-balance"
+            >
+              La recette arrive bientôt.
+            </h2>
+            <p className="mt-4 max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:text-[1.05rem]">
+              Ingrédients, dosage, réaction : la suite de l’expérience se prépare au labo.
+            </p>
+          </div>
+          <a href="#top" className="glass glass--pill glass-button self-start lg:self-end" data-ui>
+            Revenir au début
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </a>
         </div>
       </section>
     </main>

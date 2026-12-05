@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { FLASK } from '@/components/flask/flask.constants';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
+import { viewRuntime } from './viewRuntime';
 
 /**
  * Remet `autoClear` à vrai en début de frame : postprocessing le force à false,
@@ -41,6 +42,11 @@ function CameraRig() {
     camera.position.y = THREE.MathUtils.damp(camera.position.y, state.pointer.y * k * 0.6 - lift, 2.5, delta);
     camera.position.z = THREE.MathUtils.damp(camera.position.z, distance, 4, delta);
     camera.lookAt(0, -lift, 0);
+    viewRuntime.targetY = -lift;
+    viewRuntime.distance = camera.position.z;
+    viewRuntime.aspect = aspect;
+    viewRuntime.portrait = portrait;
+    viewRuntime.tanHalfFov = tanHalf;
   }, -10);
   return null;
 }

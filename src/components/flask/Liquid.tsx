@@ -46,7 +46,8 @@ export function syncLiquidUniforms(u: LiquidUniforms, time: number) {
   u.uDeep.value.copy(flaskRuntime.colorDeep);
   u.uLight.value.copy(flaskRuntime.colorLight);
   u.uRadius.value = FLASK.ball.innerRadius * tuning.radiusRatio;
-  u.uOpacity.value = tuning.opacity;
+  // Un mot traverse le ballon : le liquide s'éclaircit pour le laisser deviner
+  u.uOpacity.value = tuning.opacity * (1 - flaskRuntime.wordOverlap * useTuning.getState().words.liquidReveal);
   u.uFresnelPower.value = tuning.fresnelPower;
   u.uMeniscusWidth.value = tuning.meniscusWidth;
   u.uMeniscusIntensity.value = tuning.meniscusIntensity;
