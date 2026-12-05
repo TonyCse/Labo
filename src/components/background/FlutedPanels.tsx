@@ -114,6 +114,10 @@ function Panel({ index }: { index: number }) {
     if (mesh.current) {
       // Flottaison lente, décalée d'une dalle à l'autre
       const t = state.clock.elapsedTime * 0.22 + config.phase;
+      // Entrée dans le tunnel : les dalles s'écartent comme des portes coulissantes
+      const open = Math.pow(flaskRuntime.space, 1.4);
+      mesh.current.visible = open < 0.995;
+      mesh.current.position.x = config.position[0] + Math.sign(config.position[0]) * open * 4.2;
       mesh.current.position.y = config.position[1] + (reduced ? 0 : Math.sin(t) * 0.05);
       mesh.current.rotation.y = config.rotationY + (reduced ? 0 : Math.sin(t * 0.7) * 0.025);
     }

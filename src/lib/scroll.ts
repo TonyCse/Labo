@@ -19,6 +19,11 @@ export const scrollRuntime = {
    * atteint le haut. Négative avant.
    */
   recipe: -1,
+  /**
+   * Progression du tunnel en écrans : 0 quand son haut touche le bas de l'écran, 1 quand il
+   * atteint le haut (début de la traversée épinglée). Négative avant.
+   */
+  tunnel: -1,
 };
 
 let lenis: Lenis | null = null;

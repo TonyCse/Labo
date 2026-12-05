@@ -62,6 +62,18 @@ export function shadeOklch(color: Rgb | string, deltaL: number, deltaC = 0): Rgb
   });
 }
 
+/** Variante d'une couleur en OKLCH : rotation de teinte (degrés), luminance et chroma fixées si données. */
+export function hueShift(color: Rgb | string, degrees: number, lightness?: number, chroma?: number): Rgb {
+  const c = toOklch(color);
+  if (!c) throw new Error('Couleur invalide');
+  return asRgb({
+    mode: 'oklch',
+    l: lightness ?? c.l,
+    c: chroma ?? c.c,
+    h: (((c.h ?? 0) + degrees) % 360 + 360) % 360,
+  });
+}
+
 /** Mélange OKLCH vers le blanc (pastel) ou vers une autre teinte. */
 export function towards(color: Rgb | string, target: string, t: number): Rgb {
   return asRgb(interpolate([color, target], 'oklch')(t));

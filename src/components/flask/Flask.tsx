@@ -167,7 +167,10 @@ export function Flask() {
     flaskRuntime.tiltVelocity.y += (s.scroll - previousScroll) * 1.6;
 
     const intro = easeOutCubic(flaskRuntime.intro);
-    group.position.set(drift, bob - (1 - intro) * 0.6, 0);
+    // Tunnel : la fiole part devant nous vers la lumière du fond, puis disparaît
+    const depart = flaskRuntime.depart;
+    group.visible = depart < 0.985;
+    group.position.set(drift, bob - (1 - intro) * 0.6, -Math.pow(depart, 1.6) * tuning.tunnel.flaskDistance);
     group.rotation.set(
       -s.look.y * look * 0.45 + (1 - intro) * 0.2 + s.scroll * 0.14,
       s.look.x * look,

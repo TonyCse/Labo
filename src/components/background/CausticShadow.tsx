@@ -1,4 +1,5 @@
 import { useFrame } from '@react-three/fiber';
+import { useRef } from 'react';
 import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
 import { FLASK } from '@/components/flask/flask.constants';
@@ -95,16 +96,21 @@ export function CausticShadow() {
 
   const tuningGap = useTuning((s) => s.caustic.gap);
 
+  const mesh = useRef<THREE.Mesh>(null);
+
   useFrame((state) => {
     const tuning = useTuning.getState().caustic;
     const u = uniforms;
+    // L'ombre s'efface quand la fiole quitte le sol pour le tunnel
+    const fade = 1 - THREE.MathUtils.smoothstep(flaskRuntime.space, 0, 0.6);
+    if (mesh.current) mesh.current.visible = fade > 0.001;
     u.uCenter.value.set(flaskRuntime.ballCenter.x, flaskRuntime.ballCenter.z);
     u.uRadius.value = tuning.radius;
     u.uSoftness.value = tuning.softness;
     // Hauteur au-dessus de la position de repos : ombre plus large et plus douce
     u.uLift.value = Math.max(0, flaskRuntime.lift + 0.1);
-    u.uOpacity.value = tuning.opacity * THREE.MathUtils.smoothstep(flaskRuntime.intro, 0.2, 1);
-    u.uStrength.value = tuning.strength * (0.35 + 0.65 * flaskRuntime.introFill);
+    u.uOpacity.value = tuning.opacity * THREE.MathUtils.smoothstep(flaskRuntime.intro, 0.2, 1) * fade;
+    u.uStrength.value = tuning.strength * (0.35 + 0.65 * flaskRuntime.introFill) * fade;
     u.uTime.value = state.clock.elapsedTime * tuning.speed;
     u.uTheme.value = flaskRuntime.theme;
     u.uColor.value.copy(flaskRuntime.color);
@@ -112,7 +118,7 @@ export function CausticShadow() {
   }, -1);
 
   return (
-    <mesh position={[0, REST_BOTTOM_Y - tuningGap, 0]} rotation-x={-Math.PI / 2} renderOrder={-450} material={material}>
+    <mesh ref={mesh} position={[0, REST_BOTTOM_Y - tuningGap, 0]} rotation-x={-Math.PI / 2} renderOrder={-450} material={material}>
       <planeGeometry args={[SIZE, SIZE]} />
     </mesh>
   );

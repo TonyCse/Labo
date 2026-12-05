@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
-import { LIQUID_PALETTE, MANIFESTO_WORDS, type QualityTier, type ThemeName } from '@/config/experience';
+import { LIQUID_PALETTE, MANIFESTO_WORDS, RECIPE_INGREDIENTS, type QualityTier, type ThemeName } from '@/config/experience';
 import { mixOklch } from '@/lib/oklch';
 import { useTuning } from './useTuning';
 
-/** Scènes du parcours (storyboard). hero, manifesto et recipe sont implémentées. */
+/** Scènes du parcours (storyboard). hero, manifesto, recipe et tunnel sont implémentées. */
 export type Phase = 'hero' | 'manifesto' | 'recipe' | 'explosion' | 'tunnel' | 'universe';
 
 /** Ingrédient de la recette (scène 3). */
@@ -25,6 +25,8 @@ export interface LabState {
   quality: QualityTier;
   reducedMotion: boolean;
   debug: boolean;
+  /** WebGL2 disponible (null tant que le test n'a pas eu lieu). */
+  webgl: boolean | null;
   /** Progression du chargement (0–100), relayée depuis le canvas. */
   loadProgress: number;
   /** Modèle chargé et shaders compilés. */
@@ -77,8 +79,11 @@ interface LabActions {
   pourIngredient: (ingredient: Ingredient, instant?: boolean) => void;
   /** La goutte la plus ancienne touche le liquide : mélange, niveau, éclaboussure. */
   landIngredient: () => void;
-  /** « J'ai fini mon expérience » : fige la couleur de la recette. */
-  finishRecipe: () => void;
+  /**
+   * « J'ai fini mon expérience » : fige la couleur de la recette. `fillIfEmpty` (entrée dans le
+   * tunnel sans validation) : une fiole vide reçoit tous les ingrédients.
+   */
+  finishRecipe: (fillIfEmpty?: boolean) => void;
   /** Vide la fiole : retour à l'eau claire. */
   resetRecipe: () => void;
 }
@@ -122,6 +127,7 @@ export const useLab = create<Lab>()(
     quality: 'high',
     reducedMotion: false,
     debug: false,
+    webgl: null,
     loadProgress: 0,
     ready: false,
     introDone: false,
@@ -195,10 +201,14 @@ export const useLab = create<Lab>()(
       refreshLiquid(get, set);
       if (!state.reducedMotion) state.shake(useTuning.getState().recipe.splashImpulse);
     },
-    finishRecipe: () => {
+    finishRecipe: (fillIfEmpty = false) => {
       const state = get();
-      if (state.recipe.length === 0 || state.recipeColor) return;
-      set({ mixed: state.recipe.length, recipeColor: mixOklch(state.recipe.map((item) => item.color)) });
+      if (state.recipeColor || (state.recipe.length === 0 && !fillIfEmpty)) return;
+      const recipe =
+        state.recipe.length > 0
+          ? state.recipe
+          : RECIPE_INGREDIENTS.map(({ id, label, color }) => ({ id, label, color }));
+      set({ recipe, mixed: recipe.length, recipeColor: mixOklch(recipe.map((item) => item.color)) });
       refreshLiquid(get, set);
       if (!state.reducedMotion) state.shake(useTuning.getState().recipe.finishImpulse);
     },

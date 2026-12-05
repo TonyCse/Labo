@@ -8,7 +8,7 @@ import { ThemeToggle } from './ThemeToggle';
 const LINKS = [
   { href: '#manifeste', label: 'Manifeste', index: '01' },
   { href: '#recette', label: 'La recette', index: '02' },
-  { href: null, label: 'Explosion', index: '03' },
+  { href: '#tunnel', label: 'La réaction', index: '03' },
   { href: null, label: 'Contact', index: '04' },
 ] as const;
 

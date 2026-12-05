@@ -29,9 +29,20 @@ export const flaskRuntime = {
   colorDeep: new THREE.Color(LIQUID_PALETTE[0]),
   colorLight: new THREE.Color(LIQUID_PALETTE[0]),
   colorPastel: new THREE.Color('#ffffff'),
-  /** Thème animé (0 clair → 1 sombre) et intensité du tube néon (scintillement). */
+  /**
+   * Thème effectif (0 clair → 1 sombre) et intensité du tube néon : le choix de l'utilisateur
+   * (animé, avec scintillement), forcé vers le sombre dans l'espace du tunnel.
+   */
   theme: 0,
   neon: 0,
+  userTheme: 0,
+  userNeon: 0,
+  /** Passage dans l'espace (0 → 1) à l'entrée du tunnel, d'après le défilement. */
+  space: 0,
+  /** Départ de la fiole vers la lumière au bout du tunnel (0 → 1). */
+  depart: 0,
+  /** Éclair de l'explosion (1 → 0) : bloom renforcé. */
+  flash: 0,
   /** Recouvrement mot ↔ ballon (0–1), pour l'effet loupe du manifeste. */
   wordOverlap: 0,
   /** Part d'eau claire (lissée) : le liquide devient translucide quand la fiole est vidée. */

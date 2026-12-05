@@ -53,6 +53,8 @@ export function ExperienceClient() {
   }, [reducedMotion]);
 
   useEffect(() => {
+    if (webgl === null) return;
+    useLab.setState({ webgl });
     // Sans WebGL : le loader n'a rien à attendre
     if (webgl === false) useLab.setState({ ready: true, introDone: true, loadProgress: 100 });
   }, [webgl]);

@@ -3,9 +3,12 @@ import { useFrame, useThree } from '@react-three/fiber';
 import gsap from 'gsap';
 import { useEffect, useRef } from 'react';
 import type { Rgb } from 'culori/fn';
+import type * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
+import { departFactor, smoothstep, spaceFactor } from '@/components/tunnel/tunnelTimeline';
 import { createOklchMix, parseRgb, rgbToThree, shadeOklch, toHex, towards } from '@/lib/colors';
 import { easeInOutCubic } from '@/lib/math';
+import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { sceneHoldsReleased } from './readiness';
@@ -60,12 +63,12 @@ function LiquidColorController() {
   return null;
 }
 
-/** Bascule clair / sombre : fondu du décor puis allumage du tube néon (scintillement). */
+/** Bascule clair / sombre choisie : fondu du décor puis allumage du tube néon (scintillement). */
 function ThemeController() {
   useEffect(() => {
     const dark = document.documentElement.dataset.theme === 'dark' || useLab.getState().theme === 'dark';
-    flaskRuntime.theme = dark ? 1 : 0;
-    flaskRuntime.neon = dark ? 1 : 0;
+    flaskRuntime.userTheme = dark ? 1 : 0;
+    flaskRuntime.userNeon = dark ? 1 : 0;
     let timeline: gsap.core.Timeline | null = null;
     const unsubscribe = useLab.subscribe(
       (s) => s.theme,
@@ -74,29 +77,29 @@ function ThemeController() {
         const reduced = useLab.getState().reducedMotion;
         timeline = gsap.timeline();
         if (theme === 'dark') {
-          timeline.to(flaskRuntime, { theme: 1, duration: reduced ? 0.25 : 1.1, ease: 'power2.inOut' }, 0);
+          timeline.to(flaskRuntime, { userTheme: 1, duration: reduced ? 0.25 : 1.1, ease: 'power2.inOut' }, 0);
           if (reduced) {
-            timeline.to(flaskRuntime, { neon: 1, duration: 0.25 }, 0);
+            timeline.to(flaskRuntime, { userNeon: 1, duration: 0.25 }, 0);
           } else {
-            timeline.set(flaskRuntime, { neon: 0 }, 0);
+            timeline.set(flaskRuntime, { userNeon: 0 }, 0);
             // Allumage d'un tube néon : deux ratés puis pleine intensité
             timeline.to(
               flaskRuntime,
               {
                 keyframes: [
-                  { neon: 1, duration: 0.05 },
-                  { neon: 0.12, duration: 0.09 },
-                  { neon: 0.85, duration: 0.05 },
-                  { neon: 0.3, duration: 0.14 },
-                  { neon: 1, duration: 0.3, ease: 'power2.out' },
+                  { userNeon: 1, duration: 0.05 },
+                  { userNeon: 0.12, duration: 0.09 },
+                  { userNeon: 0.85, duration: 0.05 },
+                  { userNeon: 0.3, duration: 0.14 },
+                  { userNeon: 1, duration: 0.3, ease: 'power2.out' },
                 ],
               },
               0.55,
             );
           }
         } else {
-          timeline.to(flaskRuntime, { neon: 0, duration: reduced ? 0.2 : 0.35, ease: 'power2.in' }, 0);
-          timeline.to(flaskRuntime, { theme: 0, duration: reduced ? 0.25 : 1, ease: 'power2.inOut' }, 0.1);
+          timeline.to(flaskRuntime, { userNeon: 0, duration: reduced ? 0.2 : 0.35, ease: 'power2.in' }, 0);
+          timeline.to(flaskRuntime, { userTheme: 0, duration: reduced ? 0.25 : 1, ease: 'power2.inOut' }, 0.1);
         }
       },
     );
@@ -105,6 +108,22 @@ function ThemeController() {
       timeline?.kill();
     };
   }, []);
+  return null;
+}
+
+/**
+ * Thème effectif : choix de l'utilisateur, forcé vers le sombre dans l'espace du tunnel
+ * (ciel nocturne, étoiles, néon et bloom même en mode clair). Avant tout lecteur du thème.
+ */
+function SpaceController() {
+  useFrame(() => {
+    const progress = scrollRuntime.tunnel;
+    const space = spaceFactor(progress);
+    flaskRuntime.space = space;
+    flaskRuntime.depart = departFactor(progress);
+    flaskRuntime.theme = Math.max(flaskRuntime.userTheme, space);
+    flaskRuntime.neon = Math.max(flaskRuntime.userNeon, smoothstep(space, 0.45, 1));
+  }, -9);
   return null;
 }
 
@@ -127,8 +146,22 @@ export function SceneReady() {
     let frame = 0;
     // Développement : scène inspectable depuis la console et les scripts de capture
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __three: { gl, scene, camera } });
+    // Contenus cachés au départ (explosion, tunnel) : rendus visibles le temps de collecter leurs
+    // matériaux, sinon compileAsync les ignore et ils compileraient en pleine transition
+    const compile = () => {
+      const hidden: THREE.Object3D[] = [];
+      scene.traverse((object) => {
+        if (object.userData.precompile && !object.visible) {
+          object.visible = true;
+          hidden.push(object);
+        }
+      });
+      const done = gl.compileAsync(scene, camera);
+      hidden.forEach((object) => (object.visible = false));
+      return done;
+    };
     sceneHoldsReleased()
-      .then(() => (cancelled ? undefined : gl.compileAsync(scene, camera)))
+      .then(() => (cancelled ? undefined : compile()))
       .catch(() => undefined)
       .then(() => {
         if (cancelled) return;
@@ -152,6 +185,7 @@ export function Controllers() {
     <>
       <LiquidColorController />
       <ThemeController />
+      <SpaceController />
     </>
   );
 }

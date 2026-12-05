@@ -7,8 +7,9 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { flaskScreen, isOverFlask } from '@/components/canvas/viewRuntime';
 import { GlassButton, trackSheen } from '@/components/ui/GlassButton';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
+import { easeInOutCubic } from '@/lib/math';
 import { formulaName, mixOklch, readableInk } from '@/lib/oklch';
-import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
+import { getLenis, registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 
@@ -38,6 +39,24 @@ function clientPoint(event: Event): { x: number; y: number } {
   return { x: pointer.clientX, y: pointer.clientY };
 }
 
+/**
+ * Après la validation : on laisse l'explosion partir, puis on glisse jusqu'au tunnel. Le focus
+ * suit (titre du tunnel) pour les claviers et lecteurs d'écran.
+ */
+function travelToTunnel() {
+  const target = document.getElementById('tunnel');
+  if (!target) return;
+  const reduced = useLab.getState().reducedMotion;
+  const land = () => document.getElementById('tunnel-title')?.focus({ preventScroll: true });
+  const lenis = getLenis();
+  if (lenis) {
+    lenis.scrollTo(target, { duration: reduced ? 0 : 3.2, immediate: reduced, easing: easeInOutCubic, onComplete: land });
+  } else {
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    land();
+  }
+}
+
 const isTouch = (event: Event) =>
   (typeof TouchEvent !== 'undefined' && event instanceof TouchEvent) || (event as PointerEvent).pointerType === 'touch';
 
@@ -51,6 +70,8 @@ export function Recipe() {
   const recipeColor = useLab((s) => s.recipeColor);
   const active = useLab((s) => s.phase === 'recipe');
   const [announcement, setAnnouncement] = useState('');
+  const travel = useRef(0);
+  useEffect(() => () => window.clearTimeout(travel.current), []);
 
   const done = recipeColor !== null;
   const mix = useMemo(() => {
@@ -111,12 +132,15 @@ export function Recipe() {
     lab.finishRecipe();
     const color = useLab.getState().recipeColor;
     if (!color) return;
-    setAnnouncement(`Formule validée : ${formulaName(color)}.`);
-    // Le bouton disparaît : le focus passe au titre du résultat
+    setAnnouncement(`Formule validée : ${formulaName(color)}. Réaction en chaîne, direction le tunnel.`);
+    // Le bouton disparaît : le focus passe au titre du résultat, puis au tunnel
     requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
+    window.clearTimeout(travel.current);
+    travel.current = window.setTimeout(travelToTunnel, lab.reducedMotion ? 600 : 1500);
   };
 
   const reset = () => {
+    window.clearTimeout(travel.current);
     useLab.getState().resetRecipe();
     setAnnouncement('Fiole vidée : retour à l’eau claire.');
   };
@@ -172,7 +196,7 @@ export function Recipe() {
           </h2>
           <p className="mt-4 hidden max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block sm:text-[1.05rem]">
             {done
-              ? 'Sa couleur teintera la suite de l’expérience. La réaction en chaîne arrive bientôt.'
+              ? 'Sa couleur teinte désormais toute l’expérience. Attention : ça réagit.'
               : 'Glissez les ingrédients dans la fiole : chaque dose change la réaction.'}
           </p>
         </div>
@@ -194,11 +218,11 @@ export function Recipe() {
                 <GlassButton refract onClick={reset}>
                   Recommencer
                 </GlassButton>
-                <a href="#top" className="glass glass--pill glass-button" onPointerMove={trackSheen}>
-                  Revenir au début
+                <a href="#tunnel" className="glass glass--pill glass-button" onPointerMove={trackSheen}>
+                  Entrer dans le tunnel
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                     <path
-                      d="M6 10V2M2.5 5.5 6 2l3.5 3.5"
+                      d="M6 2v8M2.5 6.5 6 10l3.5-3.5"
                       stroke="currentColor"
                       strokeWidth="1.4"
                       strokeLinecap="round"

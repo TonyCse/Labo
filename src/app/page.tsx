@@ -1,5 +1,6 @@
 import { Manifesto } from '@/components/sections/Manifesto';
 import { Recipe } from '@/components/sections/Recipe';
+import { TunnelSection } from '@/components/sections/TunnelSection';
 import { FormulaLabel, ShakeButton } from '@/components/ui/HeroControls';
 
 /** Annotation de laboratoire reliée à la fiole par un filet (décor, ignorée des lecteurs d'écran). */
@@ -66,6 +67,8 @@ export default function Home() {
       <Manifesto />
 
       <Recipe />
+
+      <TunnelSection />
     </main>
   );
 }

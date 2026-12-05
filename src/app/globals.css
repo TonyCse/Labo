@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Sombre : thème choisi, ou espace du tunnel (html[data-space]) */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-space], [data-space] *));
 
 @theme {
   --font-display: "Unbounded Variable", ui-sans-serif, system-ui, sans-serif;
@@ -45,7 +46,9 @@
   color-scheme: light;
 }
 
-[data-theme="dark"] {
+/* Sombre choisi, ou espace du tunnel (toujours nocturne) */
+[data-theme="dark"],
+:root[data-space] {
   --bg: #050507;
   --fg: #f2f2f5;
   --fg-muted: rgb(242 242 245 / 0.66);
@@ -107,6 +110,11 @@
     outline: 2px solid var(--focus);
     outline-offset: 3px;
     border-radius: 999px;
+  }
+
+  /* Titres qui reçoivent le focus par programme (fin de recette, arrivée au tunnel) : pas d'anneau */
+  [tabindex='-1']:focus {
+    outline: none;
   }
 }
 
@@ -409,6 +417,149 @@
     border-color: color-mix(in oklab, var(--mix) 55%, white);
     color: var(--mix-ink);
     animation: recipe-ready 2.6s var(--ease-glass) infinite;
+  }
+}
+
+@layer components {
+  /* Tunnel : pilules de verre projetées sur les parois par le canvas (transform et opacité en ligne) */
+  .tunnel-pills {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .tunnel-pills[hidden] {
+    display: none;
+  }
+
+  .tunnel-pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.7rem 1.25rem 0.78rem;
+    border-radius: 1.5rem;
+    background: var(--glass-bg-strong);
+    box-shadow:
+      var(--glass-shadow),
+      0 0 32px -12px var(--formula),
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px color-mix(in oklab, var(--formula) 45%, transparent);
+    color: var(--fg);
+    white-space: nowrap;
+    visibility: hidden;
+    opacity: 0;
+    will-change: transform, opacity;
+    /* Position et échelle écrites à chaque frame : aucune transition sur transform */
+    transition:
+      background-color 0.8s var(--ease-glass),
+      border-color 0.8s var(--ease-glass);
+  }
+
+  .tunnel-pill__content {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+    transition:
+      opacity 0.6s var(--ease-glass),
+      filter 0.6s var(--ease-glass);
+  }
+
+  .tunnel-pill__word {
+    font-size: clamp(1.15rem, 2.1vw, 1.9rem);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.045em;
+  }
+
+  /* De loin, un point d'interrogation ; de près, le mot */
+  .tunnel-pill__mystery {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: clamp(1.4rem, 2.4vw, 2.1rem);
+    font-weight: 700;
+    color: var(--formula);
+    transition:
+      opacity 0.45s var(--ease-glass),
+      transform 0.6s var(--ease-glass);
+  }
+
+  .tunnel-pill[data-revealed='false'] .tunnel-pill__content {
+    opacity: 0;
+    filter: blur(6px);
+  }
+
+  .tunnel-pill[data-revealed='true'] .tunnel-pill__mystery {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  /* Liste des mots : réservée aux lecteurs d'écran, ou affichée en nuage statique */
+  .tunnel-list {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tunnel[data-static='true'] .tunnel-list {
+    inset-inline: 0;
+    top: 19%;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.6rem;
+    max-width: 56rem;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+
+  .tunnel-list .tunnel-pill {
+    position: relative;
+    visibility: visible;
+    opacity: 1;
+  }
+
+  .tunnel-intro,
+  .tunnel-end {
+    transition:
+      opacity 0.7s var(--ease-glass),
+      translate 0.9s var(--ease-glass),
+      visibility 0s;
+  }
+
+  .tunnel[data-stage='travel'] .tunnel-intro,
+  .tunnel[data-stage='end'] .tunnel-intro,
+  .tunnel:not([data-stage='end']) .tunnel-end {
+    opacity: 0;
+    translate: 0 0.9rem;
+    visibility: hidden;
+    transition:
+      opacity 0.5s var(--ease-glass),
+      translate 0.7s var(--ease-glass),
+      visibility 0s 0.7s;
+  }
+
+  .tunnel-swatch {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 999px;
+    background: var(--formula);
+    box-shadow:
+      0 0 0 3px var(--fg-faint),
+      0 0 12px var(--formula);
   }
 }
 

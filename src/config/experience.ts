@@ -63,6 +63,24 @@ export const RECIPE_INGREDIENTS = [
 
 export type RecipeIngredientId = (typeof RECIPE_INGREDIENTS)[number]['id'];
 
+/**
+ * Mots du tunnel (scène 4, placeholders) : pilules de verre accrochées aux parois. `at` est la
+ * progression du tunnel (en écrans) à laquelle la pilule passe à hauteur de la caméra, `y` sa
+ * hauteur (unités scène, relative à l'axe du tunnel). Lettres latines uniquement.
+ */
+export const TUNNEL_WORDS = [
+  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', side: 'left', y: 0.85, at: 2.0 },
+  { text: 'Identité', note: 'Logo, typographie, couleurs', side: 'right', y: -0.8, at: 2.6 },
+  { text: 'Sites web', note: 'Expériences immersives', side: 'left', y: -0.75, at: 3.2 },
+  { text: 'Motion', note: 'Animation, vidéo, 3D', side: 'right', y: 0.9, at: 3.8 },
+  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', side: 'left', y: 0.75, at: 4.4 },
+  { text: 'Contenus', note: 'Photo, rédaction, podcasts', side: 'right', y: -0.7, at: 5.0 },
+  { text: 'Événements', note: 'Lancements, scénographie', side: 'left', y: -0.8, at: 5.6 },
+] as const;
+
+/** Hauteur de la section du tunnel (vh) : un écran d'entrée puis la traversée épinglée. */
+export const TUNNEL_VH = 640;
+
 /** Police du texte 3D (troika ne lit pas le woff2). */
 export const DISPLAY_FONT_URL = '/fonts/unbounded-800.woff';
 
@@ -80,6 +98,12 @@ export interface QualityPreset {
   multisampling: number;
   auroraScale: number;
   stars: number;
+  /** Simulation de fluide de l'explosion : résolution de la grille, de la teinture, itérations de pression. */
+  fluidSim: number;
+  fluidDye: number;
+  fluidIterations: number;
+  /** Points néon flottant dans le tunnel. */
+  tunnelSparks: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
@@ -95,6 +119,10 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     multisampling: 4,
     auroraScale: 0.3,
     stars: 1400,
+    fluidSim: 128,
+    fluidDye: 768,
+    fluidIterations: 20,
+    tunnelSparks: 520,
   },
   medium: {
     dpr: [1, 1.5],
@@ -108,6 +136,10 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     multisampling: 2,
     auroraScale: 0.25,
     stars: 900,
+    fluidSim: 112,
+    fluidDye: 512,
+    fluidIterations: 16,
+    tunnelSparks: 360,
   },
   low: {
     dpr: [1, 1.25],
@@ -121,6 +153,10 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     multisampling: 0,
     auroraScale: 0.2,
     stars: 500,
+    fluidSim: 80,
+    fluidDye: 320,
+    fluidIterations: 12,
+    tunnelSparks: 200,
   },
 };
 
@@ -273,6 +309,43 @@ export const TUNING_DEFAULTS = {
     /** Secousse à l'impact et à la validation de la recette. */
     splashImpulse: 0.45,
     finishImpulse: 1.4,
+  },
+  explosion: {
+    /** Durée de vie de l'explosion (s) ; la teinture s'efface sur la fin. */
+    duration: 7,
+    /** Force des jets (texels de la grille / s), rayon des taches (part de l'écran), tourbillons. */
+    force: 820,
+    radius: 0.3,
+    curl: 12,
+    /** Dissipation de la vitesse et de la teinture (par seconde), puis effacement final. */
+    velocityDissipation: 0.35,
+    dyeDissipation: 0.32,
+    fadeDissipation: 1.6,
+    /** Opacité de la peinture (densité → couverture), relief lumineux, éclat HDR dans l'espace. */
+    coverage: 4,
+    shading: 0.55,
+    glow: 0.35,
+    /** Éclair blanc au cœur (bloom). */
+    flash: 1.4,
+  },
+  tunnel: {
+    /** Arches néon : nombre, espacement (unités scène), demi-largeur, sol et naissance de la voûte. */
+    rings: 26,
+    spacing: 1.65,
+    halfWidth: 2.45,
+    halfWidthPortrait: 1.35,
+    floorY: -1.45,
+    springY: 0.35,
+    tube: 0.016,
+    intensity: 2.2,
+    /** Distance parcourue par écran de défilement, profondeur visible. */
+    travel: 5.2,
+    depth: 46,
+    /** Lumière au bout du tunnel (rayon, intensité). */
+    lightRadius: 2.6,
+    lightIntensity: 2.2,
+    /** Départ de la fiole vers la lumière (unités scène). */
+    flaskDistance: 34,
   },
   neon: {
     offset: 0.012,
