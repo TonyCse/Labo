@@ -3,17 +3,19 @@
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useRef, type RefObject } from 'react';
 import { activeWordIndex, WORD_ACTIVATE } from '@/components/words/wordTimeline';
-import { MANIFESTO_VH_PER_WORD, MANIFESTO_WORDS } from '@/config/experience';
+import { MANIFESTO_TAIL_VH, MANIFESTO_VH_PER_WORD, MANIFESTO_WORDS } from '@/config/experience';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
+import { syncPhase } from './phase';
 
-// Manifeste : section haute (un écran et demi de défilement par mot) dont le contenu est
-// épinglé par `position: sticky`. ScrollTrigger ne fournit que la progression ; les mots
-// géants vivent dans le canvas (ManifestoWords), le DOM porte le texte accessible.
+// Manifeste : section haute (un écran et demi de défilement par mot, plus une pause finale)
+// dont le contenu est épinglé par `position: sticky`. ScrollTrigger ne fournit que la
+// progression ; les mots géants vivent dans le canvas (ManifestoWords), le DOM porte le texte.
 
 const COUNT = MANIFESTO_WORDS.length;
+const SECTION_VH = COUNT * MANIFESTO_VH_PER_WORD + MANIFESTO_TAIL_VH;
 /** Progression atteinte quand le contenu épinglé se libère (bas de la section en bas d'écran). */
-const PINNED_END = COUNT - 100 / MANIFESTO_VH_PER_WORD;
+const PINNED_END = (SECTION_VH - 100) / MANIFESTO_VH_PER_WORD;
 /** Légende affichée tant que le mot actif est entre le ballon et sa pause au-dessus de la fiole. */
 const CAPTION_RANGE = [WORD_ACTIVATE, 0.8] as const;
 
@@ -37,16 +39,17 @@ export function Manifesto() {
       // `start` : la section entre par le bas ; son haut atteint le haut de l'écran un écran plus loin
       const progress = (self.scroll() - (self.start + viewport)) / ((viewport * MANIFESTO_VH_PER_WORD) / 100);
       scrollRuntime.manifesto = progress;
-      const lab = useLab.getState();
-      lab.setPhase(progress > -0.4 ? 'manifesto' : 'hero');
-      lab.setActiveWord(activeWordIndex(progress, COUNT));
+      syncPhase();
+      useLab.getState().setActiveWord(activeWordIndex(progress, COUNT));
       // Écritures DOM directes : aucun rendu React pendant le défilement
       if (fill.current) fill.current.style.transform = `scaleY(${Math.min(Math.max(progress / PINNED_END, 0), 1)})`;
       if (captions.current) {
         // Masquée pendant les transitions : le mot suivant entre par le bas, là où vit la légende
         const index = activeWordIndex(progress, COUNT);
         const local = progress - index;
-        const shown = index >= 0 && (index === COUNT - 1 || local <= CAPTION_RANGE[1]);
+        // …et dès que la recette arrive (la légende remonterait sous l'en-tête)
+        const shown =
+          index >= 0 && (index === COUNT - 1 || local <= CAPTION_RANGE[1]) && scrollRuntime.recipe < 0.15;
         captions.current.dataset.shown = String(shown);
       }
     };
@@ -76,7 +79,7 @@ export function Manifesto() {
       ref={section}
       aria-labelledby="manifeste-title"
       className="relative"
-      style={{ height: `${COUNT * MANIFESTO_VH_PER_WORD}vh` }}
+      style={{ height: `${SECTION_VH}vh` }}
     >
       <div className="sticky top-0 h-svh overflow-hidden">
         {/* Version texte du manifeste (les mots géants du canvas sont décoratifs) */}

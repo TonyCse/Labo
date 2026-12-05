@@ -2,6 +2,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { flaskScreen } from '@/components/canvas/viewRuntime';
 import { mix, organicNoise } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
@@ -10,6 +11,7 @@ import { Bubbles } from './Bubbles';
 import { FLASK } from './flask.constants';
 import { createOuterShellGeometry } from './flask.geometry';
 import { FlaskGlass } from './FlaskGlass';
+import { IngredientDrops } from './IngredientDrops';
 import { flaskRuntime } from './flaskRuntime';
 import { Graduations } from './Graduations';
 import { Liquid } from './Liquid';
@@ -21,6 +23,13 @@ const BBOX_CENTER_Y = (FLASK.topY + FLASK.bottomY) / 2;
 const EMPTY_LEVEL = -FLASK.ball.innerRadius * 0.93;
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+const projected = new THREE.Vector3();
+/** Projette un point monde en px CSS (origine en haut à gauche). */
+function toScreen(point: THREE.Vector3, camera: THREE.Camera, width: number, height: number) {
+  projected.copy(point).project(camera);
+  return { x: ((projected.x + 1) / 2) * width, y: ((1 - projected.y) / 2) * height };
+}
 
 /** Clic sur un élément d'interface posé par-dessus le canvas : la fiole l'ignore. */
 function targetsInterface(event: ThreeEvent<MouseEvent>) {
@@ -102,9 +111,17 @@ export function Flask() {
         flaskRuntime.burst = Math.min(1, flaskRuntime.burst + 0.85);
       },
     );
+    // Recette validée : la fiole entre en ébullition quelques secondes
+    const offReaction = useLab.subscribe(
+      (s) => s.recipeColor,
+      (color) => {
+        if (color && !useLab.getState().reducedMotion) flaskRuntime.reaction = 1;
+      },
+    );
     return () => {
       offImpulse();
       offBurst();
+      offReaction();
     };
   }, []);
 
@@ -120,9 +137,14 @@ export function Flask() {
     const moving = lab.reducedMotion ? 0 : 1;
     s.time += dt;
 
-    // Ébullition (survol) lissée, gerbe de bulles qui retombe
-    flaskRuntime.boil = THREE.MathUtils.damp(flaskRuntime.boil, lab.hovered ? 1 : 0, lab.hovered ? 2.4 : 1.3, dt);
+    // Ébullition (survol ou réaction de fin de recette) lissée, gerbe de bulles qui retombe
+    flaskRuntime.reaction = Math.max(0, flaskRuntime.reaction - dt * 0.28);
+    const boilTarget = Math.max(lab.hovered ? 1 : 0, Math.min(flaskRuntime.reaction * 1.6, 1));
+    flaskRuntime.boil = THREE.MathUtils.damp(flaskRuntime.boil, boilTarget, boilTarget > flaskRuntime.boil ? 2.4 : 1.3, dt);
     flaskRuntime.burst = Math.max(0, flaskRuntime.burst - dt * 0.8);
+    flaskRuntime.splash = Math.max(0, flaskRuntime.splash - dt * 1.6);
+    // Eau claire (recette vidée) ↔ couleur pleine
+    flaskRuntime.water = THREE.MathUtils.damp(flaskRuntime.water, lab.water, 2.2, dt);
 
     // Flottaison : bruit organique, orientation vers le pointeur, inclinaison au survol
     const t = s.time;
@@ -155,6 +177,23 @@ export function Flask() {
     flaskRuntime.matrix.copy(group.matrixWorld);
     flaskRuntime.ballCenter.setFromMatrixPosition(group.matrixWorld);
     flaskRuntime.lift = group.position.y;
+
+    // Projection écran (zone de dépôt et cible des ingrédients de la recette)
+    const { camera, size } = state;
+    const ball = toScreen(flaskRuntime.ballCenter, camera, size.width, size.height);
+    projected.set(FLASK.ball.outerRadius, 0, 0).applyMatrix4(group.matrixWorld);
+    const edge = toScreen(projected, camera, size.width, size.height);
+    projected.set(0, FLASK.topY, 0).applyMatrix4(group.matrixWorld);
+    const mouth = toScreen(projected, camera, size.width, size.height);
+    projected.set(FLASK.lip.outerRadius, FLASK.topY, 0).applyMatrix4(group.matrixWorld);
+    const lip = toScreen(projected, camera, size.width, size.height);
+    flaskScreen.x = ball.x;
+    flaskScreen.y = ball.y;
+    flaskScreen.radius = Math.hypot(edge.x - ball.x, edge.y - ball.y);
+    flaskScreen.mouthX = mouth.x;
+    flaskScreen.mouthY = mouth.y;
+    flaskScreen.mouthHalfWidth = Math.hypot(lip.x - mouth.x, lip.y - mouth.y);
+    flaskScreen.valid = true;
 
     // Niveau : vide pendant l'entrée en scène, puis remplissage jusqu'au niveau du parcours
     const fillTarget = mix(EMPTY_LEVEL, lab.fillLevel, flaskRuntime.introFill);
@@ -190,7 +229,11 @@ export function Flask() {
     tilt.y += tv.y * dt;
     if (tilt.length() > w.maxTilt) tilt.setLength(w.maxTilt);
     flaskRuntime.ripple =
-      w.ripple + w.boilRipple * flaskRuntime.boil + 0.012 * Math.min(tv.length(), 1) + 0.006 * flaskRuntime.burst;
+      w.ripple +
+      w.boilRipple * flaskRuntime.boil +
+      0.012 * Math.min(tv.length(), 1) +
+      0.006 * flaskRuntime.burst +
+      0.018 * flaskRuntime.splash;
   }, -5);
 
   const onPointerOver = (event: ThreeEvent<PointerEvent>) => {
@@ -211,6 +254,7 @@ export function Flask() {
         <FlaskGlass />
         <Liquid />
         <Bubbles />
+        <IngredientDrops />
         <NeonRim />
         <Graduations />
         <Vapor />

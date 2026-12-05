@@ -111,7 +111,8 @@ void main() {
     vec3 hit;
     bool fromAbove;
     if (liquidCap(vWorld, hit, fromAbove)) {
-      outColor = vec4(liquidCapColor(hit, fromAbove, V) * glow, 0.96);
+      // Couvercle un peu plus couvrant que le volume (eau claire : il reste translucide)
+      outColor = vec4(liquidCapColor(hit, fromAbove, V) * glow, min(0.96, uOpacity + 0.06));
     } else {
       if (vWorld.y > h) discard;
       float depth = h - vWorld.y;
@@ -156,7 +157,7 @@ void main() {
     if (liquidCap(vWorld, hit, fromAbove)) {
       vec3 n = surfaceNormal(hit.xz);
       csm_FragNormal = normalize((viewMatrix * vec4(fromAbove ? n : -n, 0.0)).xyz);
-      csm_DiffuseColor = vec4(liquidCapColor(hit, fromAbove, V), 0.96);
+      csm_DiffuseColor = vec4(liquidCapColor(hit, fromAbove, V), min(0.96, uOpacity + 0.06));
     } else {
       if (vWorld.y > h) discard;
       csm_DiffuseColor = vec4(liquidBody(vLocal, h - vWorld.y) * 0.85, uOpacity);

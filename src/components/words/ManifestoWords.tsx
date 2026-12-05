@@ -56,6 +56,7 @@ export function ManifestoWords() {
     const tuning = useTuning.getState().words;
     const reduced = useLab.getState().reducedMotion;
     const progress = scrollRuntime.manifesto;
+    const leave = THREE.MathUtils.smoothstep(scrollRuntime.recipe, 0.05, 0.7);
     const view = viewRuntime;
     // Hauteur visible au plan des mots et au plan de la fiole (z = 0)
     const height = 2 * (view.distance - tuning.depth) * view.tanHalfFov;
@@ -72,8 +73,11 @@ export function ManifestoWords() {
       const mesh = meshes.current[index];
       const box = bounds.current[index];
       if (!mesh) return;
-      // Le dernier mot ne fuit pas : il reste au-dessus de la fiole pour la suite du parcours
-      const t = index === MANIFESTO_WORDS.length - 1 ? Math.min(progress - index, WORD_HOLD_END) : progress - index;
+      // Le dernier mot reste posé au-dessus de la fiole, puis s'envole quand la recette arrive
+      const t =
+        index === MANIFESTO_WORDS.length - 1
+          ? Math.min(progress - index, WORD_HOLD_END) + leave * (WORD_EXIT - WORD_HOLD_END)
+          : progress - index;
       const visible = box.width > 0 && t > WORD_ENTER && t < WORD_EXIT;
       mesh.visible = visible;
       if (!visible) return;

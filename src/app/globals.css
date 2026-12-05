@@ -246,6 +246,194 @@
     opacity: 1;
     color: var(--fg);
   }
+
+  .glass-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .glass-button:disabled:hover {
+    transform: none;
+  }
+
+  /* Recette : étagère d'ingrédients, sous la fiole sur petit écran, autour d'elle sur grand écran */
+  .recipe-shelf {
+    position: absolute;
+    inset-inline: 0;
+    top: calc(var(--flask-bottom, 56%) + 1.1rem);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.55rem;
+    padding-inline: 1.25rem;
+    pointer-events: none;
+  }
+
+  .recipe-slot {
+    transition:
+      opacity 0.6s var(--ease-glass),
+      translate 0.8s var(--ease-glass);
+    transition-delay: calc(var(--i) * 70ms);
+  }
+
+  .recipe[data-active='false'] .recipe-slot,
+  .recipe[data-done='true'] .recipe-slot {
+    opacity: 0;
+    translate: 0 1.25rem;
+    pointer-events: none;
+  }
+
+  .recipe-slot[data-poured='true'] {
+    visibility: hidden;
+  }
+
+  .recipe-ingredient {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.6rem 1rem 0.62rem 0.8rem;
+    border-radius: 1.25rem;
+    color: var(--fg);
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    /* La position et l'échelle sont pilotées par GSAP : aucune transition sur transform */
+    transition:
+      background-color 0.8s var(--ease-glass),
+      border-color 0.8s var(--ease-glass),
+      box-shadow 0.4s var(--ease-glass);
+  }
+
+  .recipe-ingredient .micro {
+    display: none;
+  }
+
+  .recipe-ingredient[data-dragging='true'] {
+    cursor: grabbing;
+    box-shadow:
+      0 30px 60px -26px rgb(14 14 18 / 0.45),
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 0 0 1px var(--glass-edge);
+  }
+
+  .recipe-ingredient[data-over='true'] {
+    box-shadow:
+      0 0 0 2px var(--dose),
+      0 0 34px -6px var(--dose),
+      inset 0 1px 0 var(--glass-highlight);
+  }
+
+  .recipe-ingredient:disabled {
+    cursor: default;
+  }
+
+  .recipe-ingredient__dose {
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 999px;
+    background: var(--dose);
+    box-shadow:
+      0 0 0 3px var(--fg-faint),
+      inset 0 1px 2px rgb(255 255 255 / 0.65);
+  }
+
+  .recipe-ingredient__label {
+    font-size: clamp(1.1rem, 4.4vw, 1.5rem);
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.045em;
+  }
+
+  @media (min-width: 64rem) {
+    .recipe-shelf {
+      inset: 0;
+      display: block;
+      padding: 0;
+    }
+
+    .recipe-slot {
+      position: absolute;
+      top: var(--y);
+      animation: recipe-float 7s ease-in-out infinite;
+      animation-delay: calc(var(--i) * -1.4s);
+    }
+
+    .recipe-slot[data-side='left'] {
+      left: var(--x);
+    }
+
+    .recipe-slot[data-side='right'] {
+      right: var(--x);
+    }
+
+    .recipe-slot:has([data-dragging='true']) {
+      z-index: 5;
+      animation-play-state: paused;
+    }
+
+    .recipe-ingredient {
+      gap: 1.05rem;
+      padding: 0.9rem 1.55rem 1rem 1.15rem;
+      border-radius: 1.85rem;
+    }
+
+    .recipe-ingredient .micro {
+      display: block;
+      margin-bottom: 0.4rem;
+    }
+
+    .recipe-ingredient__dose {
+      width: 1rem;
+      height: 1rem;
+    }
+
+    .recipe-ingredient__label {
+      font-size: clamp(1.9rem, 3.1vw, 3.3rem);
+    }
+  }
+
+  .recipe-swatch {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 999px;
+    background: var(--mix);
+    box-shadow: 0 0 0 3px var(--fg-faint);
+    transition: background-color 1.2s var(--ease-glass);
+  }
+
+  .recipe-finish[data-ready='true'] {
+    background: var(--mix);
+    border-color: color-mix(in oklab, var(--mix) 55%, white);
+    color: var(--mix-ink);
+    animation: recipe-ready 2.6s var(--ease-glass) infinite;
+  }
+}
+
+@keyframes recipe-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -9px, 0) rotate(-0.7deg);
+  }
+}
+
+@keyframes recipe-ready {
+  0% {
+    box-shadow:
+      var(--glass-shadow),
+      0 0 0 0 color-mix(in oklab, var(--mix) 60%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow:
+      var(--glass-shadow),
+      0 0 0 14px transparent;
+  }
 }
 
 /* Curseur verre (pointeurs fins uniquement) */
@@ -339,6 +527,16 @@
 
   .lab-cursor.is-flask .lab-cursor__label {
     opacity: 1;
+  }
+
+  /* Pendant le glisser d'un ingrédient, la fiole invite à verser plutôt qu'à secouer */
+  .lab-cursor__pour,
+  html[data-pouring] .lab-cursor__shake {
+    display: none;
+  }
+
+  html[data-pouring] .lab-cursor__pour {
+    display: inline;
   }
 }
 

@@ -46,6 +46,22 @@ export const MANIFESTO_WORDS = [
 
 /** Hauteur de défilement par mot (en vh) dans la section épinglée du manifeste. */
 export const MANIFESTO_VH_PER_WORD = 250;
+/** Défilement supplémentaire (vh) : le dernier mot reste posé au-dessus de la fiole avant la recette. */
+export const MANIFESTO_TAIL_VH = 100;
+
+/**
+ * Ingrédients de la recette (scène 3, placeholders) : couleur versée dans la fiole et place
+ * autour d'elle sur grand écran (storyboard : HTML et JS à gauche, SQL, UX et UI à droite).
+ */
+export const RECIPE_INGREDIENTS = [
+  { id: 'html', label: 'HTML', role: 'Structure', color: '#FF6B2C', side: 'left', x: 13, y: 25 },
+  { id: 'js', label: 'JS', role: 'Réaction', color: '#FFD21F', side: 'left', x: 21, y: 45 },
+  { id: 'sql', label: 'SQL', role: 'Mémoire', color: '#18C5F0', side: 'right', x: 14, y: 17 },
+  { id: 'ux', label: 'UX', role: 'Empathie', color: '#FF2E9A', side: 'right', x: 23, y: 34 },
+  { id: 'ui', label: 'UI', role: 'Éclat', color: '#39E75F', side: 'right', x: 13, y: 51 },
+] as const;
+
+export type RecipeIngredientId = (typeof RECIPE_INGREDIENTS)[number]['id'];
 
 /** Police du texte 3D (troika ne lit pas le woff2). */
 export const DISPLAY_FONT_URL = '/fonts/unbounded-800.woff';
@@ -240,6 +256,23 @@ export const TUNING_DEFAULTS = {
     liquidReveal: 0.24,
     /** Secousse au changement de mot. */
     impulse: 0.55,
+  },
+  recipe: {
+    /** Eau claire de départ (la fiole est vidée à l'entrée de la recette). */
+    waterColor: '#A8DCEF',
+    /** Opacité relative de l'eau claire ; nombre de doses pour saturer la couleur. */
+    waterOpacity: 0.42,
+    saturation: 2,
+    /** Niveau de l'eau (relatif au centre du ballon) et hausse par ingrédient versé. */
+    baseLevel: -0.24,
+    levelStep: 0.075,
+    /** Chute de la goutte dans le col (unités scène / s²), taille, gouttelettes à l'impact. */
+    gravity: 7.5,
+    dropSize: 0.05,
+    droplets: 9,
+    /** Secousse à l'impact et à la validation de la recette. */
+    splashImpulse: 0.45,
+    finishImpulse: 1.4,
   },
   neon: {
     offset: 0.012,

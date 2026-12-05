@@ -14,6 +14,11 @@ export const scrollRuntime = {
    * i quand le mot i commence sa traversée. Négative avant la section.
    */
   manifesto: -1,
+  /**
+   * Arrivée de la recette en écrans : 0 quand son haut touche le bas de l'écran, 1 quand il
+   * atteint le haut. Négative avant.
+   */
+  recipe: -1,
 };
 
 let lenis: Lenis | null = null;

@@ -79,7 +79,10 @@ export function Cursor() {
     <div ref={root} className="lab-cursor is-hidden" aria-hidden="true">
       <div ref={ring} className="lab-cursor__ring">
         <span className="lab-cursor__lens" />
-        <span className="lab-cursor__label micro">Secouer</span>
+        <span className="lab-cursor__label micro">
+          <span className="lab-cursor__shake">Secouer</span>
+          <span className="lab-cursor__pour">Verser</span>
+        </span>
       </div>
       <div ref={dot} className="lab-cursor__dot" />
     </div>

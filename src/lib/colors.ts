@@ -3,6 +3,7 @@ import {
   converter,
   formatHex,
   interpolate,
+  modeOklab,
   modeOklch,
   modeRgb,
   toGamut,
@@ -16,6 +17,7 @@ import {
 
 // `useMode` de culori n'est pas un hook React : simple enregistrement des espaces de couleur
 registerMode(modeRgb);
+registerMode(modeOklab);
 registerMode(modeOklch);
 
 const toOklch = converter('oklch');
@@ -24,9 +26,16 @@ const clampToSrgb = toGamut('rgb', 'oklch');
 
 const asRgb = (color: Color): Rgb => toRgb(clampToSrgb(color));
 
-/** Interpolateur OKLCH (teinte par le chemin le plus court) entre deux couleurs. */
+/** En dessous de ce chroma, la teinte OKLCH d'une couleur n'a plus de sens (eau claire, gris). */
+const NEUTRAL_CHROMA = 0.06;
+
+/**
+ * Interpolateur OKLCH (teinte par le chemin le plus court) entre deux couleurs. Si l'une est
+ * presque neutre, ligne droite en OKLab : l'eau claire ne traverse pas l'arc-en-ciel.
+ */
 export function createOklchMix(from: Color | string, to: Color | string): (t: number) => Rgb {
-  const mix = interpolate([from, to], 'oklch');
+  const neutral = [from, to].some((color) => (toOklch(color)?.c ?? 0) < NEUTRAL_CHROMA);
+  const mix = interpolate([from, to], neutral ? 'oklab' : 'oklch');
   return (t: number) => asRgb(mix(t));
 }
 
@@ -60,28 +69,4 @@ export function towards(color: Rgb | string, target: string, t: number): Rgb {
 
 export function toHex(color: Rgb): string {
   return formatHex(color);
-}
-
-/** Mélange pondéré de plusieurs couleurs en OKLCH (recette de la scène 3). */
-export function mixOklch(colors: readonly string[], weights?: readonly number[]): string {
-  if (colors.length === 0) throw new Error('mixOklch : aucune couleur');
-  let total = 0;
-  let accA = 0;
-  let accB = 0;
-  let accL = 0;
-  let accC = 0;
-  colors.forEach((css, i) => {
-    const w = weights?.[i] ?? 1;
-    const c = toOklch(css);
-    if (!c) return;
-    const h = ((c.h ?? 0) * Math.PI) / 180;
-    // Moyenne de teinte sur le cercle (vecteur chroma), luminance et chroma moyennées
-    accA += Math.cos(h) * w;
-    accB += Math.sin(h) * w;
-    accL += c.l * w;
-    accC += c.c * w;
-    total += w;
-  });
-  const hue = (Math.atan2(accB, accA) * 180) / Math.PI;
-  return toHex(asRgb({ mode: 'oklch', l: accL / total, c: accC / total, h: (hue + 360) % 360 }));
 }

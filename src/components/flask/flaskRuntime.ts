@@ -34,6 +34,12 @@ export const flaskRuntime = {
   neon: 0,
   /** Recouvrement mot ↔ ballon (0–1), pour l'effet loupe du manifeste. */
   wordOverlap: 0,
+  /** Part d'eau claire (lissée) : le liquide devient translucide quand la fiole est vidée. */
+  water: 0,
+  /** Éclaboussure d'une goutte de la recette (1 → 0) : rides de la surface. */
+  splash: 0,
+  /** Réaction de fin de recette (1 → 0) : ébullition sans survol. */
+  reaction: 0,
   /** Hauteur de la fiole au-dessus de sa position de repos (ombre au sol). */
   lift: 0,
   /** Entrée en scène : apparition de la fiole puis remplissage (0 → 1, animés par GSAP). */
