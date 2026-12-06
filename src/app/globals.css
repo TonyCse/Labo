@@ -43,6 +43,9 @@
   --sheen: rgb(255 255 255 / 0.7);
   --grain-opacity: 0.075;
   --grain-blend: multiply;
+  --field-bg: rgb(255 255 255 / 0.62);
+  --field-border: rgb(14 14 18 / 0.16);
+  --danger: #b42318;
   color-scheme: light;
 }
 
@@ -64,6 +67,9 @@
   --sheen: rgb(0 240 255 / 0.35);
   --grain-opacity: 0.06;
   --grain-blend: screen;
+  --field-bg: rgb(255 255 255 / 0.05);
+  --field-border: rgb(255 255 255 / 0.18);
+  --danger: #ff8f80;
   color-scheme: dark;
 }
 
@@ -218,6 +224,7 @@
 
   /* Image de repli sans WebGL : bords fondus dans le fond (masques linéaires croisés) */
   .lab-fallback {
+    transition: opacity 0.8s var(--ease-glass);
     mask-image:
       linear-gradient(to right, transparent, #000 22%, #000 78%, transparent),
       linear-gradient(to bottom, transparent, #000 12%, #000 86%, transparent);
@@ -531,6 +538,15 @@
     opacity: 1;
   }
 
+  /* Sur la lumière du bout du tunnel, les textes clairs gardent un fond d'ombre */
+  :root[data-space] .tunnel-intro,
+  :root[data-space] .tunnel-end,
+  :root[data-space] .tunnel-status {
+    text-shadow:
+      0 0 18px rgb(5 5 7 / 0.75),
+      0 0 4px rgb(5 5 7 / 0.5);
+  }
+
   .tunnel-intro,
   .tunnel-end {
     transition:
@@ -551,7 +567,12 @@
       visibility 0s 0.7s;
   }
 
-  .tunnel-swatch {
+  /* La fiole est partie au bout du tunnel : sans WebGL, son image s'efface aussi */
+  html[data-scene='universe'] .lab-fallback {
+    opacity: 0;
+  }
+
+  .formula-swatch {
     display: inline-block;
     width: 0.625rem;
     height: 0.625rem;
@@ -560,6 +581,290 @@
     box-shadow:
       0 0 0 3px var(--fg-faint),
       0 0 12px var(--formula);
+  }
+}
+
+@layer components {
+  /* Nouvel univers : le message paraît quand les yeux s'ouvrent, s'efface quand le contact monte */
+  .universe-intro,
+  .universe-status {
+    transition:
+      opacity 0.8s var(--ease-glass),
+      translate 1s var(--ease-glass),
+      visibility 0s;
+  }
+
+  .universe-status {
+    transition-delay: 0.15s;
+  }
+
+  .universe[data-shown='false'] .universe-intro,
+  .universe[data-shown='false'] .universe-status {
+    opacity: 0;
+    translate: 0 1rem;
+    visibility: hidden;
+    transition:
+      opacity 0.4s var(--ease-glass),
+      translate 0.6s var(--ease-glass),
+      visibility 0s 0.6s;
+  }
+
+  .universe-cta {
+    border-color: color-mix(in oklab, var(--formula) 50%, var(--glass-border));
+    box-shadow:
+      var(--glass-shadow),
+      0 0 0 1px color-mix(in oklab, var(--formula) 35%, transparent),
+      0 10px 34px -14px var(--formula),
+      inset 0 1px 0 var(--glass-highlight);
+  }
+
+  /* Yeux du storyboard en SVG (sans WebGL) : fixes, ils restent derrière le contact */
+  .universe-fallback {
+    position: fixed;
+    z-index: -1;
+    color: var(--fg);
+    opacity: 0;
+    transition: opacity 0.8s var(--ease-glass);
+  }
+
+  html[data-scene='universe'] .universe-fallback {
+    opacity: 1;
+  }
+
+  .universe-fallback__white {
+    fill: #fff;
+  }
+
+  [data-theme='dark'] .universe-fallback__white {
+    fill: #0b0b12;
+  }
+
+  .universe-fallback__eye {
+    position: absolute;
+    overflow: visible;
+  }
+
+  .universe-fallback__eye--a {
+    left: 50%;
+    top: 9%;
+    width: min(62vw, 22rem);
+    translate: -80% 0;
+  }
+
+  .universe-fallback__eye--b {
+    left: 50%;
+    top: 30%;
+    width: min(46vw, 15rem);
+    translate: 5% 0;
+  }
+
+  @media (min-width: 64rem) {
+    .universe-fallback__eye--a {
+      top: 12%;
+      width: 30vw;
+      translate: -115% 0;
+    }
+
+    .universe-fallback__eye--b {
+      top: 34%;
+      width: 21vw;
+      translate: 10% 0;
+    }
+  }
+
+  /* Contact : plaque de verre, champs en verre dépoli */
+  .contact-panel {
+    width: 100%;
+    padding: 1.5rem 1.25rem 1.6rem;
+    background: var(--glass-bg-strong);
+    border-radius: 2rem;
+  }
+
+  @media (min-width: 40rem) {
+    .contact-panel {
+      padding: 2rem 2.4rem 2.1rem;
+    }
+  }
+
+  .contact-panel:focus-within::before {
+    opacity: 0;
+  }
+
+  .field {
+    display: grid;
+    gap: 0.45rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .field-label {
+    font-size: 0.92rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+
+  .field-optional {
+    font-weight: 400;
+    color: var(--fg-muted);
+  }
+
+  .field-input {
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--field-border);
+    border-radius: 1rem;
+    background: var(--field-bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1.5;
+    box-shadow: inset 0 1px 2px rgb(14 14 18 / 0.06);
+    transition:
+      border-color 0.3s var(--ease-glass),
+      box-shadow 0.3s var(--ease-glass),
+      background-color 0.8s var(--ease-glass);
+  }
+
+  textarea.field-input {
+    min-height: 7rem;
+    resize: vertical;
+  }
+
+  .field-input:hover {
+    border-color: color-mix(in oklab, var(--fg) 30%, transparent);
+  }
+
+  .field-input:focus,
+  .field-input:focus-visible {
+    outline: none;
+    border-radius: 1rem;
+    border-color: color-mix(in oklab, var(--formula) 70%, var(--fg));
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--formula) 38%, transparent),
+      inset 0 1px 2px rgb(14 14 18 / 0.06);
+  }
+
+  .field-input[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+
+  .field-input[aria-invalid='true']:focus {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--danger) 30%, transparent);
+  }
+
+  .field-error {
+    font-size: 0.86rem;
+    line-height: 1.35;
+    color: var(--danger);
+  }
+
+  /* Sujets : cases à cocher en pastilles de verre */
+  .topic-chip {
+    position: relative;
+    display: inline-flex;
+    cursor: pointer;
+  }
+
+  .topic-chip input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .topic-chip span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding: 0 0.95rem;
+    border: 1px solid var(--field-border);
+    border-radius: 999px;
+    background: var(--field-bg);
+    font-size: 0.9rem;
+    color: var(--fg);
+    transition:
+      background-color 0.35s var(--ease-glass),
+      border-color 0.35s var(--ease-glass),
+      color 0.35s var(--ease-glass),
+      transform 0.35s var(--ease-glass);
+  }
+
+  .topic-chip:hover span {
+    border-color: color-mix(in oklab, var(--fg) 35%, transparent);
+  }
+
+  .topic-chip input:checked + span {
+    border-color: transparent;
+    background: var(--formula);
+    color: var(--formula-ink);
+  }
+
+  .topic-chip input:focus-visible + span {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  .topic-chip input:active + span {
+    transform: scale(0.97);
+  }
+
+  .contact-submit {
+    min-height: 3.1rem;
+    padding: 0 1.5rem;
+    border-color: transparent;
+    background: var(--formula);
+    color: var(--formula-ink);
+    box-shadow:
+      0 14px 36px -16px var(--formula),
+      inset 0 1px 0 rgb(255 255 255 / 0.45);
+  }
+
+  .contact-submit[aria-disabled='true'] {
+    cursor: progress;
+  }
+
+  .contact-result:focus {
+    outline: none;
+  }
+
+  /* Envoi en cours : trois bulles qui montent */
+  .contact-bubbles {
+    display: inline-flex;
+    gap: 0.22rem;
+    align-items: flex-end;
+    height: 0.8rem;
+  }
+
+  .contact-bubbles span {
+    width: 0.32rem;
+    height: 0.32rem;
+    border-radius: 999px;
+    background: currentColor;
+    animation: contact-bubble 0.9s var(--ease-glass) infinite;
+  }
+
+  .contact-bubbles span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .contact-bubbles span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes contact-bubble {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-0.45rem);
+    opacity: 1;
   }
 }
 
@@ -596,6 +901,16 @@
   html[data-cursor="on"],
   html[data-cursor="on"] * {
     cursor: none !important;
+  }
+
+  /* Champs de saisie : curseur texte natif (la bulle s'efface) */
+  html[data-cursor="on"] input:not([type="checkbox"]),
+  html[data-cursor="on"] textarea {
+    cursor: text !important;
+  }
+
+  .lab-cursor.is-text {
+    opacity: 0;
   }
 
   .lab-cursor {
@@ -676,8 +991,23 @@
     transition: opacity 0.3s ease;
   }
 
-  .lab-cursor.is-flask .lab-cursor__label {
+  .lab-cursor.is-flask .lab-cursor__label,
+  html[data-eye] .lab-cursor__label {
     opacity: 1;
+  }
+
+  /* Survol d'un œil du nouvel univers : invitation au clin d'œil */
+  html[data-eye] .lab-cursor__lens {
+    transform: scale(2.3);
+  }
+
+  .lab-cursor__wink,
+  html[data-eye] .lab-cursor__shake {
+    display: none;
+  }
+
+  html[data-eye] .lab-cursor__wink {
+    display: inline;
   }
 
   /* Pendant le glisser d'un ingrédient, la fiole invite à verser plutôt qu'à secouer */

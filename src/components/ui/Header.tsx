@@ -9,7 +9,8 @@ const LINKS = [
   { href: '#manifeste', label: 'Manifeste', index: '01' },
   { href: '#recette', label: 'La recette', index: '02' },
   { href: '#tunnel', label: 'La réaction', index: '03' },
-  { href: null, label: 'Contact', index: '04' },
+  { href: '#univers', label: 'Le nouvel univers', index: '04' },
+  { href: '#contact', label: 'Contact', index: '05' },
 ] as const;
 
 function FlaskGlyph() {
@@ -89,22 +90,14 @@ export function Header() {
           <ul className="flex flex-col">
             {LINKS.map((link) => (
               <li key={link.label}>
-                {link.href ? (
-                  <a
-                    href={link.href}
-                    onClick={() => setOpen(false)}
-                    className="group flex items-baseline gap-4 rounded-2xl px-3 py-3 transition-colors hover:bg-[var(--fg-faint)]"
-                  >
-                    <span className="micro">{link.index}</span>
-                    <span className="font-display text-lg tracking-[-0.02em]">{link.label}</span>
-                  </a>
-                ) : (
-                  <span className="flex items-baseline gap-4 px-3 py-3" aria-disabled="true">
-                    <span className="micro">{link.index}</span>
-                    <span className="font-display text-lg tracking-[-0.02em] text-[var(--fg-muted)]">{link.label}</span>
-                    <span className="micro ml-auto">Bientôt</span>
-                  </span>
-                )}
+                <a
+                  href={link.href}
+                  onClick={() => setOpen(false)}
+                  className="group flex items-baseline gap-4 rounded-2xl px-3 py-3 transition-colors hover:bg-[var(--fg-faint)]"
+                >
+                  <span className="micro">{link.index}</span>
+                  <span className="font-display text-lg tracking-[-0.02em]">{link.label}</span>
+                </a>
               </li>
             ))}
           </ul>

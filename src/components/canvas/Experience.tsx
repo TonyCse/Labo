@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { Aurora } from '@/components/background/Aurora';
 import { CausticShadow } from '@/components/background/CausticShadow';
 import { ColorExplosion } from '@/components/background/ColorExplosion';
-import { FlutedPanels } from '@/components/background/FlutedPanels';
 import { Stars } from '@/components/background/Stars';
 import { ManifestoWords } from '@/components/words/ManifestoWords';
 import { Flask } from '@/components/flask/Flask';
 import { NeonTunnel } from '@/components/tunnel/NeonTunnel';
+import { Universe } from '@/components/universe/Universe';
 import { preloadFlaskModel } from '@/components/flask/FlaskModel';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
 import { lowerTier } from '@/lib/quality';
@@ -51,12 +51,12 @@ export default function Experience() {
         <Stage />
         <Aurora />
         <Stars />
-        <FlutedPanels />
         <ColorExplosion />
         <ManifestoWords />
         <Flask />
         <CausticShadow />
         <NeonTunnel />
+        <Universe />
         <Controllers />
         <SceneReady />
       </Suspense>

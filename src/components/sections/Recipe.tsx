@@ -7,9 +7,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { flaskScreen, isOverFlask } from '@/components/canvas/viewRuntime';
 import { GlassButton, trackSheen } from '@/components/ui/GlassButton';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
-import { easeInOutCubic } from '@/lib/math';
 import { formulaName, mixOklch, readableInk } from '@/lib/oklch';
-import { getLenis, registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
+import { registerScrollPlugins, scrollRuntime, travelTo } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 
@@ -44,17 +43,7 @@ function clientPoint(event: Event): { x: number; y: number } {
  * suit (titre du tunnel) pour les claviers et lecteurs d'écran.
  */
 function travelToTunnel() {
-  const target = document.getElementById('tunnel');
-  if (!target) return;
-  const reduced = useLab.getState().reducedMotion;
-  const land = () => document.getElementById('tunnel-title')?.focus({ preventScroll: true });
-  const lenis = getLenis();
-  if (lenis) {
-    lenis.scrollTo(target, { duration: reduced ? 0 : 3.2, immediate: reduced, easing: easeInOutCubic, onComplete: land });
-  } else {
-    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
-    land();
-  }
+  travelTo('tunnel', 'tunnel-title', 3.2, useLab.getState().reducedMotion);
 }
 
 const isTouch = (event: Event) =>

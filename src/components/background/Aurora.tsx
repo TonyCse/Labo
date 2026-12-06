@@ -5,7 +5,6 @@ import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import { auroraShared } from './auroraShared';
 import { AURORA_GLSL, AURORA_UNIFORMS_GLSL } from './shaders/aurora';
 
 const FULLSCREEN_VS = /* glsl */ `
@@ -102,7 +101,6 @@ export function Aurora() {
 
   useEffect(
     () => () => {
-      auroraShared.texture = null;
       target.dispose();
       pass.material.dispose();
     },
@@ -132,7 +130,6 @@ export function Aurora() {
     gl.setRenderTarget(target);
     gl.render(pass.scene, pass.camera);
     gl.setRenderTarget(previous);
-    auroraShared.texture = target.texture;
   }, -2);
 
   return (

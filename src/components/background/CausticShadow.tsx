@@ -101,8 +101,8 @@ export function CausticShadow() {
   useFrame((state) => {
     const tuning = useTuning.getState().caustic;
     const u = uniforms;
-    // L'ombre s'efface quand la fiole quitte le sol pour le tunnel
-    const fade = 1 - THREE.MathUtils.smoothstep(flaskRuntime.space, 0, 0.6);
+    // L'ombre s'efface quand la fiole quitte le sol pour le tunnel (et ne revient pas sans elle)
+    const fade = (1 - THREE.MathUtils.smoothstep(flaskRuntime.space, 0, 0.6)) * (1 - flaskRuntime.depart);
     if (mesh.current) mesh.current.visible = fade > 0.001;
     u.uCenter.value.set(flaskRuntime.ballCenter.x, flaskRuntime.ballCenter.z);
     u.uRadius.value = tuning.radius;

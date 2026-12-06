@@ -5,7 +5,15 @@ import { useEffect, useRef } from 'react';
 import type { Rgb } from 'culori/fn';
 import type * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
-import { departFactor, smoothstep, spaceFactor } from '@/components/tunnel/tunnelTimeline';
+import { departFactor, smoothstep } from '@/components/tunnel/tunnelTimeline';
+import { universeRuntime } from '@/components/universe/universeRuntime';
+import {
+  contactFactor,
+  revealFactor,
+  rushFactor,
+  spaceAmount,
+  whiteoutFactor,
+} from '@/components/universe/universeTimeline';
 import { createOklchMix, parseRgb, rgbToThree, shadeOklch, toHex, towards } from '@/lib/colors';
 import { easeInOutCubic } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
@@ -113,14 +121,19 @@ function ThemeController() {
 
 /**
  * Thème effectif : choix de l'utilisateur, forcé vers le sombre dans l'espace du tunnel
- * (ciel nocturne, étoiles, néon et bloom même en mode clair). Avant tout lecteur du thème.
+ * (ciel nocturne, étoiles, néon et bloom même en mode clair) jusqu'au passage de la lumière.
+ * Écrit aussi les facteurs du nouvel univers. Avant tout lecteur du thème.
  */
 function SpaceController() {
   useFrame(() => {
-    const progress = scrollRuntime.tunnel;
-    const space = spaceFactor(progress);
+    const { tunnel, universe, contact } = scrollRuntime;
+    const space = spaceAmount(tunnel, universe);
     flaskRuntime.space = space;
-    flaskRuntime.depart = departFactor(progress);
+    flaskRuntime.depart = departFactor(tunnel);
+    universeRuntime.rush = rushFactor(universe);
+    universeRuntime.whiteout = whiteoutFactor(universe);
+    universeRuntime.reveal = revealFactor(universe);
+    universeRuntime.contact = contactFactor(contact);
     flaskRuntime.theme = Math.max(flaskRuntime.userTheme, space);
     flaskRuntime.neon = Math.max(flaskRuntime.userNeon, smoothstep(space, 0.45, 1));
   }, -9);

@@ -19,7 +19,7 @@ type TransmissionMaterial = THREE.MeshPhysicalMaterial & {
 
 /**
  * Le seul MeshTransmissionMaterial de la scène. Il re-rend la scène dans un FBO et la
- * réfracte : aurora, panneaux cannelés, liquide, bulles et (au scroll) les mots.
+ * réfracte : aurora, liquide, bulles et (au scroll) les mots.
  */
 export function FlaskGlass() {
   const flask = useFlaskMesh();

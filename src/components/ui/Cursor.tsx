@@ -34,8 +34,11 @@ export function Cursor() {
         current.y = target.y;
         el.classList.remove('is-hidden');
       }
-      const interactive = event.target instanceof Element && event.target.closest('a, button, [role="button"], label');
+      const element = event.target instanceof Element ? event.target : null;
+      const interactive = element?.closest('a, button, [role="button"], label');
       el.classList.toggle('is-link', Boolean(interactive));
+      // Champs de saisie : curseur texte natif, la bulle s'efface
+      el.classList.toggle('is-text', Boolean(element?.closest('input:not([type="checkbox"]), textarea')));
     };
     const onLeave = () => {
       visible = false;
@@ -82,6 +85,7 @@ export function Cursor() {
         <span className="lab-cursor__label micro">
           <span className="lab-cursor__shake">Secouer</span>
           <span className="lab-cursor__pour">Verser</span>
+          <span className="lab-cursor__wink">Clin d’œil</span>
         </span>
       </div>
       <div ref={dot} className="lab-cursor__dot" />

@@ -3,8 +3,7 @@
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { tunnelRuntime } from '@/components/tunnel/tunnelRuntime';
-import { AUTO_FINISH_AT, spaceFactor, travelScreens, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
-import { trackSheen } from '@/components/ui/GlassButton';
+import { AUTO_FINISH_AT, travelScreens, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
 import { RECIPE_INGREDIENTS, TUNNEL_VH, TUNNEL_WORDS } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
@@ -36,7 +35,6 @@ export function TunnelSection() {
     const element = section.current;
     if (!element) return;
     registerScrollPlugins();
-    const html = document.documentElement;
     let stage: Stage | null = null;
 
     const update = (self: ScrollTrigger) => {
@@ -46,8 +44,6 @@ export function TunnelSection() {
       const lab = useLab.getState();
       // Entrée sans validation : la recette se termine d'elle-même et l'explosion part quand même
       if (progress > AUTO_FINISH_AT && !lab.recipeColor) lab.finishRecipe(true);
-      // Jetons sombres dans l'espace, quel que soit le thème choisi
-      html.toggleAttribute('data-space', spaceFactor(progress) > 0.45);
       // Écritures DOM directes : aucun rendu React pendant le défilement
       const next: Stage = progress >= TUNNEL_END - 0.75 ? 'end' : progress > 1.5 ? 'travel' : 'intro';
       if (next !== stage) {
@@ -69,7 +65,7 @@ export function TunnelSection() {
     return () => {
       trigger.kill();
       scrollRuntime.tunnel = -1;
-      html.removeAttribute('data-space');
+      document.documentElement.removeAttribute('data-space');
     };
   }, []);
 
@@ -135,32 +131,26 @@ export function TunnelSection() {
                 Votre formule a tout fait exploser. Suivez la lumière : nos métiers apparaissent en chemin.
               </p>
             </div>
-            <div className="tunnel-end pointer-events-auto [grid-area:1/1]" data-ui>
-              <p className="micro mb-3 sm:mb-4">Fin de l’exp. 003 — À suivre</p>
+            <div className="tunnel-end [grid-area:1/1]">
+              <p className="micro mb-3 sm:mb-4">Exp. 003 — Sortie du tunnel</p>
               <h3 className="font-display text-[clamp(1.45rem,3.2vw,2.6rem)] font-semibold leading-[1.06] tracking-[-0.045em] text-balance">
-                Un nouvel univers se prépare.
+                La lumière s’ouvre.
               </h3>
               <p className="mt-3 hidden max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block">
-                La suite du voyage s’ouvre bientôt au bout du tunnel. Votre formule vous y attendra.
+                Continuez : un nouvel univers vous attend de l’autre côté.
               </p>
-              <a href="#top" className="glass glass--pill glass-button mt-5" onPointerMove={trackSheen}>
-                Revenir au début
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                  <path
-                    d="M6 10V2M2.5 5.5 6 2l3.5 3.5"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </a>
+              <span className="mt-5 flex items-center gap-3" aria-hidden="true">
+                <span className="relative h-8 w-px overflow-hidden bg-[var(--fg-faint)]">
+                  <span className="absolute inset-x-0 top-0 h-1/2 animate-[scroll-cue_2.4s_var(--ease-glass)_infinite] bg-[var(--fg)]" />
+                </span>
+                <span className="micro">Défiler</span>
+              </span>
             </div>
           </div>
 
           <div className="tunnel-status flex flex-col items-start gap-2 lg:items-end" aria-hidden="true">
             <p className="micro flex items-center gap-2.5">
-              <span className="tunnel-swatch" />
+              <span className="formula-swatch" />
               <span>
                 {recipeColor ? (
                   <>

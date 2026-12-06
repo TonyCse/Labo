@@ -20,6 +20,8 @@ export const PALETTE = {
   deepViolet: '#1C1040',
   deepTeal: '#06303A',
   deepMagenta: '#33103A',
+  // Étincelles du nouvel univers (storyboard, planche 5)
+  violet: '#8E3DEB',
 } as const;
 
 /** Formules du liquide (cycle au clic). La première est celle de l'accueil (storyboard : jaune). */
@@ -78,8 +80,64 @@ export const TUNNEL_WORDS = [
   { text: 'Événements', note: 'Lancements, scénographie', side: 'left', y: -0.8, at: 5.6 },
 ] as const;
 
+/** Sujets proposés par le formulaire de contact (scène 5) : les métiers croisés dans le tunnel. */
+export const CONTACT_TOPICS: readonly string[] = [...TUNNEL_WORDS.map((word) => word.text), 'Autre chose'];
+
 /** Hauteur de la section du tunnel (vh) : un écran d'entrée puis la traversée épinglée. */
 export const TUNNEL_VH = 640;
+
+/**
+ * Hauteur de la section du nouvel univers (scène 5, vh) : un écran d'arrivée (passage de la
+ * lumière) puis une pause épinglée, les yeux éveillés, avant le contact.
+ */
+export const UNIVERSE_VH = 170;
+
+/** Cadrage d'un œil : [x, y, taille]. x et y en fractions de l'écran au plan de l'œil (-1 → 1). */
+export type EyeFrame = readonly [x: number, y: number, size: number];
+
+/**
+ * Yeux du nouvel univers (storyboard, planche 5 : idée à confirmer, d'où ce module à part).
+ * `size` : demi-largeur de l'œil en part de la demi-hauteur visible à sa profondeur `z`.
+ * `hue` : décalage de teinte de l'iris par rapport à la formule (0 = la formule elle-même).
+ * Deux cadrages (accueil de la scène, puis contact à droite ou en bas) dans les deux formats.
+ */
+export const UNIVERSE_EYES: readonly {
+  z: number;
+  hue: number;
+  landscape: { hero: EyeFrame; contact: EyeFrame };
+  portrait: { hero: EyeFrame; contact: EyeFrame };
+}[] = [
+  {
+    z: -0.6,
+    hue: 0,
+    landscape: { hero: [-0.38, 0.22, 0.46], contact: [-0.5, 0.3, 0.4] },
+    portrait: { hero: [-0.2, 0.42, 0.3], contact: [-0.34, 0.7, 0.17] },
+  },
+  {
+    z: 0.7,
+    hue: 22,
+    landscape: { hero: [0.24, -0.12, 0.31], contact: [-0.2, -0.3, 0.28] },
+    portrait: { hero: [0.26, -0.04, 0.22], contact: [0.36, 0.6, 0.13] },
+  },
+  {
+    z: -4,
+    hue: 150,
+    landscape: { hero: [0.72, 0.5, 0.13], contact: [-0.06, 0.74, 0.11] },
+    portrait: { hero: [0.56, 0.7, 0.09], contact: [0.66, 0.62, 0.07] },
+  },
+  {
+    z: -5,
+    hue: -48,
+    landscape: { hero: [-0.86, -0.08, 0.1], contact: [-0.88, -0.62, 0.1] },
+    portrait: { hero: [-0.7, -0.14, 0.08], contact: [-0.74, 0.44, 0.06] },
+  },
+  {
+    z: -3,
+    hue: 96,
+    landscape: { hero: [0.84, -0.4, 0.11], contact: [0.8, -0.46, 0.11] },
+    portrait: { hero: [0.7, -0.36, 0.08], contact: [0.06, 0.92, 0.06] },
+  },
+];
 
 /** Police du texte 3D (troika ne lit pas le woff2). */
 export const DISPLAY_FONT_URL = '/fonts/unbounded-800.woff';
@@ -92,7 +150,6 @@ export interface QualityPreset {
   bubbles: number;
   foam: number;
   vapor: number;
-  fluted: boolean;
   /** Post-traitement : toujours, seulement en sombre, ou jamais. */
   postprocessing: 'always' | 'dark' | 'off';
   multisampling: number;
@@ -104,6 +161,8 @@ export interface QualityPreset {
   fluidIterations: number;
   /** Points néon flottant dans le tunnel. */
   tunnelSparks: number;
+  /** Points et étincelles du nouvel univers. */
+  universeDust: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
@@ -114,7 +173,6 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     bubbles: 72,
     foam: 56,
     vapor: 44,
-    fluted: true,
     postprocessing: 'always',
     multisampling: 4,
     auroraScale: 0.3,
@@ -123,6 +181,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidDye: 768,
     fluidIterations: 20,
     tunnelSparks: 520,
+    universeDust: 150,
   },
   medium: {
     dpr: [1, 1.5],
@@ -131,7 +190,6 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     bubbles: 52,
     foam: 36,
     vapor: 28,
-    fluted: true,
     postprocessing: 'always',
     multisampling: 2,
     auroraScale: 0.25,
@@ -140,6 +198,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidDye: 512,
     fluidIterations: 16,
     tunnelSparks: 360,
+    universeDust: 110,
   },
   low: {
     dpr: [1, 1.25],
@@ -148,7 +207,6 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     bubbles: 32,
     foam: 20,
     vapor: 14,
-    fluted: false,
     postprocessing: 'dark',
     multisampling: 0,
     auroraScale: 0.2,
@@ -157,6 +215,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidDye: 320,
     fluidIterations: 12,
     tunnelSparks: 200,
+    universeDust: 70,
   },
 };
 
@@ -251,13 +310,6 @@ export const TUNING_DEFAULTS = {
     liquidHalo: 0.5,
     pointerParallax: 0.025,
   },
-  fluted: {
-    enabled: true,
-    flutes: 24,
-    strength: 0.055,
-    frost: 0.3,
-    highlight: 0.35,
-  },
   caustic: {
     /** Opacité de l'ombre portée, intensité de la caustique colorée. */
     opacity: 0.3,
@@ -277,7 +329,7 @@ export const TUNING_DEFAULTS = {
     duration: 2.6,
   },
   words: {
-    /** Profondeur du plan des mots (derrière le ballon, devant les panneaux). */
+    /** Profondeur du plan des mots (derrière le ballon). */
     depth: -1.25,
     /** Largeur occupée par un mot (part de l'écran), paysage / portrait ; hauteur max. */
     widthFill: 0.8,
@@ -346,6 +398,29 @@ export const TUNING_DEFAULTS = {
     lightIntensity: 2.2,
     /** Départ de la fiole vers la lumière (unités scène). */
     flaskDistance: 34,
+  },
+  universe: {
+    /** Traits à l'encre (clair) ou au néon (sombre) : épaisseur en unités de l'œil (demi-largeur 1). */
+    line: 0.044,
+    neon: 2.4,
+    halo: 0.45,
+    /** Iris : rayon, débattement du regard (horizontal, vertical), vitesse des saccades. */
+    iris: 0.4,
+    gazeX: 0.42,
+    gazeY: 0.2,
+    gazeSpeed: 9,
+    /** L'œil pivote vers ce qu'il regarde (radians). */
+    turn: 0.3,
+    /** Clignements : intervalle (s) et part de doubles clignements. */
+    blinkMin: 2.2,
+    blinkMax: 6.5,
+    doubleBlink: 0.2,
+    /** Flottaison (part de la taille de l'œil). */
+    float: 0.035,
+    /** Points et étincelles du décor. */
+    dust: 1,
+    /** Voile blanc du passage de la lumière (opacité au plus fort). */
+    whiteout: 1,
   },
   neon: {
     offset: 0.012,

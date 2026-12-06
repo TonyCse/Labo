@@ -1,6 +1,7 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
+import { easeInOutCubic } from './math';
 
 // Défilement doux (Lenis) cadencé par le ticker GSAP, qui alimente ScrollTrigger.
 // Les valeurs qui changent à chaque frame vivent dans `scrollRuntime` (lu dans useFrame),
@@ -24,6 +25,13 @@ export const scrollRuntime = {
    * atteint le haut (début de la traversée épinglée). Négative avant.
    */
   tunnel: -1,
+  /**
+   * Arrivée dans le nouvel univers, en écrans : 0 quand son haut touche le bas de l'écran,
+   * 1 quand il atteint le haut. Négative avant.
+   */
+  universe: -1,
+  /** Arrivée du contact, en écrans (même convention). */
+  contact: -1,
 };
 
 let lenis: Lenis | null = null;
@@ -37,6 +45,24 @@ export function registerScrollPlugins() {
 
 export function getLenis() {
   return lenis;
+}
+
+/**
+ * Glisse jusqu'à une section puis donne le focus à `focusId` (claviers, lecteurs d'écran).
+ * Mouvement réduit : saut immédiat.
+ */
+export function travelTo(targetId: string, focusId: string | null, duration: number, reduced: boolean) {
+  const target = document.getElementById(targetId);
+  if (!target) return;
+  const land = () => {
+    if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+  };
+  if (lenis) {
+    lenis.scrollTo(target, { duration: reduced ? 0 : duration, immediate: reduced, easing: easeInOutCubic, onComplete: land });
+  } else {
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    land();
+  }
 }
 
 /** Démarre Lenis ; renvoie la fonction de nettoyage. Lenis respecte prefers-reduced-motion. */

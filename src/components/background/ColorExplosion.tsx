@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
 import { flaskScreen, viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
+import { universeRuntime } from '@/components/universe/universeRuntime';
 import { QUALITY_PRESETS } from '@/config/experience';
 import { hueShift, rgbToThree, shadeOklch } from '@/lib/colors';
 import { useLab } from '@/store/useLab';
@@ -262,8 +263,9 @@ export function ColorExplosion() {
       solver.splat(gl, s.point, s.force, s.color, s.amount, s.radius);
     }
     // La peinture s'efface sur la fin, et plus vite dès que l'on entre dans l'espace
+    // (le nouvel univers, qui rend le thème choisi, n'en garde rien)
     const space = flaskRuntime.space;
-    const inSpace = THREE.MathUtils.smoothstep(space, 0.1, 0.85);
+    const inSpace = Math.max(THREE.MathUtils.smoothstep(space, 0.1, 0.85), universeRuntime.reveal);
     const fading = Math.max(THREE.MathUtils.smoothstep(t, tuning.duration * 0.35, tuning.duration * 0.75), inSpace);
     solver.step(gl, {
       dt,
@@ -280,7 +282,10 @@ export function ColorExplosion() {
     uniforms.uShading.value = tuning.shading * (1 - space * 0.6);
     // Dans l'espace, il n'en reste que des volutes lumineuses (bloom), diaphanes
     uniforms.uGlow.value = tuning.glow * space;
-    uniforms.uFade.value = (1 - THREE.MathUtils.smoothstep(t, tuning.duration * 0.55, tuning.duration)) * (1 - inSpace * 0.9);
+    uniforms.uFade.value =
+      (1 - THREE.MathUtils.smoothstep(t, tuning.duration * 0.55, tuning.duration)) *
+      (1 - inSpace * 0.9) *
+      (1 - universeRuntime.reveal);
     uniforms.uVeil.value = 0;
     if (t >= tuning.duration) explosion.active = false;
   }, -3);

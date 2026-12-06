@@ -2,7 +2,7 @@ import { NOISE_GLSL } from './noise';
 
 // Aurora : halos pastel diffus déformés par domain warping (pas de dégradé radial),
 // blanc dominant. Version sombre : tons profonds très discrets.
-// Rendue en basse résolution dans une render target partagée (fond + panneaux cannelés).
+// Rendue en basse résolution dans une render target, affichée en fond de scène.
 
 export const AURORA_UNIFORMS_GLSL = /* glsl */ `
 uniform float uTime;

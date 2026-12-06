@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
 import { viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
+import { universeRuntime } from '@/components/universe/universeRuntime';
 import { PALETTE, QUALITY_PRESETS, TUNNEL_WORDS } from '@/config/experience';
 import { hueShift, rgbToThree } from '@/lib/colors';
 import { mix, seededRandom } from '@/lib/math';
@@ -11,7 +12,7 @@ import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { tunnelRuntime } from './tunnelRuntime';
-import { arrival, screensAhead, smoothstep, travelScreens } from './tunnelTimeline';
+import { arrival, screensAhead, smoothstep, travelScreens, TUNNEL_END } from './tunnelTimeline';
 
 // Tunnel néon (scène 4) : arches lumineuses qui défilent vers la caméra au scroll, sol à rails,
 // étincelles, lumière au bout. La caméra ne bouge pas (elle cadre toujours la fiole) : c'est le
@@ -432,8 +433,10 @@ export function NeonTunnel() {
     const u = uniforms;
     const cameraZ = state.camera.position.z;
     u.uTime.value += reducedMotion ? 0 : Math.min(delta, 1 / 30);
+    // Sortie vers le nouvel univers : la lumière fonce vers nous, les arches défilent encore
+    const rush = reducedMotion ? 0 : universeRuntime.rush;
     // Mouvement réduit : décor immobile (pas de zoom continu au défilement)
-    u.uTravel.value = reducedMotion ? 0 : travelScreens(progress) * t.travel;
+    u.uTravel.value = reducedMotion ? 0 : (travelScreens(Math.min(progress, TUNNEL_END)) + rush * 1.2) * t.travel;
     u.uSpacing.value = t.spacing;
     u.uCount.value = t.rings;
     u.uCameraZ.value = cameraZ;
@@ -447,9 +450,10 @@ export function NeonTunnel() {
     u.uPixelRatio.value = state.viewport.dpr;
     const end = arrival(progress);
     u.uArrival.value = end;
-    u.uLightDist.value = reducedMotion ? t.depth * 0.9 : mix(t.depth * 0.9, 13, end);
-    u.uLightRadius.value = t.lightRadius * mix(1, 0.7, portrait);
-    u.uLightIntensity.value = t.lightIntensity;
+    const lightDist = reducedMotion ? t.depth * 0.9 : mix(t.depth * 0.9, 13, end);
+    u.uLightDist.value = mix(lightDist, 1.6, Math.pow(rush, 1.4));
+    u.uLightRadius.value = t.lightRadius * mix(1, 0.7, portrait) * (1 + rush * 2.4);
+    u.uLightIntensity.value = t.lightIntensity * (1 + rush * 1.2);
 
     if (floor.current) {
       floor.current.position.set(0, t.floorY, cameraZ - t.depth / 2 + 0.5);
