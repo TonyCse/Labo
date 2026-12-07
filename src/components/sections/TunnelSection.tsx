@@ -139,12 +139,6 @@ export function TunnelSection() {
               <p className="mt-3 hidden max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block">
                 Continuez : un nouvel univers vous attend de l’autre côté.
               </p>
-              <span className="mt-5 flex items-center gap-3" aria-hidden="true">
-                <span className="relative h-8 w-px overflow-hidden bg-[var(--fg-faint)]">
-                  <span className="absolute inset-x-0 top-0 h-1/2 animate-[scroll-cue_2.4s_var(--ease-glass)_infinite] bg-[var(--fg)]" />
-                </span>
-                <span className="micro">Défiler</span>
-              </span>
             </div>
           </div>
 

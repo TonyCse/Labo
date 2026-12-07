@@ -26,11 +26,12 @@ const FIELD_ORDER: Field[] = ['name', 'email', 'message'];
 
 function validate(values: Values): Errors {
   const errors: Errors = {};
-  if (values.name.trim().length < 2) errors.name = 'Indiquez votre nom.';
+  // Messages courts : ils tiennent à côté du libellé, même en colonne étroite
+  if (values.name.trim().length < 2) errors.name = 'À compléter';
   const email = values.email.trim();
-  if (!email) errors.email = 'Indiquez votre adresse e-mail.';
-  else if (!EMAIL.test(email)) errors.email = 'Cette adresse e-mail semble incomplète (exemple : nom@domaine.fr).';
-  if (values.message.trim().length < 10) errors.message = 'Dites-nous-en un peu plus : 10 caractères au moins.';
+  if (!email) errors.email = 'À compléter';
+  else if (!EMAIL.test(email)) errors.email = 'Invalide';
+  if (values.message.trim().length < 10) errors.message = '10 caractères minimum';
   return errors;
 }
 
@@ -170,19 +171,26 @@ export function ContactSection() {
 
   const describe = (field: Field) => (errors[field] ? `${ids[field]}-error` : undefined);
 
-  const fieldError = (field: Field) =>
-    errors[field] ? (
-      <p id={`${ids[field]}-error`} className="field-error">
-        {errors[field]}
-      </p>
-    ) : null;
+  // L'erreur s'affiche dans la ligne du libellé : la hauteur du formulaire ne change pas
+  const fieldHead = (field: Field | 'company', label: string, optional = false) => (
+    <div className="field-head">
+      <label htmlFor={ids[field]} className="field-label">
+        {label} {optional ? <span className="field-optional">(facultatif)</span> : <span aria-hidden="true">*</span>}
+      </label>
+      {field !== 'company' && errors[field] && (
+        <p id={`${ids[field]}-error`} className="field-error">
+          {errors[field]}
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <section
       id="contact"
       ref={section}
       aria-labelledby="contact-title"
-      className="contact relative flex min-h-svh items-center px-4 pb-12 pt-24 sm:px-8 lg:pt-20"
+      className="contact relative flex min-h-svh items-center"
       style={
         {
           '--formula': recipeColor ?? 'var(--color-neon-cyan)',
@@ -218,31 +226,35 @@ export function ContactSection() {
             </div>
           ) : (
             <>
-              <p className="micro mb-3">Exp. 005 — Prise de contact</p>
-              <h2
-                id="contact-title"
-                tabIndex={-1}
-                className="font-display text-[clamp(1.6rem,3vw,2.35rem)] font-semibold leading-[1.05] tracking-[-0.045em] text-balance"
-              >
+              <div className="contact-head">
+                <p className="micro">
+                  Exp. 005<span className="max-sm:hidden"> — Prise de contact</span>
+                </p>
+                {formula && (
+                  <p className="micro flex items-center gap-2">
+                    <span className="formula-swatch" />
+                    <span>
+                      <span className="max-sm:sr-only">Formule </span>n° {formula.code} —{' '}
+                      <span className="text-[var(--fg)]">{formula.name}</span>
+                    </span>
+                  </p>
+                )}
+              </div>
+              <h2 id="contact-title" tabIndex={-1} className="contact-title font-display font-semibold text-balance">
                 Parlons de votre prochaine réaction.
               </h2>
-              <p className="mt-3 max-w-[30rem] text-[1rem] leading-relaxed text-[var(--fg-muted)]">
-                Quelques lignes suffisent. Les champs marqués d’un astérisque sont obligatoires.
-              </p>
 
               <form
                 noValidate
-                className="mt-6 grid gap-4"
+                className="contact-form"
                 onSubmit={onSubmit}
                 onFocus={onFocus}
                 onInput={onInput}
                 aria-describedby={status === 'failed' ? `${uid}-failed` : undefined}
               >
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="contact-row">
                   <div className="field">
-                    <label htmlFor={ids.name} className="field-label">
-                      Nom <span aria-hidden="true">*</span>
-                    </label>
+                    {fieldHead('name', 'Nom')}
                     <input
                       id={ids.name}
                       name="name"
@@ -255,18 +267,16 @@ export function ContactSection() {
                       aria-describedby={describe('name')}
                       onChange={(event) => setValue('name', event.target.value)}
                     />
-                    {fieldError('name')}
                   </div>
                   <div className="field">
-                    <label htmlFor={ids.email} className="field-label">
-                      E-mail <span aria-hidden="true">*</span>
-                    </label>
+                    {fieldHead('email', 'E-mail')}
                     <input
                       id={ids.email}
                       name="email"
                       type="email"
                       inputMode="email"
                       autoComplete="email"
+                      placeholder="nom@domaine.fr"
                       required
                       className="field-input"
                       value={values.email}
@@ -274,14 +284,11 @@ export function ContactSection() {
                       aria-describedby={describe('email')}
                       onChange={(event) => setValue('email', event.target.value)}
                     />
-                    {fieldError('email')}
                   </div>
                 </div>
 
                 <div className="field">
-                  <label htmlFor={ids.company} className="field-label">
-                    Entreprise ou projet <span className="field-optional">(facultatif)</span>
-                  </label>
+                  {fieldHead('company', 'Entreprise ou projet', true)}
                   <input
                     id={ids.company}
                     name="company"
@@ -294,10 +301,10 @@ export function ContactSection() {
                 </div>
 
                 <fieldset className="field">
-                  <legend className="field-label mb-2.5">
-                    Ce qui vous amène <span className="field-optional">(plusieurs choix possibles)</span>
+                  <legend className="field-label field-legend">
+                    Ce qui vous amène <span className="field-optional">(facultatif)</span>
                   </legend>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="topic-list">
                     {CONTACT_TOPICS.map((topic) => (
                       <label key={topic} className="topic-chip">
                         <input
@@ -314,41 +321,29 @@ export function ContactSection() {
                 </fieldset>
 
                 <div className="field">
-                  <label htmlFor={ids.message} className="field-label">
-                    Votre message <span aria-hidden="true">*</span>
-                  </label>
+                  {fieldHead('message', 'Votre message')}
                   <textarea
                     id={ids.message}
                     name="message"
                     required
-                    rows={4}
+                    rows={3}
                     className="field-input"
                     value={values.message}
                     aria-invalid={errors.message ? true : undefined}
                     aria-describedby={describe('message')}
                     onChange={(event) => setValue('message', event.target.value)}
                   />
-                  {fieldError('message')}
                 </div>
 
-                {formula && (
-                  <p className="micro flex items-center gap-2.5">
-                    <span className="formula-swatch" />
-                    <span>
-                      Formule jointe : n° {formula.code} — <span className="text-[var(--fg)]">{formula.name}</span>
-                    </span>
-                  </p>
-                )}
-
                 {status === 'failed' && (
-                  <div ref={result} tabIndex={-1} role="alert" id={`${uid}-failed`} className="field-error text-[0.95rem]">
+                  <div ref={result} tabIndex={-1} role="alert" id={`${uid}-failed`} className="field-error">
                     L’envoi a échoué. Vérifiez votre connexion, puis réessayez.
                   </div>
                 )}
 
-                <div className="flex flex-col-reverse items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="max-w-[19rem] text-[0.8rem] leading-snug text-[var(--fg-muted)]">
-                    Vos coordonnées servent uniquement à vous répondre.
+                <div className="contact-actions">
+                  <p className="contact-note">
+                    <span aria-hidden="true">* </span>Obligatoire. Vos données ne servent qu’à vous répondre.
                   </p>
                   <button
                     type="submit"

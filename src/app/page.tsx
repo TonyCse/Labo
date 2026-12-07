@@ -59,13 +59,6 @@ export default function Home() {
               <ShakeButton />
             </div>
           </div>
-
-          <div className="pointer-events-none absolute bottom-8 left-1/2 hidden -translate-x-1/2 flex-col items-center gap-3 lg:flex" aria-hidden="true">
-            <span className="micro">Défiler</span>
-            <span className="relative h-10 w-px overflow-hidden bg-[var(--fg-faint)]">
-              <span className="absolute inset-x-0 top-0 h-1/2 animate-[scroll-cue_2.4s_var(--ease-glass)_infinite] bg-[var(--fg)]" />
-            </span>
-          </div>
         </section>
 
         <Manifesto />
