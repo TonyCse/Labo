@@ -1,7 +1,6 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
-import { easeInOutCubic } from './math';
 
 // Défilement doux (Lenis) cadencé par le ticker GSAP, qui alimente ScrollTrigger.
 // Les valeurs qui changent à chaque frame vivent dans `scrollRuntime` (lu dans useFrame),
@@ -47,38 +46,36 @@ export function getLenis() {
   return lenis;
 }
 
-/** Accélération douce (pic de vitesse modéré) : la glissade vers le tunnel laisse voir la peinture s'ouvrir. */
+/** Accélération douce (pic de vitesse modéré) : la plongée dans le tunnel laisse voir la peinture s'ouvrir. */
 export const easeInOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t);
 
+/** Événement molette ou toucher normalisé par Lenis. */
+export type VirtualScrollData = { deltaX: number; deltaY: number; event: WheelEvent | TouchEvent };
+
 /**
- * Glisse jusqu'à une section puis donne le focus à `focusId` (claviers, lecteurs d'écran).
- * Mouvement réduit : saut immédiat.
+ * Filtre posé par le défilement cranté : appelé avant que Lenis ne traite un geste. Renvoyer
+ * `false` l'écarte (Lenis ne fait rien, pas même `preventDefault`).
  */
-export function travelTo(
-  targetId: string,
-  focusId: string | null,
-  duration: number,
-  reduced: boolean,
-  easing: (t: number) => number = easeInOutCubic,
-) {
-  const target = document.getElementById(targetId);
-  if (!target) return;
-  const land = () => {
-    if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
-  };
-  if (lenis) {
-    lenis.scrollTo(target, { duration: reduced ? 0 : duration, immediate: reduced, easing, onComplete: land });
-  } else {
-    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
-    land();
-  }
+let virtualScrollFilter: ((data: VirtualScrollData) => boolean) | null = null;
+
+export function setVirtualScrollFilter(filter: ((data: VirtualScrollData) => boolean) | null) {
+  virtualScrollFilter = filter;
 }
 
-/** Démarre Lenis ; renvoie la fonction de nettoyage. Lenis respecte prefers-reduced-motion. */
-export function initSmoothScroll(): () => void {
+/**
+ * Démarre Lenis ; renvoie la fonction de nettoyage. Lenis respecte prefers-reduced-motion.
+ * `anchors` : Lenis gère les liens d'ancre (défilement libre, `?free`) ; sinon le cran s'en charge.
+ */
+export function initSmoothScroll({ anchors = true }: { anchors?: boolean } = {}): () => void {
   registerScrollPlugins();
-  const instance = new Lenis({ lerp: 0.1, anchors: true, stopInertiaOnNavigate: true });
+  const instance = new Lenis({
+    lerp: 0.1,
+    anchors,
+    stopInertiaOnNavigate: true,
+    virtualScroll: (data) => virtualScrollFilter?.(data as VirtualScrollData) ?? true,
+  });
   lenis = instance;
+  if (process.env.NODE_ENV !== 'production') (window as Window & { __lenis?: Lenis }).__lenis = instance;
   const onScroll = () => {
     scrollRuntime.velocity = instance.velocity;
     ScrollTrigger.update();

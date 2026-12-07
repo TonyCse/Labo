@@ -327,6 +327,7 @@ export function ContactSection() {
                     name="message"
                     required
                     rows={3}
+                    data-lenis-prevent
                     className="field-input"
                     value={values.message}
                     aria-invalid={errors.message ? true : undefined}

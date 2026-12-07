@@ -14,13 +14,17 @@ import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { FluidSolver } from './fluid';
 
-// Explosion de couleurs (scène 4) : à la validation de la recette, la fiole projette ses
+// Explosion de couleurs (scène 4) : à la validation de la recette (bouton), la fiole projette ses
 // ingrédients dans une simulation de fluide. La peinture est affichée derrière le ballon, sur un
-// plan face caméra : le verre la réfracte. Elle est dessinée après le décor du tunnel, qu'elle
-// recouvre : en entrant dans le tunnel, on la traverse et il apparaît dans la trouée.
+// plan face caméra : le verre la réfracte. Tant qu'on reste sur la recette, elle demeure et dérive.
+// Elle est dessinée après le décor du tunnel, qu'elle recouvre : en entrant dans le tunnel, on la
+// traverse et il apparaît dans la trouée.
 
 /** Profondeur du plan de peinture derrière le centre de la fiole (unités scène). */
 const PAINT_DEPTH = 0.9;
+/** Fiole vidée : effacement de la peinture (s). */
+const DISMISS_DURATION = 0.6;
+const NO_DYE = new THREE.Color(0, 0, 0);
 
 const DISPLAY_VS = /* glsl */ `
 uniform float uDepth;
@@ -87,7 +91,8 @@ void main() {
     col += uRimColor * rim;
     mask *= max(keep, min(rim, 1.0));
   }
-  float alpha = paint * mask;
+  // Sur la nuit, une volute fine garde sa couleur (sinon elle virerait a la fumee sombre)
+  float alpha = mix(paint, cover, uOcclude) * mask;
   float occlusion = cover * mask;
   if (uVeil > 0.0) {
     col = uVeilColor;
@@ -114,6 +119,15 @@ type Explosion = {
   /** Mouvement réduit : simple voile coloré, sans simulation. */
   veil: boolean;
   elapsed: number;
+  /** Âge de la peinture : n'avance pas au repos sur la recette (elle ne s'efface pas). */
+  age: number;
+  /** Repos sur la recette (0 → 1, lissé). */
+  rest: number;
+  /** Fiole vidée : 1 → 0 pendant l'effacement. */
+  dismiss: number;
+  dismissing: boolean;
+  /** Prochain remous de la dérive (s, sur `elapsed`). */
+  drift: number;
   splats: Splat[];
   next: number;
 };
@@ -219,7 +233,18 @@ export function ColorExplosion() {
   // Programmes des passes compilés à la première frame (hors du double montage de StrictMode)
   const precompiled = useRef(false);
   const mesh = useRef<THREE.Mesh>(null);
-  const state = useRef<Explosion>({ active: false, veil: false, elapsed: 0, splats: [], next: 0 });
+  const state = useRef<Explosion>({
+    active: false,
+    veil: false,
+    elapsed: 0,
+    age: 0,
+    rest: 0,
+    dismiss: 1,
+    dismissing: false,
+    drift: 0,
+    splats: [],
+    next: 0,
+  });
 
   const { material, uniforms } = useShaderMaterial(() => ({
     vertexShader: DISPLAY_VS,
@@ -257,19 +282,29 @@ export function ColorExplosion() {
     if (state.current.active) solver.clear(gl);
   }, [solver, gl, size, preset]);
 
-  // Déclenchement : la recette vient d'être validée (bouton ou entrée dans le tunnel)
+  // Déclenchement : la recette vient d'être validée au bouton (pas quand elle se compose seule)
   useEffect(
     () =>
       useLab.subscribe(
         (s) => s.recipeColor,
         (color, previous) => {
-          if (!color || color === previous) return;
+          const explosion = state.current;
+          if (!color) {
+            // Fiole vidée : la peinture s'efface vite
+            if (previous && explosion.active) explosion.dismissing = true;
+            return;
+          }
+          if (color === previous || !useLab.getState().recipeBurst) return;
           const tuning = useTuning.getState().explosion;
           const reduced = useLab.getState().reducedMotion;
-          const explosion = state.current;
           explosion.active = true;
           explosion.veil = reduced;
           explosion.elapsed = 0;
+          explosion.age = 0;
+          explosion.rest = 0;
+          explosion.dismiss = 1;
+          explosion.dismissing = false;
+          explosion.drift = 0;
           explosion.next = 0;
           (uniforms.uVeilColor.value as THREE.Color).set(color);
           // Lisière HDR : la couleur de la formule, éclaircie pour que le bloom la prenne
@@ -309,22 +344,52 @@ export function ColorExplosion() {
       return;
     }
 
+    // Point de fuite et centre des remous : la fiole (centre de l'écran sans projection)
+    const width = frame.size.width;
+    const height = Math.max(frame.size.height, 1);
+    const aspect = width / height;
+    const cx = flaskScreen.valid ? flaskScreen.x / width : 0.5;
+    const cy = flaskScreen.valid ? 1 - flaskScreen.y / height : 0.5;
+
     while (explosion.next < explosion.splats.length && explosion.splats[explosion.next].at <= t) {
       const s = explosion.splats[explosion.next++];
       solver.splat(gl, s.point, s.force, s.color, s.amount, s.radius);
     }
-    // La peinture ne s'efface qu'avec le temps : la nuit qui tombe derrière elle ne la délave plus.
+    // Repos sur la recette : passé l'éclatement, la peinture reste (âge figé, dissipations très
+    // faibles) et dérive, entretenue par de petits remous sans teinture.
+    const resting = useLab.getState().phase === 'recipe' && scrollRuntime.tunnel <= 0.02 && !explosion.dismissing;
+    explosion.rest = THREE.MathUtils.damp(explosion.rest, resting ? 1 : 0, 2.5, dt);
+    const calm = explosion.rest * THREE.MathUtils.smoothstep(t, tuning.restAfter, tuning.restAfter + 1.5);
+    explosion.age += dt * (1 - calm);
+    if (explosion.dismissing) explosion.dismiss = Math.max(0, explosion.dismiss - dt / DISMISS_DURATION);
+    if (calm > 0.5 && t >= explosion.drift) {
+      explosion.drift = t + 1.1 + Math.random() * 1.1;
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 0.12 + Math.random() * 0.22;
+      const point = new THREE.Vector2(cx + (Math.cos(angle) * distance) / aspect, cy + Math.sin(angle) * distance);
+      const sign = Math.random() > 0.5 ? 1 : -1;
+      const force = new THREE.Vector2(-Math.sin(angle), Math.cos(angle)).multiplyScalar(tuning.force * tuning.drift * sign);
+      solver.splat(gl, point, force, NO_DYE, 0, tuning.radius * 1.4);
+    }
+
+    // Hors repos, la peinture s'efface avec l'âge : la nuit qui tombe derrière elle ne la délave plus.
     // On la traverse en entrant dans le tunnel (zoom, trouée depuis la fiole), au rythme du défilement,
-    // et jamais moins d'une seconde après l'éclatement (recette terminée en entrant dans le tunnel).
+    // et jamais moins d'une seconde après l'éclatement.
+    const age = explosion.age;
     const space = flaskRuntime.space;
-    const fading = THREE.MathUtils.smoothstep(t, tuning.duration * 0.45, tuning.duration * 0.8);
+    const fading = THREE.MathUtils.smoothstep(age, tuning.duration * 0.45, tuning.duration * 0.8);
     const clear = paintClear(Math.max(scrollRuntime.tunnel, 0)) * THREE.MathUtils.smoothstep(t, 0.6, 1.6);
     solver.step(gl, {
       dt,
-      curl: tuning.curl,
+      // Au repos, moins de tourbillons : de larges volutes plutôt qu'un bord déchiqueté
+      curl: THREE.MathUtils.lerp(tuning.curl, tuning.restCurl, calm),
       iterations: preset.fluidIterations,
-      velocityDissipation: tuning.velocityDissipation,
-      dyeDissipation: THREE.MathUtils.lerp(tuning.dyeDissipation, tuning.fadeDissipation, fading),
+      velocityDissipation: THREE.MathUtils.lerp(tuning.velocityDissipation, tuning.restVelocityDissipation, calm),
+      dyeDissipation: THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(tuning.dyeDissipation, tuning.fadeDissipation, fading),
+        tuning.restDyeDissipation,
+        calm,
+      ),
     });
 
     uniforms.uDye.value = solver.dye.read.texture;
@@ -336,16 +401,16 @@ export function ColorExplosion() {
     uniforms.uShading.value = tuning.shading * (1 - space * 0.3);
     // Sur la nuit, la peinture devient lumineuse (bloom) au lieu de se ternir
     uniforms.uGlow.value = tuning.glow * space;
-    const fade = (1 - THREE.MathUtils.smoothstep(t, tuning.duration * 0.65, tuning.duration)) * (1 - universeRuntime.reveal);
+    // En remontant vers le manifeste, la peinture se retire avec la recette (elle revient avec elle)
+    const presence = THREE.MathUtils.smoothstep(scrollRuntime.recipe, 0.3, 0.9);
+    const fade =
+      (1 - THREE.MathUtils.smoothstep(age, tuning.duration * 0.65, tuning.duration)) *
+      (1 - universeRuntime.reveal) *
+      explosion.dismiss *
+      presence;
     uniforms.uFade.value = fade;
     uniforms.uVeil.value = 0;
 
-    // Point de fuite : la fiole (centre de l'écran sans projection)
-    const width = frame.size.width;
-    const height = Math.max(frame.size.height, 1);
-    const aspect = width / height;
-    const cx = flaskScreen.valid ? flaskScreen.x / width : 0.5;
-    const cy = flaskScreen.valid ? 1 - flaskScreen.y / height : 0.5;
     (uniforms.uCenter.value as THREE.Vector2).set(cx, cy);
     uniforms.uAspect.value = aspect;
     // Rayon qui atteint le coin le plus lointain, marge du bord irrégulier comprise
@@ -358,7 +423,7 @@ export function ColorExplosion() {
     // Les pilules des mots attendent que la trouée les ait atteintes (près des bords)
     tunnelRuntime.paintCover = fade * (1 - THREE.MathUtils.smoothstep(clear, 0.55, 0.95));
 
-    if (t >= tuning.duration) explosion.active = false;
+    if (age >= tuning.duration || explosion.dismiss <= 0) explosion.active = false;
   }, -3);
 
   return (

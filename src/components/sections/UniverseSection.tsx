@@ -1,12 +1,12 @@
 'use client';
 
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { trackSheen } from '@/components/ui/GlassButton';
 import { UNIVERSE_END, WAKE_AT } from '@/components/universe/universeTimeline';
 import { RECIPE_INGREDIENTS, UNIVERSE_EYES, UNIVERSE_VH } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
-import { registerScrollPlugins, scrollRuntime, travelTo } from '@/lib/scroll';
+import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 import { UniverseFallback } from './UniverseFallback';
@@ -51,13 +51,6 @@ export function UniverseSection() {
     };
   }, []);
 
-  // Lenis gère aussi les ancres : on garde la main sur la durée et sur le focus d'arrivée
-  const goToContact = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    travelTo('contact', 'contact-title', 1.8, useLab.getState().reducedMotion);
-  };
-
   return (
     <section
       id="univers"
@@ -88,7 +81,6 @@ export function UniverseSection() {
               href="#contact"
               className="glass glass--pill glass-button universe-cta pointer-events-auto mt-5 sm:mt-6"
               data-ui
-              onClick={goToContact}
               onPointerMove={trackSheen}
             >
               Nous contacter

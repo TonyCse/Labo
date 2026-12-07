@@ -41,6 +41,7 @@ export default function Home() {
               <p className="micro mb-4">Exp. 001 — Laboratoire de communication</p>
               <h1
                 id="hero-title"
+                tabIndex={-1}
                 className="font-display text-[clamp(2rem,4.2vw,3.5rem)] font-semibold leading-[1.02] tracking-[-0.045em] text-balance"
               >
                 Des idées en ébullition.

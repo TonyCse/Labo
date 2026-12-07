@@ -113,6 +113,20 @@
   [tabindex='-1']:focus {
     outline: none;
   }
+
+  /* Transition du défilement cranté, au toucher : coupe l'élan natif (le défilement programmé passe) */
+  html[data-stepping] {
+    overflow: hidden;
+  }
+
+  /* Saut de plusieurs crans (menu, liens) : voile de la couleur du fond, sous l'en-tête */
+  .step-fade {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    pointer-events: none;
+    opacity: 0;
+  }
 }
 
 @layer components {
@@ -313,6 +327,8 @@
     pointer-events: auto;
     touch-action: none;
     user-select: none;
+    /* Appui long (saisie au toucher) : pas de menu contextuel */
+    -webkit-touch-callout: none;
     /* La position et l'échelle sont pilotées par GSAP : aucune transition sur transform */
     transition:
       background-color 0.8s var(--ease-glass),
@@ -810,6 +826,8 @@
     height: var(--area-h);
     min-height: 4.5rem;
     resize: vertical;
+    /* Défilement propre (data-lenis-prevent) : arrivé au bout, il ne passe pas à la page */
+    overscroll-behavior: contain;
   }
 
   .field-input:hover {

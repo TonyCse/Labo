@@ -1,0 +1,568 @@
+import gsap from 'gsap';
+import type Lenis from 'lenis';
+import { TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
+import { WORD_HOLD_END, WORD_POP } from '@/components/words/wordTimeline';
+import { MANIFESTO_VH_PER_WORD, MANIFESTO_WORDS } from '@/config/experience';
+import { easeInOutCubic } from '@/lib/math';
+import { easeInOutSine, getLenis, setVirtualScrollFilter, type VirtualScrollData } from '@/lib/scroll';
+import { useLab } from '@/store/useLab';
+import { useTuning } from '@/store/useTuning';
+
+// Défilement cranté. Un geste (molette, pavé tactile, glissé, clavier) = un cran : la page glisse
+// jusqu'à la scène suivante et s'y pose. Le tunnel se parcourt librement entre son entrée et sa
+// sortie ; le dépasser mène au cran voisin. Pendant une transition les gestes sont ignorés, et la
+// traîne d'inertie d'un pavé tactile ne compte pas comme un nouveau geste. Menu et liens : saut
+// direct (fondu au-delà d'un cran). Champ de saisie actif : défilement natif (clavier virtuel).
+// Lenis verrouillé (`lock`) bloque molette et toucher sans gêner le défilement programmé.
+
+type StopKind = 'hero' | 'word' | 'recipe' | 'tunnel' | 'universe' | 'contact' | 'footer';
+type Cause = 'gesture' | 'key' | 'link' | 'focus' | 'align';
+
+interface Stop {
+  kind: StopKind;
+  /** Plage de défilement (px) : cran fixe si start = end, défilement libre à l'intérieur sinon. */
+  start: number;
+  end: number;
+  /** Titre qui reçoit le focus à l'arrivée (clavier, liens). */
+  title: string | null;
+  /** Transition depuis le cran précédent : durée (s) et courbe. */
+  duration: number;
+  easing: (t: number) => number;
+}
+
+/** Mot posé au-dessus de la fiole : milieu de sa pause (progression locale du mot). */
+const WORD_REST = (WORD_POP + WORD_HOLD_END) / 2;
+/** Tunnel, en écrans : entrée (trouée ouverte, titre) et sortie (« La lumière s'ouvre »). */
+const TUNNEL_ENTRY = 1;
+const TUNNEL_EXIT = TUNNEL_END - 0.1;
+/** Dépassement toléré (écrans) hors d'une plage libre avant de passer au cran voisin (toucher). */
+const FREE_MARGIN = 0.12;
+/** Recalage sur un cran (défilement natif : barre, recherche, sortie d'un champ). */
+const ALIGN_DURATION = 0.6;
+
+/** Champs qui ouvrent un clavier : pendant la saisie, le défilement redevient natif. */
+const TEXT_FIELD =
+  'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]), textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** Cibles où Espace a déjà un rôle (activer, cocher, écrire). */
+const SPACE_OWNER =
+  'input, textarea, select, button, summary, [contenteditable=""], [contenteditable="true"], [role=button], [role=checkbox], [role=radio], [role=switch], [role=option], [role=menuitem], [role=tab]';
+/** Cibles où les flèches ont déjà un rôle (curseur, groupe de boutons radio, liste). */
+const ARROW_OWNER =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=slider], [role=spinbutton], [role=radio], [role=listbox], [role=option], [role=menu], [role=menuitem], [role=tablist], [role=tab]';
+
+/** Section → cran (le manifeste mène à son premier mot). */
+const SECTION_STOP: Record<string, StopKind> = {
+  top: 'hero',
+  manifeste: 'word',
+  recette: 'recipe',
+  tunnel: 'tunnel',
+  univers: 'universe',
+  contact: 'contact',
+};
+
+const clamp = (x: number, min: number, max: number) => Math.min(Math.max(x, min), max);
+const isFree = (stop: Stop) => stop.end - stop.start > 2;
+const matches = (target: EventTarget | null, selector: string) =>
+  target instanceof Element && target.closest(selector) !== null;
+
+/** Crans de la page, mesurés dans le DOM (mêmes conventions que les ScrollTrigger des sections). */
+function buildStops(): Stop[] {
+  const vh = window.innerHeight;
+  const max = Math.max(document.documentElement.scrollHeight - vh, 0);
+  const tuning = useTuning.getState().steps;
+  const list: Stop[] = [];
+  const add = (
+    kind: StopKind,
+    start: number,
+    end: number,
+    title: string | null,
+    duration: number,
+    easing: (t: number) => number = easeInOutCubic,
+  ) => {
+    const from = clamp(start, 0, max);
+    list.push({ kind, start: from, end: clamp(end, from, max), title, duration, easing });
+  };
+  const section = (id: string) => {
+    const element = document.getElementById(id);
+    return element ? { top: element.getBoundingClientRect().top + window.scrollY, height: element.offsetHeight } : null;
+  };
+
+  add('hero', 0, 0, 'hero-title', 0);
+  const manifesto = section('manifeste');
+  if (manifesto) {
+    MANIFESTO_WORDS.forEach((_, index) => {
+      const y = manifesto.top + ((index + WORD_REST) * vh * MANIFESTO_VH_PER_WORD) / 100;
+      add('word', y, y, 'manifeste-title', index === 0 ? tuning.firstWord : tuning.word);
+    });
+  }
+  // Recette et contact plus hauts que l'écran (petits écrans) : défilement libre dans la section
+  const recipe = section('recette');
+  if (recipe) add('recipe', recipe.top, recipe.top + recipe.height - vh, 'recette-title', tuning.recipe);
+  const tunnel = section('tunnel');
+  if (tunnel) {
+    const origin = tunnel.top - vh;
+    add('tunnel', origin + TUNNEL_ENTRY * vh, origin + TUNNEL_EXIT * vh, 'tunnel-title', tuning.tunnel, easeInOutSine);
+  }
+  const universe = section('univers');
+  if (universe) add('universe', universe.top, universe.top, 'univers-title', tuning.universe, easeInOutSine);
+  const contact = section('contact');
+  if (contact) add('contact', contact.top, contact.top + contact.height - vh, 'contact-title', tuning.contact);
+  add('footer', max, max, null, tuning.footer);
+  // Crans confondus (pied de page déjà visible depuis le contact…) : on garde le premier
+  return list.filter((stop, index) => index === 0 || stop.start > list[index - 1].end + 2);
+}
+
+/** Cran le plus proche d'une position (distance à sa plage). */
+function nearestStop(stops: Stop[], y: number): number {
+  let best = 0;
+  let distance = Infinity;
+  stops.forEach((stop, index) => {
+    const d = y < stop.start ? stop.start - y : y > stop.end ? y - stop.end : 0;
+    if (d < distance) {
+      distance = d;
+      best = index;
+    }
+  });
+  return best;
+}
+
+/** Démarre le défilement cranté (Lenis doit être lancé) ; renvoie la fonction de nettoyage. */
+export function initSteps(): () => void {
+  const instance = getLenis();
+  if (!instance) return () => {};
+  const lenis: Lenis = instance;
+  const html = document.documentElement;
+  const coarse = window.matchMedia('(pointer: coarse)');
+  const fade = document.createElement('div');
+  fade.className = 'step-fade';
+  fade.setAttribute('aria-hidden', 'true');
+  document.body.append(fade);
+
+  let stops = buildStops();
+  let index = nearestStop(stops, window.scrollY);
+  let moving = false;
+  let paused = false;
+  let pendingAlign = false;
+  let ticket = 0;
+  let watchdog = 0;
+  let settleTimer = 0;
+  let resizeTimer = 0;
+  let resumeTimer = 0;
+  let raf = 0;
+  /** Molette : dernier événement, intensité, cumul, geste déjà consommé (traîne d'inertie). */
+  const wheel = { last: 0, magnitude: 0, sum: 0, spent: false };
+  /** Toucher : point de départ ; `armed` tant que le geste n'a pas servi. */
+  const touch = { x: 0, y: 0, armed: false };
+
+  const tuning = () => useTuning.getState().steps;
+
+  /** Gestes bloqués sauf dans une plage libre (ou pendant la saisie d'un champ). */
+  const applyLock = () => {
+    if (paused || (!moving && isFree(stops[index]))) lenis.unlock();
+    else lenis.lock();
+  };
+
+  const jump = (y: number) => lenis.scrollTo(y, { immediate: true, force: true });
+
+  /**
+   * Focus du titre d'arrivée. La scène vient de s'afficher (visibilité CSS, parfois après une
+   * transition) : on réessaie quelques images tant que le titre ne peut pas le prendre.
+   */
+  const focusTitle = (id: string, attempts = 40) => {
+    const element = document.getElementById(id);
+    if (!element || !element.hasAttribute('tabindex') || element === document.activeElement) return;
+    element.focus({ preventScroll: true });
+    if (element !== document.activeElement && attempts > 0) {
+      raf = requestAnimationFrame(() => focusTitle(id, attempts - 1));
+    }
+  };
+
+  /** Va au cran `target`. Depuis le bas, on arrive à la fin d'une plage libre. */
+  function go(target: number, cause: Cause) {
+    stops = buildStops();
+    target = clamp(target, 0, stops.length - 1);
+    const from = clamp(index, 0, stops.length - 1);
+    const destination = stops[target];
+    const here = window.scrollY;
+    const y =
+      cause === 'align'
+        ? clamp(here, destination.start, destination.end)
+        : target < from
+          ? destination.end
+          : destination.start;
+    const id = ++ticket;
+    moving = true;
+    index = target;
+    applyLock();
+    window.clearTimeout(settleTimer);
+    window.clearTimeout(watchdog);
+    // Au toucher, l'élan natif (tunnel) continuerait pendant la transition : on le coupe
+    if (coarse.matches) html.dataset.stepping = 'true';
+
+    const land = () => {
+      if (id !== ticket) return;
+      ticket++;
+      window.clearTimeout(watchdog);
+      moving = false;
+      delete html.dataset.stepping;
+      applyLock();
+      // Le reste du geste (inertie, molette qui tourne encore) est consommé
+      wheel.spent = true;
+      wheel.sum = 0;
+      touch.armed = false;
+      if ((cause === 'key' || cause === 'link') && destination.title) focusTitle(destination.title);
+      if (pendingAlign) {
+        pendingAlign = false;
+        realign();
+      } else if (Math.abs(window.scrollY - y) > 2) {
+        // Animation interrompue (barre de défilement…) : on se repose sur le cran le plus proche
+        settleTimer = window.setTimeout(settle, 60);
+      }
+    };
+
+    const reduced = useLab.getState().reducedMotion;
+    if (reduced || cause === 'focus' || Math.abs(y - here) < 1) {
+      jump(y);
+      land();
+      return;
+    }
+    if (cause !== 'align' && Math.abs(target - from) > 1) {
+      // Saut lointain : fondu sur la couleur du fond, saut, puis les scènes se posent sous le voile
+      const duration = tuning().fade;
+      fade.style.backgroundColor = getComputedStyle(html).backgroundColor;
+      gsap.killTweensOf(fade);
+      gsap.to(fade, {
+        opacity: 1,
+        duration,
+        ease: 'power1.in',
+        onComplete: () => {
+          jump(y);
+          raf = requestAnimationFrame(() => {
+            raf = requestAnimationFrame(() =>
+              gsap.to(fade, { opacity: 0, duration: duration * 1.4, ease: 'power1.out', onComplete: land }),
+            );
+          });
+        },
+      });
+      watchdog = window.setTimeout(land, (duration * 2.4 + 1) * 1000);
+      return;
+    }
+    const down = target > from;
+    const duration =
+      cause === 'align' || target === from
+        ? ALIGN_DURATION
+        : down
+          ? destination.duration
+          : stops[from].duration * tuning().upFactor;
+    const easing = cause === 'align' || target === from ? easeInOutCubic : down ? destination.easing : stops[from].easing;
+    lenis.scrollTo(y, { duration, easing, force: true, onComplete: land });
+    watchdog = window.setTimeout(land, (duration + 1) * 1000);
+  }
+
+  /** Cran suivant ou précédent. Hors d'un cran (défilement natif), on prend le premier dans ce sens. */
+  function step(direction: number, cause: Cause) {
+    if (moving || paused || direction === 0) return;
+    stops = buildStops();
+    const here = window.scrollY;
+    const current = stops[clamp(index, 0, stops.length - 1)];
+    let target = index + direction;
+    if (here < current.start - 4 || here > current.end + 4) {
+      target =
+        direction > 0
+          ? stops.findIndex((stop) => stop.start > here + 4)
+          : stops.findLastIndex((stop) => stop.end < here - 4);
+    }
+    if (target < 0 || target >= stops.length) return;
+    go(target, cause);
+  }
+
+  /** Après un défilement natif : se pose sur le cran le plus proche (sauf dans une plage libre). */
+  function settle() {
+    if (moving || paused) return;
+    stops = buildStops();
+    const here = window.scrollY;
+    const nearest = nearestStop(stops, here);
+    const stop = stops[nearest];
+    if (here >= stop.start - 1 && here <= stop.end + 1) {
+      index = nearest;
+      applyLock();
+      return;
+    }
+    go(nearest, 'align');
+  }
+
+  /** Taille d'écran changée : les crans bougent, on reste sur le même (sans animation). */
+  function realign() {
+    if (paused) return;
+    if (moving) {
+      pendingAlign = true;
+      return;
+    }
+    stops = buildStops();
+    index = clamp(index, 0, stops.length - 1);
+    const stop = stops[index];
+    const y = clamp(window.scrollY, stop.start, stop.end);
+    if (Math.abs(y - window.scrollY) > 1) jump(y);
+    applyLock();
+  }
+
+  function onWheel(deltaY: number, event: WheelEvent): boolean {
+    const now = performance.now();
+    const gap = now - wheel.last;
+    const previous = wheel.magnitude;
+    wheel.last = now;
+    wheel.magnitude = Math.abs(deltaY);
+    if (moving) {
+      wheel.spent = true;
+      return true;
+    }
+    const { quietGap, wheelThreshold } = tuning();
+    const stop = stops[index];
+    const free = isFree(stop);
+    const direction = Math.sign(deltaY);
+    if (free) {
+      const base = lenis.targetScroll;
+      const next = base + deltaY;
+      if (next >= stop.start - 0.5 && next <= stop.end + 0.5) {
+        // Défilement libre : ce geste ne fera pas changer de cran
+        wheel.spent = true;
+        wheel.sum = 0;
+        return true;
+      }
+      event.preventDefault();
+      const bound = direction < 0 ? stop.start : stop.end;
+      if (Math.abs(base - bound) > 0.5) {
+        // Butée : on s'arrête au bord, un nouveau geste fera sortir
+        lenis.scrollTo(bound, { programmatic: false, lerp: 0.1 });
+        wheel.spent = true;
+        wheel.sum = 0;
+        return false;
+      }
+    }
+    if (wheel.spent) {
+      // Nouveau geste : un silence, ou une poussée nette au milieu de la traîne d'inertie
+      const fresh = gap > quietGap || wheel.magnitude > previous * 1.6 + 6;
+      if (!fresh) return !free;
+      wheel.spent = false;
+      wheel.sum = 0;
+    }
+    if (gap > quietGap || Math.sign(wheel.sum) !== direction) wheel.sum = 0;
+    wheel.sum += deltaY;
+    if (Math.abs(wheel.sum) >= wheelThreshold) {
+      wheel.sum = 0;
+      wheel.spent = true;
+      step(direction, 'gesture');
+    }
+    return !free;
+  }
+
+  function onTouch(event: TouchEvent): boolean {
+    // Pincement : natif (zoom)
+    if (event.touches.length > 1) {
+      touch.armed = false;
+      return false;
+    }
+    // Pendant une transition, Lenis ne doit pas voir le doigt : un glissé natif encore en cours
+    // (élan du tunnel) arrêterait son animation. On bloque nous-mêmes ce qui peut l'être.
+    if (moving) {
+      touch.armed = false;
+      if (event.cancelable) event.preventDefault();
+      return false;
+    }
+    const free = isFree(stops[index]);
+    if (event.type === 'touchstart') {
+      const point = event.touches[0];
+      touch.x = point.clientX;
+      touch.y = point.clientY;
+      touch.armed = true;
+      return true;
+    }
+    // Fin du geste : rien à empêcher (un léger glissé ne doit pas annuler le tap)
+    if (event.type === 'touchend') return free;
+    if (free || !touch.armed) return true;
+    // Ingrédient saisi (appui long) : le doigt le déplace, la page ne change pas de scène
+    if (html.dataset.pouring) {
+      touch.armed = false;
+      return true;
+    }
+    const point = event.touches[0];
+    const dy = touch.y - point.clientY;
+    const dx = touch.x - point.clientX;
+    if (Math.abs(dy) < tuning().swipe || Math.abs(dy) < Math.abs(dx)) return true;
+    touch.armed = false;
+    step(Math.sign(dy), 'gesture');
+    return true;
+  }
+
+  const filter = ({ deltaY, event }: VirtualScrollData): boolean => {
+    if (event.ctrlKey || paused) return true;
+    // Zones à défilement propre (zone de texte) : Lenis les laisse au natif
+    if (event.composedPath().some((node) => node instanceof HTMLElement && node.hasAttribute('data-lenis-prevent'))) {
+      return true;
+    }
+    if (event.type === 'wheel') return onWheel(deltaY, event as WheelEvent);
+    if (event.type.startsWith('touch')) return onTouch(event as TouchEvent);
+    return true;
+  };
+
+  const onScroll = () => {
+    if (moving || paused) return;
+    const stop = stops[index];
+    const here = window.scrollY;
+    if (isFree(stop)) {
+      // Élan natif (toucher, clavier) au-delà des bornes : cran voisin
+      const margin = FREE_MARGIN * window.innerHeight;
+      if (here < stop.start - margin && index > 0) return go(index - 1, 'gesture');
+      if (here > stop.end + margin && index < stops.length - 1) return go(index + 1, 'gesture');
+      if (here >= stop.start - 1 && here <= stop.end + 1) return;
+    } else if (Math.abs(here - stop.start) <= 2) {
+      return;
+    }
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(settle, 220);
+  };
+
+  const onKey = (event: KeyboardEvent) => {
+    if (paused || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    let direction = 0;
+    let edge: 'first' | 'last' | null = null;
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'PageDown':
+        direction = 1;
+        break;
+      case 'ArrowUp':
+      case 'PageUp':
+        direction = -1;
+        break;
+      case ' ':
+        if (matches(event.target, SPACE_OWNER)) return;
+        direction = event.shiftKey ? -1 : 1;
+        break;
+      case 'Home':
+        edge = 'first';
+        break;
+      case 'End':
+        edge = 'last';
+        break;
+      default:
+        return;
+    }
+    if (matches(event.target, ARROW_OWNER)) return;
+    const stop = stops[index];
+    if (direction !== 0 && !moving && isFree(stop)) {
+      // Dans le tunnel, le clavier défile nativement jusqu'aux bornes
+      const here = window.scrollY;
+      if ((direction < 0 && here > stop.start + 2) || (direction > 0 && here < stop.end - 2)) return;
+    }
+    event.preventDefault();
+    if (event.repeat || moving) return;
+    if (edge) go(edge === 'first' ? 0 : buildStops().length - 1, 'key');
+    else step(direction, 'key');
+  };
+
+  /** Cran d'un élément de la page (section ou pied de page). */
+  const stopOf = (element: Element | null): number | null => {
+    const section = element?.closest('section[id], footer');
+    if (!section) return null;
+    const kind = section.tagName === 'FOOTER' ? 'footer' : SECTION_STOP[section.id];
+    if (!kind) return null;
+    const found = stops.findIndex((stop) => stop.kind === kind);
+    return found >= 0 ? found : kind === 'footer' ? stops.length - 1 : null;
+  };
+
+  const onClick = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
+    const id = link ? decodeURIComponent(link.getAttribute('href')!.slice(1)) : '';
+    // Lien d'évitement : comportement natif (le focus passe au contenu)
+    if (!id || id === 'contenu') return;
+    stops = buildStops();
+    const target = stopOf(document.getElementById(id));
+    if (target === null) return;
+    event.preventDefault();
+    if (paused) {
+      paused = false;
+      window.clearTimeout(resumeTimer);
+    }
+    if (moving) return;
+    go(target, 'link');
+  };
+
+  const pause = () => {
+    window.clearTimeout(resumeTimer);
+    if (paused) return;
+    paused = true;
+    window.clearTimeout(settleTimer);
+    applyLock();
+  };
+
+  const onFocusIn = (event: FocusEvent) => {
+    const field = matches(event.target, TEXT_FIELD);
+    if (paused && !field) {
+      paused = false;
+      window.clearTimeout(resumeTimer);
+      settle();
+    }
+    // Tabulation vers une autre scène : le navigateur a déjà sauté, on se pose sur son cran
+    const target = moving ? null : stopOf(event.target as Element);
+    if (target !== null && stops[target].kind !== stops[index]?.kind) go(target, 'focus');
+    // Saisie : défilement natif (clavier virtuel) jusqu'à la sortie du champ
+    if (field) pause();
+  };
+
+  const onFocusOut = (event: FocusEvent) => {
+    if (!paused || matches(event.relatedTarget, TEXT_FIELD)) return;
+    window.clearTimeout(resumeTimer);
+    resumeTimer = window.setTimeout(() => {
+      if (matches(document.activeElement, TEXT_FIELD)) return;
+      paused = false;
+      settle();
+    }, 150);
+  };
+
+  const onResize = () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(realign, 160);
+  };
+
+  /** Arrivée sur la page (rechargement, lien direct) : posée sur le cran le plus proche. */
+  const alignNow = () => {
+    if (moving || paused) return;
+    stops = buildStops();
+    index = nearestStop(stops, window.scrollY);
+    realign();
+  };
+
+  setVirtualScrollFilter(filter);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('click', onClick);
+  window.addEventListener('resize', onResize);
+  window.addEventListener('load', alignNow);
+  document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('focusout', onFocusOut);
+  if (matches(document.activeElement, TEXT_FIELD)) pause();
+  applyLock();
+  raf = requestAnimationFrame(() => (raf = requestAnimationFrame(alignNow)));
+
+  return () => {
+    setVirtualScrollFilter(null);
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('click', onClick);
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('load', alignNow);
+    document.removeEventListener('focusin', onFocusIn);
+    document.removeEventListener('focusout', onFocusOut);
+    [watchdog, settleTimer, resizeTimer, resumeTimer].forEach((timer) => window.clearTimeout(timer));
+    cancelAnimationFrame(raf);
+    ticket++;
+    gsap.killTweensOf(fade);
+    fade.remove();
+    delete html.dataset.stepping;
+    lenis.unlock();
+  };
+}

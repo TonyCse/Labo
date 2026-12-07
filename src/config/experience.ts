@@ -363,10 +363,17 @@ export const TUNING_DEFAULTS = {
     finishImpulse: 1.4,
   },
   explosion: {
-    /** Durée de vie de l'explosion (s) ; la teinture s'efface sur la fin. */
+    /** Durée de vie de l'explosion (s) hors repos ; la teinture s'efface sur la fin. */
     duration: 9,
-    /** Temps laissé à l'explosion (s) avant la glissade automatique vers le tunnel. */
-    travelDelay: 2.2,
+    /**
+     * Repos sur la recette : passé `restAfter` (s), la peinture reste et dérive. Dissipations et
+     * tourbillons au repos, force des remous qui l'entretiennent (part de `force`).
+     */
+    restAfter: 2.2,
+    restDyeDissipation: 0.012,
+    restVelocityDissipation: 0.15,
+    restCurl: 3,
+    drift: 0.12,
     /** Traversée vers le tunnel : zoom de la peinture (on la traverse), lisière lumineuse de la trouée. */
     clearZoom: 1.4,
     clearRim: 1.6,
@@ -384,6 +391,27 @@ export const TUNING_DEFAULTS = {
     glow: 0.35,
     /** Éclair blanc au cœur (bloom). */
     flash: 1.4,
+  },
+  steps: {
+    /**
+     * Défilement cranté : durée (s) de la transition qui mène à chaque cran depuis le précédent.
+     * Premier mot, mot suivant, recette, entrée du tunnel, nouvel univers, contact, pied de page.
+     */
+    firstWord: 1.8,
+    word: 2,
+    recipe: 1.8,
+    tunnel: 2.6,
+    universe: 3.2,
+    contact: 1.6,
+    footer: 0.8,
+    /** Remontée : même transition jouée à l'envers, un peu plus vite. */
+    upFactor: 0.85,
+    /** Saut de plusieurs crans (menu, liens) : fondu (s). */
+    fade: 0.35,
+    /** Molette : cumul avant un cran (px) ; silence qui sépare deux gestes (ms). Toucher : glissé minimal (px). */
+    wheelThreshold: 30,
+    quietGap: 180,
+    swipe: 48,
   },
   tunnel: {
     /** Arches néon : nombre, espacement (unités scène), demi-largeur, sol et naissance de la voûte. */

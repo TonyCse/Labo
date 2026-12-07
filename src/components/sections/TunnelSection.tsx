@@ -26,6 +26,7 @@ export function TunnelSection() {
   const pills = useRef<(HTMLDivElement | null)[]>([]);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
+  const burst = useLab((s) => s.recipeBurst);
   const reducedMotion = useLab((s) => s.reducedMotion);
   const webgl = useLab((s) => s.webgl);
   const staticWords = reducedMotion || webgl === false;
@@ -42,7 +43,7 @@ export function TunnelSection() {
       scrollRuntime.tunnel = progress;
       syncPhase();
       const lab = useLab.getState();
-      // Entrée sans validation : la recette se termine d'elle-même et l'explosion part quand même
+      // Entrée sans validation : la formule se compose d'elle-même, sans explosion ni secousse
       if (progress > AUTO_FINISH_AT && !lab.recipeColor) lab.finishRecipe(true);
       // Écritures DOM directes : aucun rendu React pendant le défilement
       const next: Stage = progress >= TUNNEL_END - 0.75 ? 'end' : progress > 1.5 ? 'travel' : 'intro';
@@ -128,7 +129,8 @@ export function TunnelSection() {
                 Entrez dans la réaction.
               </h2>
               <p className="mt-4 hidden max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block sm:text-[1.05rem]">
-                Votre formule a tout fait exploser. Suivez la lumière : nos métiers apparaissent en chemin.
+                {burst ? 'Votre formule a tout fait exploser.' : 'Votre formule s’est composée d’elle-même.'} Suivez la
+                lumière : nos métiers apparaissent en chemin.
               </p>
             </div>
             <div className="tunnel-end [grid-area:1/1]">

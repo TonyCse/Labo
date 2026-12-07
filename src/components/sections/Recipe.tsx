@@ -8,9 +8,8 @@ import { flaskScreen, isOverFlask } from '@/components/canvas/viewRuntime';
 import { GlassButton, trackSheen } from '@/components/ui/GlassButton';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName, mixOklch, readableInk } from '@/lib/oklch';
-import { easeInOutSine, registerScrollPlugins, scrollRuntime, travelTo } from '@/lib/scroll';
+import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
-import { useTuning } from '@/store/useTuning';
 import { syncPhase } from './phase';
 
 // Recette (scène 3) : ingrédients DOM en verre, déplaçables (GSAP Draggable) ou activables
@@ -39,13 +38,9 @@ function clientPoint(event: Event): { x: number; y: number } {
   return { x: pointer.clientX, y: pointer.clientY };
 }
 
-/**
- * Après la validation : on laisse l'explosion partir, puis on glisse jusqu'au tunnel. Le focus
- * suit (titre du tunnel) pour les claviers et lecteurs d'écran.
- */
-function travelToTunnel() {
-  travelTo('tunnel', 'tunnel-title', 3.6, useLab.getState().reducedMotion, easeInOutSine);
-}
+/** Appui long (ms) qui saisit un ingrédient au toucher ; au-delà de ce glissé (px), c'est un défilement. */
+const HOLD_DELAY = 250;
+const HOLD_SLOP = 8;
 
 const isTouch = (event: Event) =>
   (typeof TouchEvent !== 'undefined' && event instanceof TouchEvent) || (event as PointerEvent).pointerType === 'touch';
@@ -60,8 +55,6 @@ export function Recipe() {
   const recipeColor = useLab((s) => s.recipeColor);
   const active = useLab((s) => s.phase === 'recipe');
   const [announcement, setAnnouncement] = useState('');
-  const travel = useRef(0);
-  useEffect(() => () => window.clearTimeout(travel.current), []);
 
   const done = recipeColor !== null;
   const mix = useMemo(() => {
@@ -134,17 +127,13 @@ export function Recipe() {
     lab.finishRecipe();
     const color = useLab.getState().recipeColor;
     if (!color) return;
-    setAnnouncement(`Formule validée : ${formulaName(color)}. Réaction en chaîne, direction le tunnel.`);
-    // Le bouton disparaît : le focus passe au titre du résultat, puis au tunnel
+    setAnnouncement(`Formule validée : ${formulaName(color)}. Réaction en chaîne : le tunnel est ouvert.`);
+    // Le bouton disparaît : le focus passe au titre du résultat. L'explosion joue sur place ;
+    // le geste suivant (ou « Entrer dans le tunnel ») plonge dans le tunnel.
     requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
-    window.clearTimeout(travel.current);
-    // L'explosion a le temps de remplir l'écran avant la glissade (qui la traverse ensuite)
-    const delay = lab.reducedMotion ? 600 : useTuning.getState().explosion.travelDelay * 1000;
-    travel.current = window.setTimeout(travelToTunnel, delay);
   };
 
   const reset = () => {
-    window.clearTimeout(travel.current);
     useLab.getState().resetRecipe();
     setAnnouncement('Fiole vidée : retour à l’eau claire.');
   };
@@ -160,8 +149,8 @@ export function Recipe() {
       style={{ '--mix': mix ?? 'transparent', '--mix-ink': mix ? readableInk(mix) : 'var(--fg)' } as CSSProperties}
     >
       <p id="recette-aide" className="sr-only">
-        Activez un ingrédient pour le verser dans la fiole, ou glissez-le jusqu’à elle. Chaque ingrédient change la couleur
-        du mélange.
+        Activez un ingrédient pour le verser dans la fiole, ou glissez-le jusqu’à elle (au toucher : appui long, puis
+        glisser). Chaque ingrédient change la couleur du mélange.
       </p>
       <ul ref={shelf} className="recipe-shelf" aria-label="Ingrédients" aria-describedby="recette-aide">
         {RECIPE_INGREDIENTS.map((ingredient, index) => {
@@ -358,7 +347,51 @@ function IngredientPill({
       },
     });
     draggable.current = instance;
+
+    // Au toucher, un glissé change de scène (défilement cranté) : l'ingrédient ne se saisit
+    // qu'après un appui long, puis se glisse. Souris et stylet : glisser-déposer direct.
+    let hold = 0;
+    let press: PointerEvent | null = null;
+    const cancelHold = () => {
+      window.clearTimeout(hold);
+      press = null;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      cancelHold();
+      if (event.pointerType !== 'touch') {
+        if (!pouring.current && !instance.enabled()) instance.enable();
+        return;
+      }
+      // Avant Draggable (phase de capture) : il ne voit pas l'appui
+      if (instance.enabled()) instance.disable();
+      if (pouring.current || el.disabled) return;
+      press = event;
+      hold = window.setTimeout(() => {
+        const start = press;
+        press = null;
+        if (!start) return;
+        html.dataset.pouring = 'true';
+        navigator.vibrate?.(12);
+        instance.enable();
+        instance.startDrag(start);
+      }, HOLD_DELAY);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (press && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > HOLD_SLOP) cancelHold();
+    };
+    const preventMenu = (event: Event) => event.preventDefault();
+    el.addEventListener('pointerdown', onPointerDown, true);
+    el.addEventListener('pointermove', onPointerMove);
+    el.addEventListener('pointerup', cancelHold);
+    el.addEventListener('pointercancel', cancelHold);
+    el.addEventListener('contextmenu', preventMenu);
     return () => {
+      cancelHold();
+      el.removeEventListener('pointerdown', onPointerDown, true);
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerup', cancelHold);
+      el.removeEventListener('pointercancel', cancelHold);
+      el.removeEventListener('contextmenu', preventMenu);
       instance.kill();
       draggable.current = null;
       delete html.dataset.pouring;

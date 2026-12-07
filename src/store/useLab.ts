@@ -56,6 +56,8 @@ export interface LabState {
   mixed: number;
   /** Couleur finale de la recette (validée) : fil rouge des scènes 4 et 5. */
   recipeColor: string | null;
+  /** La formule a été validée au bouton (explosion) ; faux si elle s'est composée seule. */
+  recipeBurst: boolean;
 }
 
 interface LabActions {
@@ -80,10 +82,11 @@ interface LabActions {
   /** La goutte la plus ancienne touche le liquide : mélange, niveau, éclaboussure. */
   landIngredient: () => void;
   /**
-   * « J'ai fini mon expérience » : fige la couleur de la recette. `fillIfEmpty` (entrée dans le
-   * tunnel sans validation) : une fiole vide reçoit tous les ingrédients.
+   * « J'ai fini mon expérience » : fige la couleur de la recette (explosion, secousse). `auto`
+   * (sortie de la recette sans validation) : formule composée en silence, et une fiole vide
+   * reçoit tous les ingrédients.
    */
-  finishRecipe: (fillIfEmpty?: boolean) => void;
+  finishRecipe: (auto?: boolean) => void;
   /** Vide la fiole : retour à l'eau claire. */
   resetRecipe: () => void;
 }
@@ -145,6 +148,7 @@ export const useLab = create<Lab>()(
     recipe: [],
     mixed: 0,
     recipeColor: null,
+    recipeBurst: false,
 
     setTheme: (theme) => set({ theme }),
     setHovered: (hovered) => {
@@ -201,19 +205,19 @@ export const useLab = create<Lab>()(
       refreshLiquid(get, set);
       if (!state.reducedMotion) state.shake(useTuning.getState().recipe.splashImpulse);
     },
-    finishRecipe: (fillIfEmpty = false) => {
+    finishRecipe: (auto = false) => {
       const state = get();
-      if (state.recipeColor || (state.recipe.length === 0 && !fillIfEmpty)) return;
+      if (state.recipeColor || (state.recipe.length === 0 && !auto)) return;
       const recipe =
         state.recipe.length > 0
           ? state.recipe
           : RECIPE_INGREDIENTS.map(({ id, label, color }) => ({ id, label, color }));
-      set({ recipe, mixed: recipe.length, recipeColor: mixOklch(recipe.map((item) => item.color)) });
+      set({ recipe, mixed: recipe.length, recipeColor: mixOklch(recipe.map((item) => item.color)), recipeBurst: !auto });
       refreshLiquid(get, set);
-      if (!state.reducedMotion) state.shake(useTuning.getState().recipe.finishImpulse);
+      if (!auto && !state.reducedMotion) state.shake(useTuning.getState().recipe.finishImpulse);
     },
     resetRecipe: () => {
-      set({ recipe: [], mixed: 0, recipeColor: null });
+      set({ recipe: [], mixed: 0, recipeColor: null, recipeBurst: false });
       refreshLiquid(get, set);
     },
   })),
