@@ -364,7 +364,12 @@ export const TUNING_DEFAULTS = {
   },
   explosion: {
     /** Durée de vie de l'explosion (s) ; la teinture s'efface sur la fin. */
-    duration: 7,
+    duration: 9,
+    /** Temps laissé à l'explosion (s) avant la glissade automatique vers le tunnel. */
+    travelDelay: 2.2,
+    /** Traversée vers le tunnel : zoom de la peinture (on la traverse), lisière lumineuse de la trouée. */
+    clearZoom: 1.4,
+    clearRim: 1.6,
     /** Force des jets (texels de la grille / s), rayon des taches (part de l'écran), tourbillons. */
     force: 820,
     radius: 0.3,

@@ -18,6 +18,12 @@ export function smoothstep(x: number, edge0: number, edge1: number): number {
 /** Bascule vers l'espace : ciel nocturne, étoiles et bloom, quel que soit le thème choisi. */
 export const spaceFactor = (progress: number) => smoothstep(progress, 0.12, 0.95);
 
+/**
+ * Traversée de la peinture de l'explosion : elle s'ouvre depuis la fiole et s'écarte vers les
+ * bords, une fois la nuit déjà tombée derrière elle (le tunnel apparaît dans la trouée).
+ */
+export const paintClear = (progress: number) => smoothstep(progress, 0.4, 1);
+
 /** Départ de la fiole vers la lumière du fond. */
 export const departFactor = (progress: number) => smoothstep(progress, 0.55, 2.2);
 

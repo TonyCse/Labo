@@ -4,16 +4,20 @@ import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
 import { flaskScreen, viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
+import { tunnelRuntime } from '@/components/tunnel/tunnelRuntime';
+import { paintClear } from '@/components/tunnel/tunnelTimeline';
 import { universeRuntime } from '@/components/universe/universeRuntime';
 import { QUALITY_PRESETS } from '@/config/experience';
 import { hueShift, rgbToThree, shadeOklch } from '@/lib/colors';
+import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { FluidSolver } from './fluid';
 
 // Explosion de couleurs (scène 4) : à la validation de la recette, la fiole projette ses
 // ingrédients dans une simulation de fluide. La peinture est affichée derrière le ballon, sur un
-// plan face caméra : le verre la réfracte, puis elle s'efface pendant le passage dans l'espace.
+// plan face caméra : le verre la réfracte. Elle est dessinée après le décor du tunnel, qu'elle
+// recouvre : en entrant dans le tunnel, on la traverse et il apparaît dans la trouée.
 
 /** Profondeur du plan de peinture derrière le centre de la fiole (unités scène). */
 const PAINT_DEPTH = 0.9;
@@ -37,30 +41,62 @@ uniform float uGlow;
 uniform float uFade;
 uniform float uVeil;
 uniform vec3 uVeilColor;
+uniform float uClear;
+uniform float uZoom;
+uniform float uReach;
+uniform float uAspect;
+uniform vec2 uCenter;
+uniform vec3 uRimColor;
+uniform float uRim;
+uniform float uOcclude;
 varying vec2 vUv;
 void main() {
-  vec4 dye = texture2D(uDye, vUv);
+  // Traversee vers le tunnel : la peinture grossit autour du point de fuite (on entre dedans)
+  float zoom = 1.0 + uZoom * uClear * uClear;
+  vec2 uv = uCenter + (vUv - uCenter) / zoom;
+  vec4 dye = texture2D(uDye, uv);
   float density = max(dye.a, 0.0);
   vec3 col = max(dye.rgb, vec3(0.0)) / max(density, 0.0001);
 
   // Relief de peinture : normale tiree du gradient de densite, eclairage en haut a gauche
-  float l = texture2D(uDye, vUv - vec2(uDyeTexel.x, 0.0)).a;
-  float r = texture2D(uDye, vUv + vec2(uDyeTexel.x, 0.0)).a;
-  float t = texture2D(uDye, vUv + vec2(0.0, uDyeTexel.y)).a;
-  float b = texture2D(uDye, vUv - vec2(0.0, uDyeTexel.y)).a;
+  float l = texture2D(uDye, uv - vec2(uDyeTexel.x, 0.0)).a;
+  float r = texture2D(uDye, uv + vec2(uDyeTexel.x, 0.0)).a;
+  float t = texture2D(uDye, uv + vec2(0.0, uDyeTexel.y)).a;
+  float b = texture2D(uDye, uv - vec2(0.0, uDyeTexel.y)).a;
   vec3 n = normalize(vec3(l - r, b - t, 0.06));
   float diffuse = clamp(dot(n, normalize(vec3(-0.45, 0.55, 0.7))), 0.0, 1.0);
   col *= mix(1.0, 0.72 + 0.42 * diffuse, uShading);
   col += pow(diffuse, 28.0) * 0.45 * uShading;
   col *= 1.0 + uGlow;
 
-  float alpha = (1.0 - exp(-density * uCoverage)) * uFade;
+  float paint = 1.0 - exp(-density * uCoverage);
+  // Pouvoir couvrant : sur la nuit, meme une volute fine masque le decor comme une fumee
+  // (les neons HDR transparaitraient sinon a travers la peinture)
+  float cover = max(paint, smoothstep(0.004, 0.05, density) * uOcclude);
+  float mask = uFade;
+  if (uClear > 0.0) {
+    // Trouee qui s'ouvre depuis la fiole, bord irregulier (angle et epaisseur de peinture) ;
+    // la lisiere dechiree s'allume (bloom) dans la couleur de la formule
+    vec2 p = (vUv - uCenter) * vec2(uAspect, 1.0);
+    float d = length(p);
+    float angle = atan(p.y, p.x);
+    float wobble = 0.035 * sin(angle * 5.0 + 1.3) + 0.025 * sin(angle * 9.0 - 0.7);
+    float edge = d + wobble * min(uClear * 4.0, 1.0) + paint * 0.05 - uClear * uReach;
+    float keep = smoothstep(-0.008, 0.025, edge);
+    float rim = exp(-edge * edge / 0.0008) * paint * uRim;
+    col += uRimColor * rim;
+    mask *= max(keep, min(rim, 1.0));
+  }
+  float alpha = paint * mask;
+  float occlusion = cover * mask;
   if (uVeil > 0.0) {
     col = uVeilColor;
     alpha = uVeil;
+    occlusion = uVeil;
   }
-  if (alpha < 0.002) discard;
-  gl_FragColor = vec4(col, alpha);
+  if (occlusion < 0.002) discard;
+  // Melange premultiplie : couleur ponderee par alpha, decor attenue par l'occlusion
+  gl_FragColor = vec4(col * alpha, occlusion);
   #include <colorspace_fragment>
 }`;
 
@@ -191,6 +227,10 @@ export function ColorExplosion() {
     transparent: true,
     depthWrite: false,
     toneMapped: false,
+    // Couleur prémultipliée (rgb × alpha) et occlusion séparée dans le canal alpha
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: {
       uDye: { value: null as THREE.Texture | null },
       uDyeTexel: { value: new THREE.Vector2() },
@@ -201,6 +241,14 @@ export function ColorExplosion() {
       uFade: { value: 1 },
       uVeil: { value: 0 },
       uVeilColor: { value: new THREE.Color() },
+      uClear: { value: 0 },
+      uZoom: { value: 1.4 },
+      uReach: { value: 1 },
+      uAspect: { value: 1 },
+      uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+      uRimColor: { value: new THREE.Color() },
+      uRim: { value: 1.6 },
+      uOcclude: { value: 0 },
     },
   }));
 
@@ -224,6 +272,8 @@ export function ColorExplosion() {
           explosion.elapsed = 0;
           explosion.next = 0;
           (uniforms.uVeilColor.value as THREE.Color).set(color);
+          // Lisière HDR : la couleur de la formule, éclaircie pour que le bloom la prenne
+          (uniforms.uRimColor.value as THREE.Color).set(color).multiplyScalar(1.8);
           if (reduced) {
             explosion.splats = [];
             return;
@@ -236,7 +286,7 @@ export function ColorExplosion() {
     [solver, gl, uniforms],
   );
 
-  useFrame((_, delta) => {
+  useFrame((frame, delta) => {
     if (!precompiled.current) {
       precompiled.current = true;
       solver.precompile(gl);
@@ -246,6 +296,7 @@ export function ColorExplosion() {
     const dt = Math.min(delta, 1 / 30);
     flaskRuntime.flash = Math.max(0, flaskRuntime.flash - dt / 0.9);
     if (mesh.current) mesh.current.visible = explosion.active;
+    if (!explosion.active || explosion.veil) tunnelRuntime.paintCover = 0;
     if (!explosion.active) return;
     explosion.elapsed += dt;
     const t = explosion.elapsed;
@@ -262,11 +313,12 @@ export function ColorExplosion() {
       const s = explosion.splats[explosion.next++];
       solver.splat(gl, s.point, s.force, s.color, s.amount, s.radius);
     }
-    // La peinture s'efface sur la fin, et plus vite dès que l'on entre dans l'espace
-    // (le nouvel univers, qui rend le thème choisi, n'en garde rien)
+    // La peinture ne s'efface qu'avec le temps : la nuit qui tombe derrière elle ne la délave plus.
+    // On la traverse en entrant dans le tunnel (zoom, trouée depuis la fiole), au rythme du défilement,
+    // et jamais moins d'une seconde après l'éclatement (recette terminée en entrant dans le tunnel).
     const space = flaskRuntime.space;
-    const inSpace = Math.max(THREE.MathUtils.smoothstep(space, 0.1, 0.85), universeRuntime.reveal);
-    const fading = Math.max(THREE.MathUtils.smoothstep(t, tuning.duration * 0.35, tuning.duration * 0.75), inSpace);
+    const fading = THREE.MathUtils.smoothstep(t, tuning.duration * 0.45, tuning.duration * 0.8);
+    const clear = paintClear(Math.max(scrollRuntime.tunnel, 0)) * THREE.MathUtils.smoothstep(t, 0.6, 1.6);
     solver.step(gl, {
       dt,
       curl: tuning.curl,
@@ -279,14 +331,33 @@ export function ColorExplosion() {
     (uniforms.uDyeTexel.value as THREE.Vector2).copy(solver.dyeTexel);
     uniforms.uDepth.value = viewRuntime.distance + PAINT_DEPTH;
     uniforms.uCoverage.value = tuning.coverage;
-    uniforms.uShading.value = tuning.shading * (1 - space * 0.6);
-    // Dans l'espace, il n'en reste que des volutes lumineuses (bloom), diaphanes
+    // Sur la nuit, la peinture masque le décor comme une fumée : les néons (HDR) ne transparaissent pas
+    uniforms.uOcclude.value = THREE.MathUtils.smoothstep(space, 0.05, 0.4);
+    uniforms.uShading.value = tuning.shading * (1 - space * 0.3);
+    // Sur la nuit, la peinture devient lumineuse (bloom) au lieu de se ternir
     uniforms.uGlow.value = tuning.glow * space;
-    uniforms.uFade.value =
-      (1 - THREE.MathUtils.smoothstep(t, tuning.duration * 0.55, tuning.duration)) *
-      (1 - inSpace * 0.9) *
-      (1 - universeRuntime.reveal);
+    const fade = (1 - THREE.MathUtils.smoothstep(t, tuning.duration * 0.65, tuning.duration)) * (1 - universeRuntime.reveal);
+    uniforms.uFade.value = fade;
     uniforms.uVeil.value = 0;
+
+    // Point de fuite : la fiole (centre de l'écran sans projection)
+    const width = frame.size.width;
+    const height = Math.max(frame.size.height, 1);
+    const aspect = width / height;
+    const cx = flaskScreen.valid ? flaskScreen.x / width : 0.5;
+    const cy = flaskScreen.valid ? 1 - flaskScreen.y / height : 0.5;
+    (uniforms.uCenter.value as THREE.Vector2).set(cx, cy);
+    uniforms.uAspect.value = aspect;
+    // Rayon qui atteint le coin le plus lointain, marge du bord irrégulier comprise
+    uniforms.uReach.value =
+      Math.max(Math.hypot(cx * aspect, cy), Math.hypot((1 - cx) * aspect, cy), Math.hypot(cx * aspect, 1 - cy), Math.hypot((1 - cx) * aspect, 1 - cy)) + 0.2;
+    uniforms.uClear.value = clear;
+    uniforms.uZoom.value = tuning.clearZoom;
+    // La lisière ne s'allume que dans la nuit (bloom)
+    uniforms.uRim.value = tuning.clearRim * space;
+    // Les pilules des mots attendent que la trouée les ait atteintes (près des bords)
+    tunnelRuntime.paintCover = fade * (1 - THREE.MathUtils.smoothstep(clear, 0.55, 0.95));
+
     if (t >= tuning.duration) explosion.active = false;
   }, -3);
 
@@ -294,7 +365,7 @@ export function ColorExplosion() {
     <mesh
       ref={mesh}
       material={material}
-      renderOrder={-440}
+      renderOrder={-405}
       frustumCulled={false}
       visible={false}
       userData={{ precompile: true }}

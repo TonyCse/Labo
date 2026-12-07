@@ -47,18 +47,27 @@ export function getLenis() {
   return lenis;
 }
 
+/** Accélération douce (pic de vitesse modéré) : la glissade vers le tunnel laisse voir la peinture s'ouvrir. */
+export const easeInOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * t);
+
 /**
  * Glisse jusqu'à une section puis donne le focus à `focusId` (claviers, lecteurs d'écran).
  * Mouvement réduit : saut immédiat.
  */
-export function travelTo(targetId: string, focusId: string | null, duration: number, reduced: boolean) {
+export function travelTo(
+  targetId: string,
+  focusId: string | null,
+  duration: number,
+  reduced: boolean,
+  easing: (t: number) => number = easeInOutCubic,
+) {
   const target = document.getElementById(targetId);
   if (!target) return;
   const land = () => {
     if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   };
   if (lenis) {
-    lenis.scrollTo(target, { duration: reduced ? 0 : duration, immediate: reduced, easing: easeInOutCubic, onComplete: land });
+    lenis.scrollTo(target, { duration: reduced ? 0 : duration, immediate: reduced, easing, onComplete: land });
   } else {
     target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
     land();

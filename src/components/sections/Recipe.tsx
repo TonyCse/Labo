@@ -8,8 +8,9 @@ import { flaskScreen, isOverFlask } from '@/components/canvas/viewRuntime';
 import { GlassButton, trackSheen } from '@/components/ui/GlassButton';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName, mixOklch, readableInk } from '@/lib/oklch';
-import { registerScrollPlugins, scrollRuntime, travelTo } from '@/lib/scroll';
+import { easeInOutSine, registerScrollPlugins, scrollRuntime, travelTo } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
+import { useTuning } from '@/store/useTuning';
 import { syncPhase } from './phase';
 
 // Recette (scène 3) : ingrédients DOM en verre, déplaçables (GSAP Draggable) ou activables
@@ -43,7 +44,7 @@ function clientPoint(event: Event): { x: number; y: number } {
  * suit (titre du tunnel) pour les claviers et lecteurs d'écran.
  */
 function travelToTunnel() {
-  travelTo('tunnel', 'tunnel-title', 3.2, useLab.getState().reducedMotion);
+  travelTo('tunnel', 'tunnel-title', 3.6, useLab.getState().reducedMotion, easeInOutSine);
 }
 
 const isTouch = (event: Event) =>
@@ -96,9 +97,21 @@ export function Recipe() {
       onUpdate: update,
       onRefresh: update,
     });
+    // Sortie vers le tunnel : les textes s'effacent avant que la trouée de l'explosion ne s'ouvre
+    const leave = ScrollTrigger.create({
+      trigger: element,
+      start: 'top top',
+      end: 'bottom top',
+      onUpdate: (self) => {
+        element.style.setProperty('--leave', self.progress.toFixed(3));
+        const left = String(self.progress > 0.4);
+        if (element.dataset.left !== left) element.dataset.left = left;
+      },
+    });
     const offIntro = useLab.subscribe((s) => s.introDone, placeShelf);
     return () => {
       trigger.kill();
+      leave.kill();
       offIntro();
       scrollRuntime.recipe = -1;
     };
@@ -125,7 +138,9 @@ export function Recipe() {
     // Le bouton disparaît : le focus passe au titre du résultat, puis au tunnel
     requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
     window.clearTimeout(travel.current);
-    travel.current = window.setTimeout(travelToTunnel, lab.reducedMotion ? 600 : 1500);
+    // L'explosion a le temps de remplir l'écran avant la glissade (qui la traverse ensuite)
+    const delay = lab.reducedMotion ? 600 : useTuning.getState().explosion.travelDelay * 1000;
+    travel.current = window.setTimeout(travelToTunnel, delay);
   };
 
   const reset = () => {
@@ -172,7 +187,7 @@ export function Recipe() {
         })}
       </ul>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
+      <div className="recipe-copy pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-[34rem]">
           <p className="micro mb-3 sm:mb-4">Exp. 002 — La recette</p>
           <h2

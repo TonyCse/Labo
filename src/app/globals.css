@@ -262,6 +262,15 @@
     transform: none;
   }
 
+  /* Recette : en partant vers le tunnel, les textes s'effacent avant l'ouverture de la peinture */
+  .recipe-copy {
+    opacity: clamp(0, 1 - var(--leave, 0) * 2.6, 1);
+  }
+
+  .recipe[data-left='true'] .recipe-copy {
+    visibility: hidden;
+  }
+
   /* Recette : étagère d'ingrédients, sous la fiole sur petit écran, autour d'elle sur grand écran */
   .recipe-shelf {
     position: absolute;

@@ -318,8 +318,10 @@ function placePills(camera: THREE.Camera, width: number, height: number, progres
     const el = tunnelRuntime.pills[i];
     if (!el) return;
     const dist = screensAhead(word.at, progress) * tuning.travel;
-    // N'apparaissent qu'une fois le tunnel allumé
-    const opacity = reducedMotion ? 0 : smoothstep(space, 0.6, 1) * (1 - smoothstep(dist, 11, 16)) * smoothstep(dist, 1.4, 3.6);
+    // N'apparaissent qu'une fois le tunnel allumé et la peinture de l'explosion traversée
+    const opacity = reducedMotion
+      ? 0
+      : smoothstep(space, 0.6, 1) * (1 - tunnelRuntime.paintCover) * (1 - smoothstep(dist, 11, 16)) * smoothstep(dist, 1.4, 3.6);
     if (opacity < 0.01) {
       if (el.style.visibility !== 'hidden') {
         el.style.visibility = 'hidden';
