@@ -2,6 +2,7 @@
 // réglages visuels. Les valeurs de TUNING_DEFAULTS sont exposées dans Leva (?debug).
 
 import { BALLOON_DEFAULTS } from '@/components/contact/variants/balloon/balloon.config';
+import { CARDS_DEFAULTS } from '@/components/contact/variants/cards/cards.config';
 
 export type ThemeName = 'light' | 'dark';
 export type QualityTier = 'low' | 'medium' | 'high';
@@ -169,6 +170,11 @@ export interface QualityPreset {
   balloonDrops: number;
   balloonShreds: number;
   shockwave: boolean;
+  /** Cartes : figurantes, confettis, traînées par carte, largeur d'une case de l'atlas des faces (px). */
+  cardsExtras: number;
+  cardsConfetti: number;
+  cardsTrails: number;
+  cardsCell: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
@@ -191,6 +197,10 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     balloonDrops: 36,
     balloonShreds: 12,
     shockwave: true,
+    cardsExtras: 22,
+    cardsConfetti: 40,
+    cardsTrails: 2,
+    cardsCell: 384,
   },
   medium: {
     dpr: [1, 1.5],
@@ -211,6 +221,10 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     balloonDrops: 26,
     balloonShreds: 9,
     shockwave: true,
+    cardsExtras: 17,
+    cardsConfetti: 28,
+    cardsTrails: 1,
+    cardsCell: 320,
   },
   low: {
     dpr: [1, 1.25],
@@ -231,6 +245,10 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     balloonDrops: 14,
     balloonShreds: 6,
     shockwave: false,
+    cardsExtras: 11,
+    cardsConfetti: 16,
+    cardsTrails: 0,
+    cardsCell: 256,
   },
 };
 
@@ -485,6 +503,7 @@ export const TUNING_DEFAULTS = {
   },
   /** Variante « ballon » du contact (voir variants/balloon/balloon.config.ts). */
   balloon: { ...BALLOON_DEFAULTS },
+  cards: { ...CARDS_DEFAULTS },
   debug: {
     fitSphere: false,
   },

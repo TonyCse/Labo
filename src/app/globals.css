@@ -1041,6 +1041,160 @@
     cursor: grabbing;
   }
 
+  /* Variante « cartes » : traits d'impact quand une carte se pose dans la diagonale */
+  .cards-impacts {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: visible;
+    pointer-events: none;
+    color: var(--fg);
+  }
+
+  .cards-impact line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+    animation: cards-impact 0.55s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+  }
+
+  @keyframes cards-impact {
+    45% {
+      stroke-dashoffset: 0;
+    }
+    100% {
+      stroke-dashoffset: -1;
+    }
+  }
+
+  /* Note manuscrite sous le mot aligné : le double-clic bat les cartes */
+  .cards-note {
+    position: fixed;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.2rem;
+    pointer-events: none;
+    font-family: var(--font-sans);
+    font-size: clamp(1.1rem, 1.5vw, 1.4rem);
+    line-height: 1.15;
+    white-space: nowrap;
+    color: var(--fg);
+    rotate: -3deg;
+    /* Halo du fond : lisible quand une carte passe derrière */
+    text-shadow:
+      0 0 0.25em var(--bg),
+      0 0 0.5em var(--bg),
+      0 0 0.9em var(--bg);
+  }
+
+  .cards-note p {
+    margin-top: 1.15em;
+    clip-path: inset(-0.3em 100% -0.3em 0);
+    transition: clip-path 0.3s ease;
+  }
+
+  .cards-note[data-on='true'] p {
+    clip-path: inset(-0.3em -0.2em -0.3em 0);
+    transition: clip-path 1s cubic-bezier(0.5, 0.1, 0.4, 1) 0.4s;
+  }
+
+  .cards-note__arrow {
+    flex: none;
+    width: 2.6em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cards-note__arrow path {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 0.3s ease;
+  }
+
+  .cards-note[data-on='true'] .cards-note__arrow path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.45s ease 1.35s;
+  }
+
+  .cards-note[data-on='true'] .cards-note__arrow path + path {
+    transition-delay: 1.75s;
+  }
+
+  /* Sans WebGL : le mot en cartes dessinées, centré puis rangé (position écrite par la scène DOM) */
+  .cards-fallback {
+    --card-h: 0px;
+    position: fixed;
+    left: 0;
+    top: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: calc(var(--card-h) * 0.12) calc(var(--card-h) * 0.0714);
+    width: calc(var(--card-h) * 5.43);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  .cards-fallback[data-lines='true'] {
+    width: calc(var(--card-h) * 3.1);
+  }
+
+  .cards-fallback canvas {
+    width: calc(var(--card-h) * 0.714);
+    height: var(--card-h);
+    border-radius: calc(var(--card-h) * 0.0536);
+    box-shadow: 0 10px 24px -14px rgb(14 14 18 / 0.55);
+  }
+
+  .cards-fallback canvas:nth-of-type(odd) {
+    rotate: -1.5deg;
+  }
+
+  .cards-fallback canvas:nth-of-type(even) {
+    rotate: 1.5deg;
+  }
+
+  .cards-fallback__break {
+    display: none;
+    flex-basis: 100%;
+    height: 0;
+  }
+
+  .cards-fallback[data-lines='true'] .cards-fallback__break {
+    display: block;
+  }
+
+  /* Pointeur sur une carte lettre : « Retourner » ; glisser : la main */
+  html[data-card='hover'],
+  html[data-card='hover'] * {
+    cursor: pointer;
+  }
+
+  html[data-card='drag'],
+  html[data-card='drag'] * {
+    cursor: grabbing;
+  }
+
+  /* Formulaire révélé ou caché par la variante : le panneau s'estompe au lieu d'apparaître d'un coup */
+  .contact-panel.contact-panel--reveal {
+    transition:
+      opacity 0.6s var(--ease-glass),
+      filter 0.6s var(--ease-glass),
+      scale 0.6s var(--ease-glass),
+      background-color 0.8s var(--ease-glass),
+      border-color 0.8s var(--ease-glass),
+      box-shadow 0.8s var(--ease-glass);
+  }
+
   /* Yeux du storyboard en SVG (sans WebGL) : fixes, ils restent derrière le contact */
   .universe-fallback {
     position: fixed;
@@ -1567,6 +1721,13 @@
   }
 }
 
+/* Variante « cartes » : le mot se range au-dessus du panneau, qui descend d'autant (hors couches :
+   passe devant les utilitaires du contact) */
+.contact[data-band='above'] {
+  align-items: flex-start;
+  padding-top: var(--contact-band, 4.6rem);
+}
+
 /* Place du sélecteur sous les textes de la scène (hors couches : passe devant les utilitaires) */
 html[data-switcher] .stage-texts {
   padding-bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4rem);
@@ -1754,6 +1915,24 @@ html[data-switcher] .stage-texts {
   html[data-balloon='body'] .lab-cursor__inflate,
   html[data-balloon='string'] .lab-cursor__pull,
   html[data-balloon='drag'] .lab-cursor__pull {
+    display: inline;
+  }
+
+  /* Cartes : « Retourner » au survol d'une carte lettre */
+  html[data-card='hover'] .lab-cursor__label {
+    opacity: 1;
+  }
+
+  html[data-card='hover'] .lab-cursor__lens {
+    transform: scale(2.3);
+  }
+
+  .lab-cursor__flip,
+  html[data-card] .lab-cursor__shake {
+    display: none;
+  }
+
+  html[data-card='hover'] .lab-cursor__flip {
     display: inline;
   }
 }

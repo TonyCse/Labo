@@ -157,3 +157,30 @@ export function playWhee() {
   osc.start(now);
   osc.stop(now + 0.6);
 }
+
+/** Carte qui claque en se posant (papier). */
+export function playFlick(pitch = 1) {
+  const ctx = audio();
+  if (!ctx) return;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = 2600 * pitch;
+  filter.Q.value = 1.4;
+  noiseBurst(ctx, filter, envelope(ctx, 0.32, 0.001, 0.045), 0.06);
+}
+
+/** Battage : une rafale de claquements qui ralentit. */
+export function playRiffle(duration = 0.7) {
+  const ctx = audio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const count = 22;
+  for (let i = 0; i < count; i++) {
+    const t = now + duration * Math.pow(i / count, 1.25);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 2200 + (i % 3) * 400;
+    filter.Q.value = 1.2;
+    noiseBurst(ctx, filter, envelope(ctx, 0.16, 0.001, 0.02, t), 0.03, t);
+  }
+}

@@ -16,6 +16,7 @@ import type { ContactVariantId, ContactVariantProps } from './variants/types';
 const SCENES: Partial<Record<ContactVariantId, LazyExoticComponent<ComponentType<ContactVariantProps>>>> = {
   eyes: lazy(() => import('./variants/eyes/Universe')),
   balloon: lazy(() => import('./variants/balloon/BalloonScene')),
+  cards: lazy(() => import('./variants/cards/CardsScene')),
 };
 
 const revealForm = () => useContactVariant.getState().revealForm();

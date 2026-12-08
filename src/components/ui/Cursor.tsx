@@ -88,6 +88,7 @@ export function Cursor() {
           <span className="lab-cursor__wink">Clin d’œil</span>
           <span className="lab-cursor__inflate">Gonfler</span>
           <span className="lab-cursor__pull">Tirer</span>
+          <span className="lab-cursor__flip">Retourner</span>
         </span>
       </div>
       <div ref={dot} className="lab-cursor__dot" />

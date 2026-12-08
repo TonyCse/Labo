@@ -43,6 +43,10 @@ const STAGES: Partial<Record<ContactVariantId, ComponentType<ContactVariantProps
     ssr: false,
     loading: () => <StagePlaceholder id="balloon" />,
   }),
+  cards: dynamic(() => import('./variants/cards/CardsSection'), {
+    ssr: false,
+    loading: () => <StagePlaceholder id="cards" />,
+  }),
 };
 
 const revealForm = () => useContactVariant.getState().revealForm();
@@ -142,11 +146,23 @@ export function ContactSection() {
       onUpdate: update,
       onRefresh: update,
     });
+    // Révélé ou caché par la variante : fondu bref plutôt qu'un saut
+    const panelEl = panel.current;
+    let fadeTimer = 0;
     const unsubscribe = useContactVariant.subscribe(
       (s) => s.formRevealed,
-      () => update(trigger),
+      () => {
+        if (panelEl) {
+          panelEl.classList.add('contact-panel--reveal');
+          window.clearTimeout(fadeTimer);
+          fadeTimer = window.setTimeout(() => panelEl.classList.remove('contact-panel--reveal'), 700);
+        }
+        update(trigger);
+      },
     );
     return () => {
+      window.clearTimeout(fadeTimer);
+      panelEl?.classList.remove('contact-panel--reveal');
       unsubscribe();
       trigger.kill();
       scrollRuntime.contact = -1;

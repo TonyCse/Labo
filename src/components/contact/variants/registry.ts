@@ -1,6 +1,7 @@
 import { UNIVERSE_VH } from '@/config/experience';
 import { BALLOON_STAGE_VH } from './balloon/balloon.config';
 import { balloonColor } from './balloon/balloonColor';
+import { CARDS_STAGE_VH } from './cards/cards.config';
 import type { ContactVariantId } from './types';
 
 // Variantes de la fin du parcours (après le tunnel) : chacune remplace la scène qui suit le tunnel
@@ -48,7 +49,16 @@ export const CONTACT_VARIANTS: readonly ContactVariantDef[] = [
     panel: 'center',
     tint: () => balloonColor(),
   },
-  { id: 'cards', number: 3, label: 'Cartes', menuLabel: 'Les cartes', stageVh: 300, ready: false, free: true, panel: 'center' },
+  {
+    id: 'cards',
+    number: 3,
+    label: 'Cartes',
+    menuLabel: 'Les cartes',
+    stageVh: CARDS_STAGE_VH,
+    ready: true,
+    free: true,
+    panel: 'center',
+  },
 ];
 
 export const DEFAULT_VARIANT: ContactVariantId = 'eyes';
