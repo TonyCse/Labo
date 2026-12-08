@@ -94,6 +94,15 @@ interface Card {
   dealt: boolean;
   offset: THREE.Vector3;
   velocity: THREE.Vector3;
+  /** Écart dû aux voisines (les cartes ne se traversent pas), gardé d'une image à l'autre. */
+  sep: THREE.Vector3;
+  /** Part que la carte prend à l'écart : 1 en vol, 0 posée (lettre rassemblée). */
+  mobility: number;
+  prevMobility: number;
+  /** Pose avant l'écart, demi-axes de la carte (largeur, hauteur) dans la scène. */
+  base: THREE.Vector3;
+  axisU: THREE.Vector3;
+  axisV: THREE.Vector3;
 }
 
 interface Falling {
@@ -153,6 +162,7 @@ const tmpQuat2 = new THREE.Quaternion();
 const tmpVec = new THREE.Vector3();
 const tmpVec2 = new THREE.Vector3();
 const tmpScale = new THREE.Vector3();
+const tmpSep = new THREE.Vector3();
 const tmpMatrix = new THREE.Matrix4();
 const ndc = new THREE.Vector3();
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
@@ -161,6 +171,59 @@ const IDENTITY = new THREE.Quaternion();
 
 const quatFromEuler = (target: THREE.Quaternion, x: number, y: number, z: number) =>
   target.setFromEuler(tmpEuler.set(x, y, z));
+
+/** Marge entre deux cartes, en largeurs (flexion et ondulation comprises). */
+const SEPARATION_MARGIN = 0.08;
+
+/**
+ * Écarte les cartes qui se traverseraient (projection itérative). `stiffness` : part de la correction
+ * appliquée (montée progressive à l'arrivée, quand elles sortent toutes du même point) ; `decay` :
+ * relâchement de l'écart gardé.
+ */
+function separate(cards: Card[], stiffness: number, decay: number) {
+  if (stiffness <= 0) return;
+  for (const card of cards) {
+    const pose = card.pose;
+    // Lettre qui se pose : son écart s'efface avec sa mobilité (elle arrive pile à sa place)
+    const ratio = card.letter >= 0 ? Math.min(1, card.mobility / Math.max(card.prevMobility, 1e-3)) : 1;
+    card.sep.multiplyScalar(decay * ratio);
+    card.prevMobility = card.mobility;
+    card.base.copy(pose.pos);
+    pose.pos.add(card.sep);
+    card.axisU.set(pose.width * HALF_W, 0, 0).applyQuaternion(pose.quat);
+    card.axisV.set(0, pose.width * HALF_H, 0).applyQuaternion(pose.quat);
+  }
+  const axis = tmpSep;
+  for (let iteration = 0; iteration < 3; iteration++) {
+    for (let a = 0; a < cards.length; a++) {
+      const A = cards[a];
+      if (A.pose.alpha < 0.05) continue;
+      for (let b = a + 1; b < cards.length; b++) {
+        const B = cards[b];
+        const total = A.mobility + B.mobility;
+        if (total < 1e-3 || B.pose.alpha < 0.05) continue;
+        const wa = A.pose.width;
+        const wb = B.pose.width;
+        axis.subVectors(B.pose.pos, A.pose.pos);
+        let distance = axis.length();
+        // Sphères englobantes (demi-diagonale 0,86 largeur) : loin, rien à faire
+        if (distance >= (wa + wb) * (0.87 + SEPARATION_MARGIN)) continue;
+        if (distance < 1e-5) {
+          axis.set(0, 0, a % 2 ? 1 : -1);
+          distance = 0;
+        } else axis.divideScalar(distance);
+        const extentA = Math.abs(A.axisU.dot(axis)) + Math.abs(A.axisV.dot(axis));
+        const extentB = Math.abs(B.axisU.dot(axis)) + Math.abs(B.axisV.dot(axis));
+        const need = extentA + extentB + (wa + wb) * SEPARATION_MARGIN;
+        if (distance >= need) continue;
+        const push = (need - distance) * stiffness;
+        A.pose.pos.addScaledVector(axis, (-push * A.mobility) / total);
+        B.pose.pos.addScaledVector(axis, (push * B.mobility) / total);
+      }
+    }
+  }
+  for (const card of cards) card.sep.subVectors(card.pose.pos, card.base);
+}
 
 const CONFETTI_COLORS = ['#FBF7EE', '#FBF7EE', '#FBF7EE', '#D7263D', '#2443C9', '#C9B8FF', '#9FE6C8'];
 
@@ -306,6 +369,12 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         dealt: false,
         offset: new THREE.Vector3(),
         velocity: new THREE.Vector3(),
+        sep: new THREE.Vector3(),
+        mobility: 1,
+        prevMobility: 1,
+        base: new THREE.Vector3(),
+        axisU: new THREE.Vector3(),
+        axisV: new THREE.Vector3(),
       });
     }
     meshes.cards.attributes.cell.array.set(list.map((card) => card.cell));
@@ -387,6 +456,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
       card.arrived = false;
       card.offset.set(0, 0, 0);
       card.velocity.set(0, 0, 0);
+      card.sep.set(0, 0, 0);
     });
     resetCardsRuntime();
     setCursor(null);
@@ -690,6 +760,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
 
       if (!isLetter) {
         // Figurantes : toujours en vol, elles s'écartent quand le mot se forme
+        card.mobility = 1;
         pose.pos.set(cx, cy, cz);
         pose.quat.copy(tmpQuat);
         pose.width = chaosWidth;
@@ -700,9 +771,9 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         pose.pos.z -= restE * 1.2;
         pose.alpha = (reduced ? 0.9 : 1) * introE * mix(1, 0.5, restE);
         if (reduced) {
-          // Mouvement réduit : posées autour du mot, immobiles
+          // Mouvement réduit : posées autour du mot, immobiles (chacune à sa profondeur)
           const a = seeds[1] * Math.PI * 2;
-          pose.pos.set(Math.cos(a) * halfW * 0.82, wordY + Math.sin(a) * halfH * 0.72, -0.8);
+          pose.pos.set(Math.cos(a) * halfW * 0.82, wordY + Math.sin(a) * halfH * 0.72, -0.8 - i * 0.03);
           quatFromEuler(pose.quat, 0, 0, (seeds[2] - 0.5) * 0.8);
         }
       } else {
@@ -738,6 +809,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
 
         const eg = easeOutBack(kg, 1.5);
         const sg = smooth(kg);
+        card.mobility = 1 - sg;
         pose.pos.set(mix(cx, diagX, eg), mix(cy, diagY, eg), mix(cz, 0, sg) + Math.sin(Math.PI * kg) * cardH * 0.9);
         quatFromEuler(tmpQuat2, 0, 0, diagRot);
         pose.quat.copy(tmpQuat).slerp(tmpQuat2, sg);
@@ -939,6 +1011,12 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         s.returnAt = -1;
       }
     }
+
+    // Les cartes ne se traversent pas : écart le long de l'axe entre les centres. Deux cartes (fines)
+    // dont les projections sur cet axe ne se recouvrent pas sont séparées (axe séparateur) ; sinon on
+    // les écarte, chacune selon sa mobilité (une lettre posée ne bouge plus, les figurantes l'évitent).
+    // L'écart est gardé d'une image à l'autre et se relâche lentement : le mouvement reste continu.
+    separate(cards, reduced ? 1 : introE, reduced ? 1 : Math.exp(-dt * 0.6));
 
     // Écriture des instances : cartes, échos, empreintes
     const cardAttributes = meshes.cards.attributes;
