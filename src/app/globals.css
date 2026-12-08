@@ -1261,6 +1261,138 @@
   }
 }
 
+/* Sélecteur des variantes du contact (démo, previews) : pilule de verre en bas à gauche */
+@layer components {
+  .variant-switcher {
+    position: fixed;
+    left: max(1rem, env(safe-area-inset-left));
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.3rem;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    letter-spacing: 0.01em;
+    color: var(--fg);
+    background: var(--glass-bg-strong);
+    transition:
+      opacity 0.45s var(--ease-glass),
+      visibility 0.45s,
+      translate 0.45s var(--ease-glass),
+      background-color 0.8s var(--ease-glass),
+      border-color 0.8s var(--ease-glass),
+      box-shadow 0.8s var(--ease-glass);
+  }
+
+  .variant-switcher[data-visible='false'] {
+    opacity: 0;
+    visibility: hidden;
+    translate: 0 0.75rem;
+    pointer-events: none;
+  }
+
+  /* Petit écran : le formulaire occupe toute la largeur, le sélecteur s'efface à son arrivée */
+  @media (max-width: 63.99rem) {
+    html[data-contact-form] .variant-switcher {
+      opacity: 0;
+      visibility: hidden;
+      translate: 0 0.75rem;
+      pointer-events: none;
+    }
+  }
+
+  .variant-switcher__group {
+    display: flex;
+    gap: 0.2rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .variant-switcher__option {
+    position: relative;
+    display: flex;
+    cursor: pointer;
+  }
+
+  .variant-switcher__option:has(input:disabled) {
+    cursor: not-allowed;
+  }
+
+  .variant-switcher__option input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+
+  .variant-switcher__option > span,
+  .variant-switcher__replay {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    height: 2.1rem;
+    padding: 0 0.8rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    transition:
+      background-color 0.3s var(--ease-glass),
+      color 0.3s var(--ease-glass);
+  }
+
+  .variant-switcher__option:hover > span,
+  .variant-switcher__replay:hover {
+    background: var(--fg-faint);
+  }
+
+  .variant-switcher__option input:checked + span {
+    background: var(--fg);
+    color: var(--bg);
+  }
+
+  /* Variante pas encore branchée (désactivée : hors exigence de contraste) */
+  .variant-switcher__option input:disabled + span {
+    background: none;
+    opacity: 0.45;
+  }
+
+  .variant-switcher__option input:focus-visible + span,
+  .variant-switcher__replay:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
+  }
+
+  .variant-switcher__replay {
+    cursor: pointer;
+  }
+
+  /* Téléphone : numéros seuls (libellés gardés pour les lecteurs d'écran) */
+  @media (max-width: 39.99rem) {
+    .variant-switcher__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .variant-switcher__option > span,
+    .variant-switcher__replay {
+      padding: 0 0.7rem;
+    }
+  }
+}
+
+/* Place du sélecteur sous les textes de la scène (hors couches : passe devant les utilitaires) */
+html[data-switcher] .stage-texts {
+  padding-bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4rem);
+}
+
 @keyframes contact-bubble {
   0%,
   100% {

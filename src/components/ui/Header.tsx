@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { useContactVariant } from '@/components/contact/contactVariant';
+import { variantDef } from '@/components/contact/variants/registry';
 import { GlassButton, trackSheen } from './GlassButton';
 import { GlassPanel } from './GlassPanel';
 import { ThemeToggle } from './ThemeToggle';
@@ -9,6 +11,7 @@ const LINKS = [
   { href: '#manifeste', label: 'Manifeste', index: '01' },
   { href: '#recette', label: 'La recette', index: '02' },
   { href: '#tunnel', label: 'La réaction', index: '03' },
+  // Libellé de la scène : celui de la variante de contact active
   { href: '#univers', label: 'Le nouvel univers', index: '04' },
   { href: '#contact', label: 'Contact', index: '05' },
 ] as const;
@@ -33,6 +36,7 @@ export function Header() {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const stageLabel = useContactVariant((s) => variantDef(s.variant).menuLabel);
 
   useEffect(() => {
     if (!open) return;
@@ -96,7 +100,9 @@ export function Header() {
                   className="group flex items-baseline gap-4 rounded-2xl px-3 py-3 transition-colors hover:bg-[var(--fg-faint)]"
                 >
                   <span className="micro">{link.index}</span>
-                  <span className="font-display text-lg tracking-[-0.02em]">{link.label}</span>
+                  <span className="font-display text-lg tracking-[-0.02em]">
+                    {link.href === '#univers' ? stageLabel : link.label}
+                  </span>
                 </a>
               </li>
             ))}

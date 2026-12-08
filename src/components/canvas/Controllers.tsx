@@ -150,6 +150,24 @@ export function LoadingBridge() {
 }
 
 /** Monté une fois tout chargé : précompile les shaders puis signale que la scène est prête. */
+/**
+ * Précompile les shaders de la scène. Contenus cachés au départ (explosion, tunnel, variante du
+ * contact) : rendus visibles le temps de collecter leurs matériaux, sinon compileAsync les ignore
+ * et ils compileraient en pleine transition.
+ */
+export function precompileScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+  const hidden: THREE.Object3D[] = [];
+  scene.traverse((object) => {
+    if (object.userData.precompile && !object.visible) {
+      object.visible = true;
+      hidden.push(object);
+    }
+  });
+  const done = gl.compileAsync(scene, camera);
+  hidden.forEach((object) => (object.visible = false));
+  return done;
+}
+
 export function SceneReady() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
@@ -159,22 +177,8 @@ export function SceneReady() {
     let frame = 0;
     // Développement : scène inspectable depuis la console et les scripts de capture
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __three: { gl, scene, camera } });
-    // Contenus cachés au départ (explosion, tunnel) : rendus visibles le temps de collecter leurs
-    // matériaux, sinon compileAsync les ignore et ils compileraient en pleine transition
-    const compile = () => {
-      const hidden: THREE.Object3D[] = [];
-      scene.traverse((object) => {
-        if (object.userData.precompile && !object.visible) {
-          object.visible = true;
-          hidden.push(object);
-        }
-      });
-      const done = gl.compileAsync(scene, camera);
-      hidden.forEach((object) => (object.visible = false));
-      return done;
-    };
     sceneHoldsReleased()
-      .then(() => (cancelled ? undefined : compile()))
+      .then(() => (cancelled ? undefined : precompileScene(gl, scene, camera)))
       .catch(() => undefined)
       .then(() => {
         if (cancelled) return;

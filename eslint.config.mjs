@@ -8,7 +8,11 @@ const eslintConfig = defineConfig([
   // Scène R3F : uniforms, attributs et objets three sont mutés dans useFrame (motif idiomatique
   // de R3F, sans re-render). La règle « immutability » du React Compiler l'interdit à tort ici.
   {
-    files: ["src/components/{canvas,flask,background,words,tunnel,universe}/**/*.{ts,tsx}"],
+    files: [
+      "src/components/{canvas,flask,background,words,tunnel,universe}/**/*.{ts,tsx}",
+      // Fin du parcours : voile commun et scènes des variantes du contact
+      "src/components/contact/{ExitVeil.tsx,variants/**/*.{ts,tsx}}",
+    ],
     rules: { "react-hooks/immutability": "off" },
   },
   // Override default ignores of eslint-config-next.

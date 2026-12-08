@@ -1,7 +1,7 @@
 import { NOISE_GLSL } from '@/components/background/shaders/noise';
 
-// Shaders du nouvel univers (scène 5) : yeux dessinés en champs de distance (traits à l'encre
-// en clair, néon en sombre), poussière d'étincelles, voile blanc du passage de la lumière.
+// Shaders de la variante « yeux » : yeux dessinés en champs de distance (traits à l'encre
+// en clair, néon en sombre), poussière d'étincelles (voile du passage : contact/ExitVeil).
 // Repère d'un œil : demi-largeur 1, coins en (-1, 0) et (1, 0), paupières paraboliques.
 
 export const EYE_VS = /* glsl */ `
@@ -261,18 +261,5 @@ void main() {
   vec3 dark = vKind > 0.5 ? mix(uNeon, vec3(1.0), 0.2) * 2.2 : vec3(1.0) * (0.8 + vTint * 0.6);
   vec3 col = mix(light, dark, uTheme);
   gl_FragColor = vec4(col, shape * vAlpha * uIntensity);
-  #include <colorspace_fragment>
-}`;
-
-export const VEIL_VS = /* glsl */ `
-void main() {
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}`;
-
-export const VEIL_FS = /* glsl */ `
-uniform vec3 uColor;
-uniform float uAlpha;
-void main() {
-  gl_FragColor = vec4(uColor, uAlpha);
   #include <colorspace_fragment>
 }`;

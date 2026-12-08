@@ -10,11 +10,13 @@ import { mix, organicNoise, seededRandom } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import { DUST_FS, DUST_VS, EYE_FS, EYE_VS, VEIL_FS, VEIL_VS } from './shaders';
-import { isLookRequested, moodAge as readMoodAge, universeRuntime } from './universeRuntime';
-import { WAKE_AT } from './universeTimeline';
+import { universeRuntime } from '@/components/universe/universeRuntime';
+import type { ContactVariantProps } from '../types';
+import { consumeWink, eyesRuntime, isLookRequested, moodAge as readMoodAge } from './eyesRuntime';
+import { WAKE_AT } from './eyesTimeline';
+import { DUST_FS, DUST_VS, EYE_FS, EYE_VS } from './shaders';
 
-// Nouvel univers (scène 5) : au bout du tunnel, on traverse la lumière (voile blanc) et l'on
+// Variante « yeux » (partie 3D) : passé la lumière du bout du tunnel (voile commun, ExitVeil), on
 // arrive dans un ciel peuplé d'yeux qui s'éveillent, suivent le curseur (ou le champ du
 // formulaire en cours), clignent et réagissent. Iris à la couleur de la formule (fil rouge).
 
@@ -196,13 +198,12 @@ function createDust(count: number) {
 const projected = new THREE.Vector3();
 const local = new THREE.Vector3();
 
-export function Universe() {
+export default function Universe({ replayKey }: ContactVariantProps) {
   const quality = useLab((s) => s.quality);
   const dustCount = QUALITY_PRESETS[quality].universeDust;
   const group = useRef<THREE.Group>(null);
   const meshes = useRef<(THREE.Mesh | null)[]>([]);
-  const veil = useRef<THREE.Mesh>(null);
-  const clock = useRef({ time: 0, awakeAt: -1, lastMove: -10, pointer: new THREE.Vector2(), hovered: false });
+  const clock = useRef({ time: 0, awakeAt: -1, replay: false, lastMove: -10, pointer: new THREE.Vector2(), hovered: false });
 
   const rigs = useMemo(() => createRigs(), []);
   useEffect(() => () => rigs.forEach((rig) => rig.material.dispose()), [rigs]);
@@ -245,31 +246,23 @@ export function Universe() {
     },
   }));
 
-  const { material: veilMaterial, uniforms: veilUniforms } = useShaderMaterial(() => ({
-    vertexShader: VEIL_VS,
-    fragmentShader: VEIL_FS,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-    uniforms: {
-      uColor: { value: new THREE.Color('#ffffff') },
-      uAlpha: { value: 0 },
-    },
-  }));
+  // « Rejouer » : les yeux se referment et s'éveillent de nouveau
+  useEffect(() => {
+    clock.current.awakeAt = -1;
+    clock.current.replay = replayKey > 0;
+  }, [replayKey]);
 
-  // Fil rouge : iris, étincelles et voile prennent la couleur de la formule
+  // Fil rouge : iris et étincelles prennent la couleur de la formule
   useEffect(() => {
     const apply = (color: string | null) => {
       applyEyeColors(rigs, color);
       const base = color ?? FALLBACK_COLOR;
       rgbToThree(shadeOklch(base, -0.04, 0.02), dustUniforms.uFormula.value);
       rgbToThree(hueShift(base, 150, 0.78, 0.2), dustUniforms.uNeon.value);
-      rgbToThree(towards(base, '#ffffff', 0.9), veilUniforms.uColor.value);
     };
     apply(useLab.getState().recipeColor);
     return useLab.subscribe((s) => s.recipeColor, apply);
-  }, [rigs, dustUniforms, veilUniforms]);
+  }, [rigs, dustUniforms]);
 
   // Curseur : invitation au clin d'œil (attribut lu par le CSS du curseur)
   const setCursorHover = (hovered: boolean) => {
@@ -316,11 +309,6 @@ export function Universe() {
     const lab = useLab.getState();
     const reduced = lab.reducedMotion;
 
-    // Voile blanc du passage de la lumière (au-dessus de tout)
-    const veilAlpha = u.whiteout * tuning.whiteout;
-    veilUniforms.uAlpha.value = veilAlpha;
-    if (veil.current) veil.current.visible = veilAlpha > 0.002;
-
     const g = group.current;
     if (!g) return;
     const c = clock.current;
@@ -349,13 +337,20 @@ export function Universe() {
     const pointerActive = time - c.lastMove < 3.5;
     const looking = isLookRequested();
 
-    // Réveil : les yeux s'ouvrent l'un après l'autre une fois le voile dissipé
+    // Réveil : les yeux s'ouvrent l'un après l'autre une fois le voile dissipé (« Rejouer » : après
+    // un instant les yeux fermés)
     const awake = scrollRuntime.universe > WAKE_AT;
     if (awake && c.awakeAt < 0) {
-      c.awakeAt = time;
-      rigs.forEach((rig, i) => (rig.nextBlink = time + (WAKE_DELAYS[i] ?? 0) + 1.2 + rig.random() * 1.6));
+      c.awakeAt = time + (c.replay ? 0.45 : 0);
+      c.replay = false;
+      rigs.forEach((rig, i) => (rig.nextBlink = c.awakeAt + (WAKE_DELAYS[i] ?? 0) + 1.2 + rig.random() * 1.6));
     }
     if (!awake) c.awakeAt = -1;
+    // Envoi réussi : clin d'œil du grand œil, après le sourire
+    if (consumeWink() && c.awakeAt >= 0) {
+      rigs[0].blinkAt = time;
+      rigs[0].pupil += 0.08;
+    }
 
     const moodAge = readMoodAge();
     const settle = smoothstep(scrollRuntime.universe, 0.5, 1);
@@ -385,8 +380,8 @@ export function Universe() {
       let tx: number;
       let ty: number;
       if (looking) {
-        tx = (u.look.x / state.size.width) * 2 - 1;
-        ty = 1 - (u.look.y / state.size.height) * 2;
+        tx = (eyesRuntime.look.x / state.size.width) * 2 - 1;
+        ty = 1 - (eyesRuntime.look.y / state.size.height) * 2;
       } else if (pointerActive || reduced) {
         tx = state.pointer.x;
         ty = state.pointer.y;
@@ -436,8 +431,9 @@ export function Universe() {
 
       // Humeur : yeux rieurs fermés en arcs (envoi réussi), écarquillés (erreur de saisie)
       const lag = i * 0.06;
-      const smile = u.mood.kind === 'happy' ? envelope(moodAge - lag, 0.28, 1.9, 0.55) : 0;
-      const widen = u.mood.kind === 'surprised' ? envelope(moodAge - lag, 0.08, 0.55, 0.45) : 0;
+      const mood = eyesRuntime.mood.kind;
+      const smile = mood === 'happy' ? envelope(moodAge - lag, 0.28, 1.9, 0.55) : 0;
+      const widen = mood === 'surprised' ? envelope(moodAge - lag, 0.08, 0.55, 0.45) : 0;
       const open = wake * (1 - closure) * (1 - smile * 0.94);
       const bottom = mix(0.42, -0.3, smile) - widen * 0.05;
       const topOpen = 0.6 + widen * 0.16;
@@ -480,29 +476,23 @@ export function Universe() {
   }, -1);
 
   return (
-    <>
-      <group ref={group} visible={false} userData={{ precompile: true }}>
-        <points geometry={dust} material={dustMaterial} renderOrder={-395} frustumCulled={false} />
-        {rigs.map((rig, index) => (
-          <mesh
-            key={index}
-            ref={(mesh) => {
-              meshes.current[index] = mesh;
-            }}
-            geometry={eyeGeometry}
-            material={rig.material}
-            renderOrder={renderOrders[index]}
-            frustumCulled={false}
-            onPointerMove={onPointerMove(index)}
-            onPointerOut={onPointerOut(index)}
-            onClick={onClick(index)}
-          />
-        ))}
-      </group>
-      {/* Voile du passage de la lumière : plein écran, dessiné en dernier */}
-      <mesh ref={veil} material={veilMaterial} renderOrder={2000} frustumCulled={false} visible={false} userData={{ precompile: true }}>
-        <planeGeometry args={[2, 2]} />
-      </mesh>
-    </>
+    <group ref={group} visible={false} userData={{ precompile: true }}>
+      <points geometry={dust} material={dustMaterial} renderOrder={-395} frustumCulled={false} />
+      {rigs.map((rig, index) => (
+        <mesh
+          key={index}
+          ref={(mesh) => {
+            meshes.current[index] = mesh;
+          }}
+          geometry={eyeGeometry}
+          material={rig.material}
+          renderOrder={renderOrders[index]}
+          frustumCulled={false}
+          onPointerMove={onPointerMove(index)}
+          onPointerOut={onPointerOut(index)}
+          onClick={onClick(index)}
+        />
+      ))}
+    </group>
   );
 }

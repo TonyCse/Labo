@@ -1,8 +1,7 @@
+import { ContactSection } from '@/components/contact/ContactSection';
 import { Manifesto } from '@/components/sections/Manifesto';
 import { Recipe } from '@/components/sections/Recipe';
-import { ContactSection } from '@/components/sections/ContactSection';
 import { TunnelSection } from '@/components/sections/TunnelSection';
-import { UniverseSection } from '@/components/sections/UniverseSection';
 import { Footer } from '@/components/ui/Footer';
 import { FormulaLabel, ShakeButton } from '@/components/ui/HeroControls';
 
@@ -68,8 +67,7 @@ export default function Home() {
 
         <TunnelSection />
 
-        <UniverseSection />
-
+        {/* Fin du parcours : scène de la variante active (#univers) puis contact (#contact) */}
         <ContactSection />
       </main>
       <Footer />

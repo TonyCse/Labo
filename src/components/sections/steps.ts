@@ -127,7 +127,7 @@ function buildStops(): Stop[] {
     add('universe', universe.top, universe.top, 'univers-title', tuning.universe, { easing: easeInOutSine });
   }
   const contact = section('contact');
-  // Le panneau du contact se matérialise pendant la transition (courbe douce, cf. ContactSection)
+  // Le panneau du contact se matérialise pendant la transition (courbe douce, cf. contact/ContactSection)
   if (contact) {
     add('contact', contact.top, contact.top + contact.height - vh, 'contact-title', tuning.contact, {
       easing: easeInOutSine,
@@ -136,6 +136,23 @@ function buildStops(): Stop[] {
   add('footer', max, max, null, tuning.footer);
   // Crans confondus (pied de page déjà visible depuis le contact…) : on garde le premier
   return list.filter((stop, index) => index === 0 || stop.start > list[index - 1].end + 2);
+}
+
+/** Commandes du défilement cranté en cours (posées par `initSteps`). */
+let api: { goTo: (id: string, immediate: boolean) => boolean } | null = null;
+
+/**
+ * Va à une section (lien profond, « Rejouer ») par le cran qui la contient ; sans cran (`?free`),
+ * simple défilement. `immediate` : saut sans transition.
+ */
+export function goToSection(id: string, { immediate = false }: { immediate?: boolean } = {}) {
+  if (api?.goTo(id, immediate)) return;
+  const element = document.getElementById(id);
+  if (!element) return;
+  const y = element.getBoundingClientRect().top + window.scrollY;
+  const lenis = getLenis();
+  if (lenis) lenis.scrollTo(y, { immediate, force: true });
+  else window.scrollTo({ top: y, behavior: immediate ? 'instant' : 'smooth' });
 }
 
 /** Cran le plus proche d'une position (distance à sa plage). */
@@ -579,6 +596,20 @@ export function initSteps(): () => void {
     realign();
   };
 
+  api = {
+    goTo(id, immediate) {
+      stops = buildStops();
+      const found = stopOf(document.getElementById(id));
+      if (!found) return false;
+      if (paused) {
+        paused = false;
+        window.clearTimeout(resumeTimer);
+      }
+      // `focus` : saut sec ; `gesture` : transition, sans déplacer le focus
+      go(found.target, immediate ? 'focus' : 'gesture', found.mark);
+      return true;
+    },
+  };
   setVirtualScrollFilter(filter);
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('keydown', onKey);
@@ -592,6 +623,7 @@ export function initSteps(): () => void {
   raf = requestAnimationFrame(() => (raf = requestAnimationFrame(alignNow)));
 
   return () => {
+    api = null;
     setVirtualScrollFilter(null);
     window.removeEventListener('scroll', onScroll);
     window.removeEventListener('keydown', onKey);
