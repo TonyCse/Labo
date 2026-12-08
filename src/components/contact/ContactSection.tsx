@@ -12,11 +12,10 @@ import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { contactEvents } from './contactEvents';
 import { ContactForm } from './ContactForm';
-import { initContactVariant, SWITCHER_ENABLED, useContactVariant } from './contactVariant';
+import { initContactVariant, useContactVariant } from './contactVariant';
 import { stageProgress } from './stageScroll';
 import { variantDef } from './variants/registry';
 import type { ContactVariantId, ContactVariantProps } from './variants/types';
-import { VariantSwitcher } from './VariantSwitcher';
 
 // Fin du parcours, après le tunnel : la scène de la variante active (section `#univers`, épinglée)
 // puis le contact (`#contact`), dont le panneau se matérialise presque sur place au fil du
@@ -206,8 +205,6 @@ export function ContactSection() {
           </div>
         </div>
       </section>
-
-      {SWITCHER_ENABLED && <VariantSwitcher />}
     </>
   );
 }

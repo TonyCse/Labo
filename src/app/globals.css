@@ -1594,68 +1594,86 @@
   }
 }
 
-/* Sélecteur des variantes du contact (démo, previews) : pilule de verre en bas à gauche */
+/* Choix de la fin du parcours (démo, previews) : burger à côté du logo, menu dessous */
 @layer components {
-  .variant-switcher {
-    position: fixed;
-    left: max(1rem, env(safe-area-inset-left));
-    bottom: max(1rem, env(safe-area-inset-bottom));
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    gap: 0.2rem;
-    padding: 0.3rem;
-    font-family: var(--font-mono);
-    font-size: 0.74rem;
-    letter-spacing: 0.01em;
-    color: var(--fg);
-    background: var(--glass-bg-strong);
+  /* Trois traits (le menu principal en a deux), en croix une fois ouvert */
+  .variant-burger {
+    position: relative;
+    display: block;
+    width: 18px;
+    height: 13px;
+  }
+
+  .variant-burger span {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 1.6px;
+    border-radius: 999px;
+    background: currentColor;
     transition:
-      opacity 0.45s var(--ease-glass),
-      visibility 0.45s,
-      translate 0.45s var(--ease-glass),
-      background-color 0.8s var(--ease-glass),
-      border-color 0.8s var(--ease-glass),
-      box-shadow 0.8s var(--ease-glass);
+      transform 0.5s var(--ease-glass),
+      opacity 0.3s var(--ease-glass);
   }
 
-  .variant-switcher[data-visible='false'] {
+  .variant-burger span:nth-child(1) {
+    top: 0.5px;
+  }
+
+  .variant-burger span:nth-child(2) {
+    top: 5.7px;
+  }
+
+  .variant-burger span:nth-child(3) {
+    top: 10.9px;
+  }
+
+  .variant-burger[data-open='true'] span:nth-child(1) {
+    transform: translateY(5.2px) rotate(45deg);
+  }
+
+  .variant-burger[data-open='true'] span:nth-child(2) {
     opacity: 0;
-    visibility: hidden;
-    translate: 0 0.75rem;
-    pointer-events: none;
   }
 
-  /* Petit écran : le formulaire occupe toute la largeur, le sélecteur s'efface à son arrivée */
-  @media (max-width: 63.99rem) {
-    html[data-contact-form] .variant-switcher {
-      opacity: 0;
-      visibility: hidden;
-      translate: 0 0.75rem;
-      pointer-events: none;
-    }
+  .variant-burger[data-open='true'] span:nth-child(3) {
+    transform: translateY(-5.2px) rotate(-45deg);
   }
 
-  .variant-switcher__group {
-    display: flex;
-    gap: 0.2rem;
+  .variant-menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 0.75rem);
+    width: min(24rem, calc(100vw - 2rem));
+  }
+
+  .variant-menu__group {
     min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
   }
 
-  .variant-switcher__option {
+  .variant-menu__legend {
+    padding: 0.45rem 0.75rem 0.35rem;
+  }
+
+  .variant-menu__option {
     position: relative;
     display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 1rem;
     cursor: pointer;
+    transition: background-color 0.3s var(--ease-glass);
   }
 
-  .variant-switcher__option:has(input:disabled) {
-    cursor: not-allowed;
+  .variant-menu__option:hover {
+    background: var(--fg-faint);
   }
 
-  .variant-switcher__option input {
+  .variant-menu__option input {
     position: absolute;
     inset: 0;
     margin: 0;
@@ -1663,61 +1681,86 @@
     cursor: inherit;
   }
 
-  .variant-switcher__option > span,
-  .variant-switcher__replay {
+  .variant-menu__option:has(input:focus-visible) {
+    outline: 2px solid var(--fg);
+    outline-offset: -2px;
+  }
+
+  /* Variante pas encore branchée (désactivée : hors exigence de contraste) */
+  .variant-menu__option:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  .variant-menu__text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+
+  .variant-menu__hint {
+    font-size: 0.98rem;
+    line-height: 1.2;
+    color: var(--fg-muted);
+  }
+
+  .variant-menu__check {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-left: auto;
+    border: 1.5px solid var(--fg-muted);
+    border-radius: 50%;
+    transition:
+      border-color 0.3s var(--ease-glass),
+      box-shadow 0.3s var(--ease-glass);
+  }
+
+  .variant-menu__option:has(input:checked) .variant-menu__check {
+    border-color: var(--fg);
+    box-shadow: inset 0 0 0 3.5px var(--bg), inset 0 0 0 9px var(--fg);
+  }
+
+  .variant-menu__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+    padding: 0.55rem 0.25rem 0.15rem;
+    border-top: 1px solid var(--fg-faint);
+  }
+
+  .variant-menu__action {
     display: inline-flex;
     align-items: center;
-    gap: 0.35em;
-    height: 2.1rem;
-    padding: 0 0.8rem;
+    gap: 0.45em;
+    height: 2.2rem;
+    padding: 0 0.85rem;
     border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     white-space: nowrap;
+    cursor: pointer;
     transition:
       background-color 0.3s var(--ease-glass),
       color 0.3s var(--ease-glass);
   }
 
-  .variant-switcher__option:hover > span,
-  .variant-switcher__replay:hover {
+  .variant-menu__action:hover {
     background: var(--fg-faint);
   }
 
-  .variant-switcher__option input:checked + span {
-    background: var(--fg);
-    color: var(--bg);
-  }
-
-  /* Variante pas encore branchée (désactivée : hors exigence de contraste) */
-  .variant-switcher__option input:disabled + span {
-    background: none;
-    opacity: 0.45;
-  }
-
-  .variant-switcher__option input:focus-visible + span,
-  .variant-switcher__replay:focus-visible {
+  .variant-menu__action:focus-visible {
     outline: 2px solid var(--fg);
     outline-offset: 2px;
   }
 
-  .variant-switcher__replay {
-    cursor: pointer;
-  }
-
-  /* Téléphone : numéros seuls (libellés gardés pour les lecteurs d'écran) */
-  @media (max-width: 39.99rem) {
-    .variant-switcher__label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
-    .variant-switcher__option > span,
-    .variant-switcher__replay {
-      padding: 0 0.7rem;
-    }
+  .variant-menu__action[aria-pressed='true'] {
+    background: var(--fg);
+    color: var(--bg);
   }
 }
 
@@ -1726,11 +1769,6 @@
 .contact[data-band='above'] {
   align-items: flex-start;
   padding-top: var(--contact-band, 4.6rem);
-}
-
-/* Place du sélecteur sous les textes de la scène (hors couches : passe devant les utilitaires) */
-html[data-switcher] .stage-texts {
-  padding-bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4rem);
 }
 
 @keyframes contact-bubble {

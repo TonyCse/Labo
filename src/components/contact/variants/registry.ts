@@ -15,6 +15,8 @@ export interface ContactVariantDef {
   label: string;
   /** Entrée du menu qui mène à la scène. */
   menuLabel: string;
+  /** Une ligne pour le menu du choix de la fin (provisoire). */
+  description: string;
   /** Hauteur de la scène épinglée (vh), sortie du tunnel comprise. */
   stageVh: number;
   /** Variante branchée (les autres restent grisées dans le sélecteur). */
@@ -33,6 +35,7 @@ export const CONTACT_VARIANTS: readonly ContactVariantDef[] = [
     number: 1,
     label: 'Yeux',
     menuLabel: 'Le nouvel univers',
+    description: 'Des yeux qui vous suivent',
     stageVh: UNIVERSE_VH,
     ready: true,
     free: false,
@@ -43,6 +46,7 @@ export const CONTACT_VARIANTS: readonly ContactVariantDef[] = [
     number: 2,
     label: 'Ballon',
     menuLabel: 'Le ballon',
+    description: 'Un ballon gonfle jusqu’à la punaise',
     stageVh: BALLOON_STAGE_VH,
     ready: true,
     free: true,
@@ -54,6 +58,7 @@ export const CONTACT_VARIANTS: readonly ContactVariantDef[] = [
     number: 3,
     label: 'Cartes',
     menuLabel: 'Les cartes',
+    description: 'Les cartes forment le mot',
     stageVh: CARDS_STAGE_VH,
     ready: true,
     free: true,
