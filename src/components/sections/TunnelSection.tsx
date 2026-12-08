@@ -120,7 +120,6 @@ export function TunnelSection() {
         >
           <div className="grid max-w-[34rem]">
             <div className="tunnel-intro [grid-area:1/1]">
-              <p className="micro mb-3 sm:mb-4">Exp. 003 — La réaction</p>
               <h2
                 id="tunnel-title"
                 tabIndex={-1}
@@ -134,7 +133,6 @@ export function TunnelSection() {
               </p>
             </div>
             <div className="tunnel-end [grid-area:1/1]">
-              <p className="micro mb-3 sm:mb-4">Exp. 003 — Sortie du tunnel</p>
               <h3 className="font-display text-[clamp(1.45rem,3.2vw,2.6rem)] font-semibold leading-[1.06] tracking-[-0.045em] text-balance">
                 La lumière s’ouvre.
               </h3>

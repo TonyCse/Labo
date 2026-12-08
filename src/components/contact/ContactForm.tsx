@@ -126,11 +126,10 @@ export function ContactForm() {
 
   return status === 'sent' ? (
     <div ref={result} tabIndex={-1} role="status" className="contact-result">
-      <p className="micro mb-3">Exp. 005 — Résultat positif</p>
       <h2 id="contact-title" className="font-display text-[clamp(1.6rem,3.4vw,2.6rem)] font-semibold leading-[1.05] tracking-[-0.045em]">
         Réaction réussie{sentTo.name ? `, ${sentTo.name}` : ''}.
       </h2>
-      <p className="mt-4 text-[1.02rem] leading-relaxed text-[var(--fg-muted)]">
+      <p className="mt-4 text-[0.92rem] leading-relaxed text-[var(--fg-muted)]">
         Votre message est bien parti. Nous revenons vers vous très vite à l’adresse{' '}
         <span className="text-[var(--fg)]">{sentTo.email}</span>.
       </p>
@@ -146,20 +145,16 @@ export function ContactForm() {
     </div>
   ) : (
     <>
-      <div className="contact-head">
-        <p className="micro">
-          Exp. 005<span className="max-sm:hidden"> — Prise de contact</span>
-        </p>
-        {formula && (
+      {formula && (
+        <div className="contact-head">
           <p className="micro flex items-center gap-2">
             <span className="formula-swatch" />
             <span>
-              <span className="max-sm:sr-only">Formule </span>n° {formula.code} —{' '}
-              <span className="text-[var(--fg)]">{formula.name}</span>
+              Formule n° {formula.code} — <span className="text-[var(--fg)]">{formula.name}</span>
             </span>
           </p>
-        )}
-      </div>
+        </div>
+      )}
       <h2 id="contact-title" tabIndex={-1} className="contact-title font-display font-semibold text-balance">
         Parlons de votre prochaine réaction.
       </h2>

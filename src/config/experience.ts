@@ -56,14 +56,14 @@ export const MANIFESTO_TAIL_VH = 100;
 
 /**
  * Ingrédients de la recette (scène 3, placeholders) : couleur versée dans la fiole et place
- * autour d'elle sur grand écran (storyboard : HTML et JS à gauche, SQL, UX et UI à droite).
+ * autour d'elle sur grand écran (storyboard : HTML et JS à gauche, SEO, UX et UI à droite).
  */
 export const RECIPE_INGREDIENTS = [
-  { id: 'html', label: 'HTML', role: 'Structure', color: '#FF6B2C', side: 'left', x: 13, y: 25 },
-  { id: 'js', label: 'JS', role: 'Réaction', color: '#FFD21F', side: 'left', x: 21, y: 45 },
-  { id: 'sql', label: 'SQL', role: 'Mémoire', color: '#18C5F0', side: 'right', x: 14, y: 17 },
-  { id: 'ux', label: 'UX', role: 'Empathie', color: '#FF2E9A', side: 'right', x: 23, y: 34 },
-  { id: 'ui', label: 'UI', role: 'Éclat', color: '#39E75F', side: 'right', x: 13, y: 51 },
+  { id: 'html', label: 'HTML', color: '#FF6B2C', side: 'left', x: 13, y: 25 },
+  { id: 'js', label: 'JS', color: '#FFD21F', side: 'left', x: 21, y: 45 },
+  { id: 'seo', label: 'SEO', color: '#18C5F0', side: 'right', x: 14, y: 17 },
+  { id: 'ux', label: 'UX', color: '#FF2E9A', side: 'right', x: 23, y: 34 },
+  { id: 'ui', label: 'UI', color: '#39E75F', side: 'right', x: 13, y: 51 },
 ] as const;
 
 export type RecipeIngredientId = (typeof RECIPE_INGREDIENTS)[number]['id'];

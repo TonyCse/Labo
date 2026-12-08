@@ -490,18 +490,15 @@ function IngredientPill({
       className="recipe-ingredient glass"
       style={{ '--dose': ingredient.color } as CSSProperties}
       disabled={disabled}
-      aria-label={`Verser ${ingredient.label} (${ingredient.role}) dans la fiole`}
+      aria-label={`Verser ${ingredient.label} dans la fiole`}
       onPointerMove={trackSheen}
       onClick={() => {
         if (!dragged.current) pour();
       }}
     >
       <span className="recipe-ingredient__dose" aria-hidden="true" />
-      <span className="flex flex-col items-start" aria-hidden="true">
-        <span className="micro">
-          {pad(index + 1)} — {ingredient.role}
-        </span>
-        <span className="recipe-ingredient__label font-display">{ingredient.label}</span>
+      <span className="recipe-ingredient__label font-display" aria-hidden="true">
+        {ingredient.label}
       </span>
     </button>
   );

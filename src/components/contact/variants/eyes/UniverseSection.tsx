@@ -70,7 +70,6 @@ export default function UniverseSection({ events, replayKey }: ContactVariantPro
           className="stage-texts pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between"
         >
           <div className="universe-intro max-w-[36rem]">
-            <p className="micro mb-3 sm:mb-4">Exp. 004 — Le nouvel univers</p>
             <h2
               id="univers-title"
               tabIndex={-1}
