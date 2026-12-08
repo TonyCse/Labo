@@ -196,7 +196,7 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
             >
               Au bout du tunnel, c’est rose.
             </h2>
-            <p className="mt-4 hidden max-w-[28rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block sm:text-[1.05rem]">
+            <p className="mt-4 hidden max-w-[28rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
               Votre formule est sous pression. Faites défiler pour gonfler le ballon jusqu’à la punaise, ou
               cliquez dessus pour l’aider.
             </p>

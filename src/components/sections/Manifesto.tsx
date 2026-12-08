@@ -134,7 +134,7 @@ function Caption({
         {color && <span className="manifesto-caption__dot" style={{ backgroundColor: color }} />}
         {title}
       </p>
-      <p className="mt-2 text-[0.98rem] leading-relaxed text-[var(--fg-muted)]">{children}</p>
+      <p className="mt-2 text-base lg:text-lg leading-relaxed text-[var(--fg-muted)]">{children}</p>
     </div>
   );
 }

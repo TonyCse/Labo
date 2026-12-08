@@ -77,7 +77,7 @@ export default function UniverseSection({ events, replayKey }: ContactVariantPro
             >
               Tous les regards sont tournés vers vous.
             </h2>
-            <p className="mt-4 hidden max-w-[28rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block sm:text-[1.05rem]">
+            <p className="mt-4 hidden max-w-[28rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
               Votre formule a ouvert un nouvel univers, où chaque idée se remarque. Il ne manque plus qu’un
               ingrédient : vous.
             </p>

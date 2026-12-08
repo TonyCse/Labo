@@ -128,7 +128,8 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
     let panelHeight = 0;
     let viewport = '';
     const apply = () => {
-      const size = `${window.innerWidth}x${window.innerHeight}`;
+      // Le formulaire allégé (sujets retirés) compte comme un autre format
+      const size = `${window.innerWidth}x${window.innerHeight}:${panel.dataset.lean ?? ''}`;
       if (size !== viewport) {
         viewport = size;
         panelHeight = 0;
@@ -317,7 +318,7 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
             >
               Cartes sur table.
             </h2>
-            <p className="mt-4 hidden max-w-[28rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block sm:text-[1.05rem]">
+            <p className="mt-4 hidden max-w-[28rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
               Votre formule a tiré sept cartes. Faites défiler : elles se rangent d’elles-mêmes, et il ne
               reste plus qu’à jouer la vôtre.
             </p>

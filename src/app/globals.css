@@ -100,6 +100,7 @@
   body {
     min-height: 100svh;
     font-family: var(--font-sans);
+    /* Taille de texte : 16 px sur téléphone et tablette, 18 px sur grand écran ; rien en dessous de 16 px */
     font-size: 1rem;
     line-height: 1.55;
     /* Pas de fond ici : il masquerait le canvas fixe (z-index négatif). Le fond est sur <html>. */
@@ -107,6 +108,12 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: color 0.8s var(--ease-glass);
+  }
+
+  @media (min-width: 64rem) {
+    body {
+      font-size: 1.125rem;
+    }
   }
 
   /* Grain fin (Grainy Glass) : bruit feTurbulence en tuile, posé au-dessus de tout */
@@ -154,12 +161,12 @@
 }
 
 @layer components {
-  /* Micro-typographie de laboratoire (étiquettes, annotations) */
+  /* Micro-typographie de laboratoire (étiquettes, annotations) : 16 px, le plancher de tout texte */
   .micro {
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
+    font-size: 1rem;
     line-height: 1.3;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--fg-muted);
     font-feature-settings: "tnum" 1, "zero" 1;
@@ -230,8 +237,8 @@
     min-height: 2.75rem;
     padding: 0 1.15rem;
     font-family: var(--font-mono);
-    font-size: 0.75rem;
-    letter-spacing: 0.12em;
+    font-size: 1rem;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--fg);
     cursor: pointer;
@@ -417,7 +424,7 @@
   .recipe-note__touch {
     display: none;
     margin-top: 0.75em;
-    font-size: 0.8em;
+    font-size: max(1rem, 0.8em);
     color: var(--fg-muted);
   }
 
@@ -663,14 +670,6 @@
     }
   }
 
-  /* Téléphone : « Vider » et « J'ai fini » sur une ligne, pour laisser deux rangées d'ingrédients */
-  @media (max-width: 26rem) {
-    .recipe-copy .glass-button {
-      padding-inline: 0.85rem;
-      letter-spacing: 0.08em;
-    }
-  }
-
   .recipe-swatch {
     display: inline-block;
     width: 0.625rem;
@@ -735,6 +734,26 @@
     transition:
       opacity 0.6s var(--ease-glass),
       filter 0.6s var(--ease-glass);
+  }
+
+  /* Légende à 16 px : sur deux lignes au besoin, pour que la pilule tienne sans être réduite */
+  .tunnel-pill__content .micro {
+    max-width: 14rem;
+    white-space: normal;
+  }
+
+  @media (min-width: 64rem) {
+    .tunnel-pill__content .micro {
+      max-width: 17rem;
+    }
+  }
+
+  /* Téléphone : pilules mobiles réduites au mot (à 16 px, les légendes les feraient se chevaucher ;
+     elles restent dans la liste statique et sur grand écran) */
+  @media (max-width: 39.99rem) {
+    .tunnel-pills .tunnel-pill__content .micro {
+      display: none;
+    }
   }
 
   .tunnel-pill__word {
@@ -1270,13 +1289,16 @@
   /* Contact : plaque de verre, champs en verre dépoli, texte en Geist Mono (titre en Unbounded).
      Le formulaire entier tient dans l'écran : marges, espacements et hauteurs suivent la hauteur
      visible (svh), entre deux bornes. */
+  /* --contact-pad : marge haute de base, lue par le formulaire pour savoir s'il tient */
   .contact {
-    padding: 4.15rem 1rem 0.5rem;
+    --contact-pad: 4.15rem;
+    padding: var(--contact-pad) 1rem 0.5rem;
   }
 
   @media (min-width: 40rem) {
     .contact {
-      padding: 4.6rem 2rem 1rem;
+      --contact-pad: 4.6rem;
+      padding: var(--contact-pad) 2rem 1rem;
     }
   }
 
@@ -1346,14 +1368,14 @@
     margin-top: calc(var(--gap) * 1.2);
   }
 
-  /* Nom et e-mail côte à côte, sauf sur les écrans les plus étroits */
+  /* Nom et e-mail côte à côte, sauf sur téléphone (« E-mail * Invalide » ne tiendrait pas en 16 px) */
   .contact-row {
     display: grid;
     align-items: end;
     gap: var(--gap) 0.75rem;
   }
 
-  @media (min-width: 22.5rem) {
+  @media (min-width: 27rem) {
     .contact-row {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -1377,18 +1399,18 @@
     gap: 0 0.4rem;
   }
 
+  /* Texte du formulaire : 16 px, 18 px sur grand écran (jamais moins) */
   .field-label {
-    font-size: 0.8rem;
+    font-size: 1rem;
     line-height: 1.2;
     font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--fg);
   }
 
-  @media (min-width: 40rem) {
+  @media (min-width: 64rem) {
     .field-label {
-      font-size: 0.86rem;
-      line-height: 1.25;
+      font-size: 1.125rem;
     }
   }
 
@@ -1417,7 +1439,7 @@
     background: var(--field-bg);
     color: var(--fg);
     font: inherit;
-    /* 16 px : pas de zoom automatique au focus sur iOS */
+    /* 16 px au moins : pas de zoom automatique au focus sur iOS */
     font-size: 1rem;
     line-height: 1.4;
     letter-spacing: -0.02em;
@@ -1428,9 +1450,13 @@
       background-color 0.8s var(--ease-glass);
   }
 
-  /* Plus petit que la saisie (16 px), pour tenir dans la colonne étroite de l'e-mail */
+  @media (min-width: 64rem) {
+    .field-input {
+      font-size: 1.125rem;
+    }
+  }
+
   .field-input::placeholder {
-    font-size: 0.8rem;
     color: var(--fg-muted);
     opacity: 1;
   }
@@ -1467,16 +1493,16 @@
 
   /* Interligne 1 : l'erreur ne grandit pas la ligne du libellé */
   .field-error {
-    font-size: 0.7rem;
+    font-size: 1rem;
     line-height: 1;
     font-weight: 500;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.02em;
     color: var(--danger);
   }
 
-  @media (min-width: 40rem) {
+  @media (min-width: 64rem) {
     .field-error {
-      font-size: 0.78rem;
+      font-size: 1.125rem;
     }
   }
 
@@ -1513,7 +1539,7 @@
     border: 1px solid var(--field-border);
     border-radius: 999px;
     background: var(--field-bg);
-    font-size: 0.78rem;
+    font-size: 1rem;
     letter-spacing: -0.02em;
     color: var(--fg);
     transition:
@@ -1526,7 +1552,12 @@
   @media (min-width: 40rem) {
     .topic-chip span {
       padding: 0 0.9rem;
-      font-size: 0.86rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .topic-chip span {
+      font-size: 1.125rem;
     }
   }
 
@@ -1549,7 +1580,16 @@
     transform: scale(0.97);
   }
 
-  /* Mention et bouton sur une ligne, même sur mobile */
+  /* Sujets retirés quand le formulaire ne tiendrait pas (data-lean) : repliés, hors lecture et
+     hors tabulation, mais toujours mesurables ; la marge négative annule l'écart de la grille */
+  .contact-panel[data-lean='true'] .contact-topics {
+    height: 0;
+    margin-top: calc(-1 * var(--gap));
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  /* Mention et bouton sur une ligne ; sur téléphone, la mention au-dessus d'un bouton pleine largeur */
   .contact-actions {
     display: flex;
     align-items: center;
@@ -1561,15 +1601,27 @@
   .contact-note {
     flex: 1 1 0;
     max-width: 20rem;
-    font-size: 0.7rem;
+    font-size: 1rem;
     line-height: 1.2;
     color: var(--fg-muted);
   }
 
-  @media (min-width: 40rem) {
+  @media (min-width: 64rem) {
     .contact-note {
-      font-size: 0.76rem;
-      line-height: 1.3;
+      font-size: 1.125rem;
+    }
+  }
+
+  @media (max-width: 39.99rem) {
+    .contact-actions {
+      flex-direction: column;
+      align-items: stretch;
+      gap: calc(var(--gap) * 0.7);
+    }
+
+    .contact-note {
+      flex: none;
+      max-width: none;
     }
   }
 
@@ -1676,7 +1728,7 @@
     position: absolute;
     left: 0;
     top: calc(100% + 0.75rem);
-    width: min(24rem, calc(100vw - 2rem));
+    width: min(27rem, calc(100vw - 2rem));
   }
 
   .variant-menu__group {
@@ -1732,9 +1784,15 @@
   }
 
   .variant-menu__hint {
-    font-size: 0.98rem;
+    font-size: 1rem;
     line-height: 1.2;
     color: var(--fg-muted);
+  }
+
+  @media (min-width: 64rem) {
+    .variant-menu__hint {
+      font-size: 1.125rem;
+    }
   }
 
   .variant-menu__check {
@@ -1771,8 +1829,8 @@
     padding: 0 0.85rem;
     border-radius: 999px;
     font-family: var(--font-mono);
-    font-size: 0.72rem;
-    letter-spacing: 0.04em;
+    font-size: 1rem;
+    letter-spacing: 0.02em;
     text-transform: uppercase;
     white-space: nowrap;
     cursor: pointer;

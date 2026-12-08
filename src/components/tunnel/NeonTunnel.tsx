@@ -314,9 +314,21 @@ function createSparks(count: number) {
 }
 
 const anchor = new THREE.Vector3();
+/** Distance (unités scène) sous laquelle le mot d'une pilule se révèle. */
+const REVEAL_DIST = 9.5;
+/** Échelle plancher de chaque pilule, lissée : 1 une fois révélée (légende jamais sous 16 px). */
+const pillFloor: number[] = [];
 
 /** Projette les pilules des mots (DOM) sur les parois : position, échelle, opacité, révélation. */
-function placePills(camera: THREE.Camera, width: number, height: number, progress: number, halfWidth: number, offsetY: number) {
+function placePills(
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  progress: number,
+  halfWidth: number,
+  offsetY: number,
+  delta: number,
+) {
   const tuning = useTuning.getState().tunnel;
   const { reducedMotion } = useLab.getState();
   const space = flaskRuntime.space;
@@ -331,6 +343,7 @@ function placePills(camera: THREE.Camera, width: number, height: number, progres
       ? 0
       : smoothstep(space, 0.6, 1) * (1 - tunnelRuntime.paintCover) * (1 - smoothstep(dist, 11, 16)) * smoothstep(dist, 1.4, 3.6);
     if (opacity < 0.01) {
+      pillFloor[i] = 0;
       if (el.style.visibility !== 'hidden') {
         el.style.visibility = 'hidden';
         el.style.opacity = '0';
@@ -339,8 +352,13 @@ function placePills(camera: THREE.Camera, width: number, height: number, progres
     }
     anchor.set((word.side === 'left' ? -1 : 1) * halfWidth * 0.84, word.y + offsetY, cameraZ - dist).project(camera);
     const size = tunnelRuntime.sizes[i] ?? { width: 220, height: 64 };
-    // Jamais plus large que l'écran (mots longs sur mobile)
-    const scale = Math.min(THREE.MathUtils.clamp(5.5 / dist, 0.45, 1.15), (width - 32) / Math.max(size.width, 1));
+    // De loin, la perspective réduit la pilule (« ? ») ; révélée, elle grandit jusqu'à sa taille réelle au
+    // moins, pour que le texte ne passe jamais sous 16 px. Jamais plus large que l'écran (mots longs sur mobile).
+    const floorTarget = dist < REVEAL_DIST ? 1 : 0;
+    const current = pillFloor[i] ?? 0;
+    pillFloor[i] = current + (floorTarget - current) * (1 - Math.exp(-Math.min(delta, 0.1) * 5));
+    const perspective = THREE.MathUtils.clamp(5.5 / dist, 0.45, 1.15);
+    const scale = Math.min(Math.max(perspective, pillFloor[i]), (width - 32) / Math.max(size.width, 1));
     const halfW = (size.width * scale) / 2;
     const halfH = (size.height * scale) / 2;
     // Toujours entièrement à l'écran, sous l'en-tête et au-dessus des textes du bas
@@ -354,7 +372,7 @@ function placePills(camera: THREE.Camera, width: number, height: number, progres
     el.style.visibility = 'visible';
     el.style.opacity = opacity.toFixed(3);
     el.style.transform = `translate3d(${(x - size.width / 2).toFixed(1)}px, ${(y - size.height / 2).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-    const revealed = String(dist < 9.5);
+    const revealed = String(dist < REVEAL_DIST);
     if (el.dataset.revealed !== revealed) el.dataset.revealed = revealed;
   });
 }
@@ -453,7 +471,7 @@ export function NeonTunnel() {
     const { reducedMotion } = useLab.getState();
     g.visible = space > 0.004;
     if (!g.visible) {
-      placePills(state.camera, state.size.width, state.size.height, progress, halfWidth, viewRuntime.targetY);
+      placePills(state.camera, state.size.width, state.size.height, progress, halfWidth, viewRuntime.targetY, delta);
       return;
     }
     g.position.y = viewRuntime.targetY;
@@ -489,7 +507,7 @@ export function NeonTunnel() {
     }
     if (light.current) light.current.position.set(0, 0.25, cameraZ - u.uLightDist.value);
 
-    placePills(state.camera, state.size.width, state.size.height, progress, halfWidth, viewRuntime.targetY);
+    placePills(state.camera, state.size.width, state.size.height, progress, halfWidth, viewRuntime.targetY, delta);
   }, -1);
 
   return (

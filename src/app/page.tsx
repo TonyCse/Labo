@@ -45,7 +45,7 @@ export default function Home() {
               >
                 Des idées en ébullition.
               </h1>
-              <p className="mt-4 max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:text-[1.05rem]">
+              <p className="mt-4 max-w-[27rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)]">
                 Stratégie, design et technologie, mélangés jusqu’à la bonne réaction.
               </p>
             </div>

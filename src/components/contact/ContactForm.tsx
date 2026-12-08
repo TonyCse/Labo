@@ -17,8 +17,17 @@ import { EMPTY_VALUES, FIELD_ORDER, validate, type Errors, type Field, type Valu
 
 type Status = 'idle' | 'sending' | 'sent' | 'failed';
 
+/** Marge haute de base de la section (rem ou px), hors bande du mot des cartes. */
+function basePadding(section: HTMLElement): number {
+  const raw = getComputedStyle(section).getPropertyValue('--contact-pad').trim();
+  const value = parseFloat(raw);
+  if (!Number.isFinite(value)) return 0;
+  return raw.endsWith('rem') ? value * parseFloat(getComputedStyle(document.documentElement).fontSize) : value;
+}
+
 export function ContactForm() {
   const result = useRef<HTMLDivElement>(null);
+  const topicsBox = useRef<HTMLDivElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
   const [values, setValues] = useState<Values>(EMPTY_VALUES);
@@ -42,6 +51,41 @@ export function ContactForm() {
   useEffect(() => {
     if (status === 'sent' || status === 'failed') result.current?.focus({ preventScroll: true });
   }, [status]);
+
+  // Formulaire allégé : quand le panneau ne tient pas dans l'écran (texte à 16 px au moins), les
+  // sujets, facultatifs, se retirent (`data-lean`). La hauteur pleine se calcule dans les deux états
+  // (sujets repliés mais mesurables), sans aller-retour.
+  const sent = status === 'sent';
+  useEffect(() => {
+    const box = topicsBox.current;
+    const panel = box?.closest<HTMLElement>('.contact-panel');
+    const section = panel?.closest<HTMLElement>('.contact');
+    const form = box?.parentElement;
+    if (sent || !box || !panel || !section || !form) return;
+    let raf = 0;
+    const apply = () => {
+      const lean = panel.dataset.lean === 'true';
+      const gap = parseFloat(getComputedStyle(form).rowGap) || 0;
+      const full = panel.offsetHeight + (lean ? box.scrollHeight + gap : 0);
+      const room = window.innerHeight - basePadding(section) - parseFloat(getComputedStyle(section).paddingBottom);
+      const next = full > room + 0.5;
+      if (next !== lean) panel.dataset.lean = String(next);
+    };
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(apply);
+    };
+    apply();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(panel);
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      window.removeEventListener('resize', schedule);
+      // data-lean reste posé pendant le message de réussite : le mot des cartes ne bouge pas
+    };
+  }, [sent]);
 
   const setValue = (field: keyof Values, value: string) => {
     const next = { ...values, [field]: value };
@@ -129,7 +173,7 @@ export function ContactForm() {
       <h2 id="contact-title" className="font-display text-[clamp(1.6rem,3.4vw,2.6rem)] font-semibold leading-[1.05] tracking-[-0.045em]">
         Réaction réussie{sentTo.name ? `, ${sentTo.name}` : ''}.
       </h2>
-      <p className="mt-4 text-[0.92rem] leading-relaxed text-[var(--fg-muted)]">
+      <p className="mt-4 text-base lg:text-lg leading-relaxed text-[var(--fg-muted)]">
         Votre message est bien parti. Nous revenons vers vous très vite à l’adresse{' '}
         <span className="text-[var(--fg)]">{sentTo.email}</span>.
       </p>
@@ -203,7 +247,7 @@ export function ContactForm() {
         </div>
 
         <div className="field">
-          {fieldHead('company', 'Entreprise ou projet', true)}
+          {fieldHead('company', 'Société / projet', true)}
           <input
             id={ids.company}
             name="company"
@@ -215,28 +259,30 @@ export function ContactForm() {
           />
         </div>
 
-        <fieldset className="field">
-          <legend className="field-label field-legend">
-            Ce qui vous amène <span className="field-optional">(facultatif)</span>
-          </legend>
-          <div className="topic-list">
-            {CONTACT_TOPICS.map((topic) => (
-              <label key={topic} className="topic-chip">
-                <input
-                  type="checkbox"
-                  name="topics"
-                  value={topic}
-                  checked={topics.includes(topic)}
-                  onChange={() => toggleTopic(topic)}
-                />
-                <span>{topic}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <div ref={topicsBox} className="contact-topics">
+          <fieldset className="field">
+            <legend className="field-label field-legend">
+              Ce qui vous amène <span className="field-optional">(facultatif)</span>
+            </legend>
+            <div className="topic-list">
+              {CONTACT_TOPICS.map((topic) => (
+                <label key={topic} className="topic-chip">
+                  <input
+                    type="checkbox"
+                    name="topics"
+                    value={topic}
+                    checked={topics.includes(topic)}
+                    onChange={() => toggleTopic(topic)}
+                  />
+                  <span>{topic}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
 
         <div className="field">
-          {fieldHead('message', 'Votre message')}
+          {fieldHead('message', 'Message')}
           <textarea
             id={ids.message}
             name="message"

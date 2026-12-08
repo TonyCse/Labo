@@ -209,7 +209,7 @@ export function Recipe() {
 
       <ChemistNote />
 
-      <div className="recipe-copy pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
+      <div className="recipe-copy pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-3 px-5 pb-7 sm:gap-5 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-[34rem]">
           <h2
             id="recette-title"
@@ -219,7 +219,7 @@ export function Recipe() {
           >
             {done ? 'Formule validée.' : 'Composez votre formule.'}
           </h2>
-          <p className="mt-4 hidden max-w-[27rem] text-[0.98rem] leading-relaxed text-[var(--fg-muted)] sm:block sm:text-[1.05rem]">
+          <p className="mt-4 hidden max-w-[27rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
             {done
               ? 'Sa couleur teinte désormais toute l’expérience. Attention : ça réagit.'
               : 'Glissez les ingrédients dans la fiole : chaque dose change la réaction.'}
@@ -269,7 +269,8 @@ export function Recipe() {
                   disabled={mixed === 0}
                   onClick={finish}
                 >
-                  J’ai fini mon expérience
+                  {/* Téléphone : libellé court, pour garder les deux boutons sur une ligne (16 px) */}
+                  J’ai fini<span className="max-sm:hidden"> mon expérience</span>
                 </button>
               </>
             )}

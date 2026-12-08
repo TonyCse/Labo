@@ -17,6 +17,6 @@ export function validate(values: Values): Errors {
   const email = values.email.trim();
   if (!email) errors.email = 'À compléter';
   else if (!EMAIL.test(email)) errors.email = 'Invalide';
-  if (values.message.trim().length < 10) errors.message = '10 caractères minimum';
+  if (values.message.trim().length < 10) errors.message = '10 caractères min.';
   return errors;
 }
