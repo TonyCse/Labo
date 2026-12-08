@@ -9,4 +9,6 @@ export const universeRuntime = {
   whiteout: 0,
   reveal: 0,
   contact: 0,
+  /** Éclair bref (explosion du ballon) : ajouté au voile, écrit par la variante. */
+  flash: 0,
 };

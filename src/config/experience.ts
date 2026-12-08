@@ -1,6 +1,8 @@
 // Configuration centrale de l'expérience : palette, mots, presets qualité et
 // réglages visuels. Les valeurs de TUNING_DEFAULTS sont exposées dans Leva (?debug).
 
+import { BALLOON_DEFAULTS } from '@/components/contact/variants/balloon/balloon.config';
+
 export type ThemeName = 'light' | 'dark';
 export type QualityTier = 'low' | 'medium' | 'high';
 export type LiquidVariant = 'shader' | 'physical';
@@ -163,6 +165,10 @@ export interface QualityPreset {
   tunnelSparks: number;
   /** Points et étincelles du nouvel univers. */
   universeDust: number;
+  /** Variante ballon : gouttes et lambeaux de l'explosion, ShockWave. */
+  balloonDrops: number;
+  balloonShreds: number;
+  shockwave: boolean;
 }
 
 export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
@@ -182,6 +188,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidIterations: 20,
     tunnelSparks: 520,
     universeDust: 150,
+    balloonDrops: 36,
+    balloonShreds: 12,
+    shockwave: true,
   },
   medium: {
     dpr: [1, 1.5],
@@ -199,6 +208,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidIterations: 16,
     tunnelSparks: 360,
     universeDust: 110,
+    balloonDrops: 26,
+    balloonShreds: 9,
+    shockwave: true,
   },
   low: {
     dpr: [1, 1.25],
@@ -216,6 +228,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidIterations: 12,
     tunnelSparks: 200,
     universeDust: 70,
+    balloonDrops: 14,
+    balloonShreds: 6,
+    shockwave: false,
   },
 };
 
@@ -468,6 +483,8 @@ export const TUNING_DEFAULTS = {
     threshold: 0.95,
     smoothing: 0.3,
   },
+  /** Variante « ballon » du contact (voir variants/balloon/balloon.config.ts). */
+  balloon: { ...BALLOON_DEFAULTS },
   debug: {
     fitSphere: false,
   },

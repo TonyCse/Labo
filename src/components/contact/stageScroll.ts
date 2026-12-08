@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useRef, type RefObject } from 'react';
 import { syncPhase } from '@/components/sections/phase';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
+import { useContactVariant } from './contactVariant';
 
 // Défilement de la scène d'une variante (section `#univers`, épinglée par `position: sticky`).
 // `scrollRuntime.universe` : en écrans, 0 = la section entre par le bas, 1 = son haut atteint le haut
@@ -38,6 +39,8 @@ export function useStageScroll(
       scrollRuntime.universe = universe;
       stageProgress.current = clamp01((universe - 1) / pinned);
       syncPhase();
+      // Retour dans le tunnel : la scène se réinitialise, le formulaire révélé se cache
+      if (universe < 0.3 && useContactVariant.getState().formRevealed) useContactVariant.getState().hideForm();
       callback.current?.(universe);
     };
     const trigger = ScrollTrigger.create({

@@ -15,6 +15,7 @@ import type { ContactVariantId, ContactVariantProps } from './variants/types';
 
 const SCENES: Partial<Record<ContactVariantId, LazyExoticComponent<ComponentType<ContactVariantProps>>>> = {
   eyes: lazy(() => import('./variants/eyes/Universe')),
+  balloon: lazy(() => import('./variants/balloon/BalloonScene')),
 };
 
 const revealForm = () => useContactVariant.getState().revealForm();
@@ -33,10 +34,14 @@ function SceneMounted() {
     if (releaseFirstScene) {
       releaseFirstScene();
       releaseFirstScene = null;
-    } else if (useLab.getState().ready) {
-      // Changement de variante : ses shaders compilent maintenant, pas à son apparition
-      void precompileScene(gl, scene, camera).catch(() => undefined);
+      return;
     }
+    if (!useLab.getState().ready) return;
+    // Changement de variante : ses shaders compilent maintenant, pas à son apparition. Une image plus
+    // tard : en développement, StrictMode démonte puis remonte la scène (matériaux libérés) et
+    // compileAsync interrogerait des programmes supprimés.
+    const frame = requestAnimationFrame(() => void precompileScene(gl, scene, camera).catch(() => undefined));
+    return () => cancelAnimationFrame(frame);
   }, [gl, scene, camera]);
   return null;
 }

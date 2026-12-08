@@ -10,8 +10,8 @@ import { useTuning } from '@/store/useTuning';
 
 // Défilement cranté. Un geste (molette, pavé tactile, glissé, clavier) = un cran : la page glisse
 // jusqu'à la scène suivante et s'y pose. L'introduction (de l'accueil au dernier mot posé du
-// manifeste) et le tunnel (de son entrée à sa sortie) se parcourent librement ; dépasser leurs
-// bornes mène au cran voisin.
+// manifeste), le tunnel (de son entrée à sa sortie) et les scènes libres des variantes du contact
+// se parcourent librement ; dépasser leurs bornes mène au cran voisin.
 // Pendant une transition les gestes sont ignorés, et la traîne d'inertie d'un pavé tactile ne
 // compte pas comme un nouveau geste. Menu et liens : saut
 // direct (fondu au-delà d'un cran). Champ de saisie actif : défilement natif (clavier virtuel).
@@ -122,9 +122,15 @@ function buildStops(): Stop[] {
       easing: easeInOutSine,
     });
   }
+  // Scène de la variante du contact : cran fixe, ou plage libre (chorégraphie scrubée, `data-free`)
+  // dont le repère `univers` (liens, « Rejouer ») vise le début
   const universe = section('univers');
   if (universe) {
-    add('universe', universe.top, universe.top, 'univers-title', tuning.universe, { easing: easeInOutSine });
+    const free = document.getElementById('univers')?.dataset.free === 'true';
+    add('universe', universe.top, free ? universe.top + universe.height - vh : universe.top, 'univers-title', tuning.universe, {
+      easing: easeInOutSine,
+      marks: { univers: { y: universe.top, title: 'univers-title' } },
+    });
   }
   const contact = section('contact');
   // Le panneau du contact se matérialise pendant la transition (courbe douce, cf. contact/ContactSection)

@@ -1,9 +1,11 @@
 import { Environment, Lightformer } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
+import { useRef } from 'react';
 import * as THREE from 'three';
 import { FLASK } from '@/components/flask/flask.constants';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
+import { shakeOffset } from './fxRuntime';
 import { viewRuntime } from './viewRuntime';
 
 /**
@@ -20,6 +22,8 @@ function RendererGuard() {
 /** Caméra : distance calculée pour cadrer la fiole selon le viewport, parallaxe au pointeur. */
 function CameraRig() {
   const size = useThree((s) => s.size);
+  /** Position amortie, avant la secousse éventuelle (explosion du ballon). */
+  const base = useRef({ x: 0, y: 0 });
   useFrame((state, delta) => {
     const camera = state.camera as THREE.PerspectiveCamera;
     const tuning = useTuning.getState().camera;
@@ -38,8 +42,12 @@ function CameraRig() {
     const distance = Math.max(byHeight, byWidth);
     const lift = portrait * tuning.portraitLift * 2 * distance * tanHalf;
     const k = reduced ? 0 : tuning.parallax;
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, state.pointer.x * k, 2.5, delta);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, state.pointer.y * k * 0.6 - lift, 2.5, delta);
+    const b = base.current;
+    b.x = THREE.MathUtils.damp(b.x, state.pointer.x * k, 2.5, delta);
+    b.y = THREE.MathUtils.damp(b.y, state.pointer.y * k * 0.6 - lift, 2.5, delta);
+    const shake = shakeOffset();
+    camera.position.x = b.x + shake.x;
+    camera.position.y = b.y + shake.y;
     camera.position.z = THREE.MathUtils.damp(camera.position.z, distance, 4, delta);
     camera.lookAt(0, -lift, 0);
     viewRuntime.targetY = -lift;

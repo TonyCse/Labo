@@ -6,11 +6,13 @@ import { goToSection } from '@/components/sections/steps';
 import { trackSheen } from '@/components/ui/GlassButton';
 import { useLab } from '@/store/useLab';
 import { replayVariant, selectVariant, useContactVariant } from './contactVariant';
+import { initSound, setSoundEnabled, useSound } from './sound';
 import { CONTACT_VARIANTS, readyVariant } from './variants/registry';
 import type { ContactVariantId } from './variants/types';
 
 // Sélecteur des variantes du contact (démo, previews) : pilule de verre en bas à gauche, visible
-// quand la fin du parcours est à l'écran. Raccourcis Alt+1/2/3 (hors champs de saisie).
+// quand la fin du parcours est à l'écran. Raccourcis Alt+1/2/3 (hors champs de saisie). Bouton du
+// son des variantes (coupé par défaut).
 
 const TEXT_FIELD = 'input:not([type=radio]):not([type=checkbox]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 
@@ -37,8 +39,10 @@ function replay() {
 export function VariantSwitcher() {
   const variant = useContactVariant((s) => s.variant);
   const visible = useLab((s) => s.phase === 'universe');
+  const sound = useSound((s) => s.enabled);
 
   useEffect(() => {
+    initSound();
     const html = document.documentElement;
     html.toggleAttribute('data-switcher', true);
     const onKey = (event: KeyboardEvent) => {
@@ -89,6 +93,23 @@ export function VariantSwitcher() {
       <button type="button" className="variant-switcher__replay" onClick={replay}>
         <span aria-hidden="true">↺</span>
         <span className="variant-switcher__label">Rejouer</span>
+      </button>
+      <button
+        type="button"
+        className="variant-switcher__replay variant-switcher__sound"
+        aria-pressed={sound}
+        title={sound ? 'Couper le son' : 'Activer le son'}
+        onClick={() => setSoundEnabled(!sound)}
+      >
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" />
+          {sound ? (
+            <path d="M10.6 5.4a3.6 3.6 0 0 1 0 5.2M12.4 3.6a6.1 6.1 0 0 1 0 8.8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+          ) : (
+            <path d="m10.5 6 3.5 4m0-4-3.5 4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+          )}
+        </svg>
+        <span className="sr-only">Son</span>
       </button>
     </div>
   );

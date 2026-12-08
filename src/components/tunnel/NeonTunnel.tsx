@@ -2,6 +2,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
+import { useContactVariant } from '@/components/contact/contactVariant';
+import { variantDef } from '@/components/contact/variants/registry';
 import { viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { universeRuntime } from '@/components/universe/universeRuntime';
@@ -45,6 +47,9 @@ function createUniforms() {
     uColorB: { value: new THREE.Color(PALETTE.neonMagenta) },
     uColorC: { value: new THREE.Color('#9B5CFF') },
     uNight: { value: new THREE.Color(PALETTE.night) },
+    /** Teinte de la variante du contact (ballon : rose) prise par la lumière pendant la ruée. */
+    uExitTint: { value: new THREE.Color('#ffffff') },
+    uExitMix: { value: 0 },
   };
 }
 
@@ -259,6 +264,8 @@ uniform float uLightIntensity;
 uniform float uSpace;
 uniform float uArrival;
 uniform float uTime;
+uniform vec3 uExitTint;
+uniform float uExitMix;
 varying vec2 vUv;
 void main() {
   float r = length(vUv);
@@ -270,6 +277,7 @@ void main() {
   float angle = atan(vUv.y, vUv.x);
   float rays = pow(abs(sin(angle * 6.0 + uTime * 0.15)), 24.0) * exp(-r * 3.5) * 0.35 * edge;
   vec3 col = vec3(1.0) * core * 2.6 + mix(uColorA, uColorB, 0.35) * (halo * 0.9 + rays);
+  col = mix(col, uExitTint * (core * 2.4 + halo * 1.3 + rays) + vec3(core * 0.4), uExitMix);
   gl_FragColor = vec4(col * uLightIntensity * uSpace * (0.6 + uArrival * 0.45), 1.0);
   #include <colorspace_fragment>
 }`;
@@ -410,6 +418,23 @@ export function NeonTunnel() {
     toneMapped: false,
   }));
 
+  // Sortie du tunnel : la lumière prend la teinte de la variante du contact (ballon : rose)
+  const exitTint = useRef(false);
+  useEffect(() => {
+    const apply = () => {
+      const tint = variantDef(useContactVariant.getState().variant).tint?.();
+      exitTint.current = Boolean(tint);
+      if (tint) uniforms.uExitTint.value.set(tint);
+    };
+    apply();
+    const offVariant = useContactVariant.subscribe((s) => s.variant, apply);
+    const offRecipe = useLab.subscribe((s) => s.recipeColor, apply);
+    return () => {
+      offVariant();
+      offRecipe();
+    };
+  }, [uniforms]);
+
   // Fil rouge : les néons prennent les teintes de la formule validée
   useEffect(() => {
     applyColors(uniforms, useLab.getState().recipeColor);
@@ -456,6 +481,7 @@ export function NeonTunnel() {
     u.uLightDist.value = mix(lightDist, 1.6, Math.pow(rush, 1.4));
     u.uLightRadius.value = t.lightRadius * mix(1, 0.7, portrait) * (1 + rush * 2.4);
     u.uLightIntensity.value = t.lightIntensity * (1 + rush * 1.2);
+    u.uExitMix.value = exitTint.current ? Math.min(1, end * 0.6 + universeRuntime.rush * 1.6) : 0;
 
     if (floor.current) {
       floor.current.position.set(0, t.floorY, cameraZ - t.depth / 2 + 0.5);

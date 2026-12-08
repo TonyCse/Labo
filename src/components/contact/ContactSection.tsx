@@ -7,7 +7,7 @@ import { goToSection } from '@/components/sections/steps';
 import { syncPhase } from '@/components/sections/phase';
 import { trackSheen } from '@/components/ui/GlassButton';
 import { contactArriveFactor, contactContentFactor } from '@/components/universe/universeTimeline';
-import { readableInk } from '@/lib/oklch';
+import { mixOklch, readableInk } from '@/lib/oklch';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { contactEvents } from './contactEvents';
@@ -25,11 +25,24 @@ import { VariantSwitcher } from './VariantSwitcher';
 
 /** Scène en cours de chargement : même hauteur, pour que crans et ScrollTrigger restent justes. */
 function StagePlaceholder({ id }: { id: ContactVariantId }) {
-  return <section id="univers" aria-hidden="true" style={{ height: `${variantDef(id).stageVh}vh` }} />;
+  const def = variantDef(id);
+  // Plage libre déclarée dès l'emplacement : les crans calculés pendant le chargement restent justes
+  return (
+    <section id="univers" aria-hidden="true" data-free={def.free || undefined} style={{ height: `${def.stageVh}vh` }} />
+  );
 }
 
+// Rendu client seulement : la scène est loin sous la ligne de flottaison et la variante n'est connue
+// qu'au client (URL, localStorage) ; le serveur ne pose que l'emplacement (pas de préchargement inutile)
 const STAGES: Partial<Record<ContactVariantId, ComponentType<ContactVariantProps>>> = {
-  eyes: dynamic(() => import('./variants/eyes/UniverseSection'), { loading: () => <StagePlaceholder id="eyes" /> }),
+  eyes: dynamic(() => import('./variants/eyes/UniverseSection'), {
+    ssr: false,
+    loading: () => <StagePlaceholder id="eyes" />,
+  }),
+  balloon: dynamic(() => import('./variants/balloon/BalloonSection'), {
+    ssr: false,
+    loading: () => <StagePlaceholder id="balloon" />,
+  }),
 };
 
 const revealForm = () => useContactVariant.getState().revealForm();
@@ -42,6 +55,11 @@ export function ContactSection() {
   const reducedMotion = useLab((s) => s.reducedMotion);
   const recipeColor = useLab((s) => s.recipeColor);
   const Stage = STAGES[variant] ?? STAGES.eyes!;
+  const def = variantDef(variant);
+  const stageVh = def.stageVh;
+  const centered = def.panel === 'center';
+  // Verre du panneau teinté par la variante (ballon : rose), mélangé au verre clair ou sombre
+  const tint = def.tint?.();
 
   const props = useMemo<ContactVariantProps>(
     () => ({ progress: stageProgress, events: contactEvents, revealForm, reducedMotion, replayKey }),
@@ -88,30 +106,38 @@ export function ContactSection() {
     if (!element) return;
     registerScrollPlugins();
     const html = document.documentElement;
+    // Le déclencheur part avec la scène de la variante (`stageVh` plus haut) : le panneau peut
+    // apparaître sur place pendant la scène (la variante le révèle). 0 reste « haut de la section en
+    // bas de l'écran », négatif pendant la scène.
+    const lead = stageVh / 100;
     const update = (self: ScrollTrigger) => {
-      // Départ une demi-hauteur d'écran plus tôt (`top 150%`) : 0 reste « haut de la section en bas de l'écran »
-      const progress = (self.scroll() - self.start) / window.innerHeight - 0.5;
+      const progress = (self.scroll() - self.start) / window.innerHeight - lead;
       scrollRuntime.contact = progress;
       syncPhase();
-      html.toggleAttribute('data-contact-form', progress > 0.05);
-      // Le panneau ne monte pas avec la page : on compense le défilement et il se matérialise
-      // presque sur place (fondu, net, léger envol), puis son contenu en cascade (CSS, --content).
-      // Formulaire révélé (focus clavier, choix de la variante) : affiché d'office dès son arrivée.
+      // Formulaire révélé (focus clavier, décision de la variante) : affiché d'office, dès que la
+      // scène est épinglée
+      const revealed = useContactVariant.getState().formRevealed && progress > 0.99 - lead;
+      html.toggleAttribute('data-contact-form', progress > 0.05 || revealed);
+      // Le panneau ne monte pas avec la page : on compense le défilement (il reste à sa place à
+      // l'écran) et il se matérialise (fondu, net, léger envol), puis son contenu en cascade (CSS,
+      // --content).
       const el = panel.current;
       if (el) {
-        const revealed = useContactVariant.getState().formRevealed && progress >= 0;
         const arrive = revealed ? 1 : contactArriveFactor(progress);
-        const hold = (1 - Math.min(Math.max(progress, 0), 1)) * window.innerHeight;
+        const hold = (1 - Math.min(progress, 1)) * window.innerHeight;
         el.style.opacity = arrive.toFixed(3);
         el.style.translate = `0 ${((1 - arrive) * 56 - hold).toFixed(1)}px`;
         el.style.scale = (0.96 + 0.04 * arrive).toFixed(4);
         el.style.filter = arrive < 0.999 ? `blur(${((1 - arrive) * 12).toFixed(2)}px)` : '';
+        // Invisible : ne capte pas le pointeur (la scène reste manipulable), mais reste atteignable
+        // au clavier (un focus le révèle)
+        el.style.pointerEvents = arrive < 0.05 ? 'none' : '';
         el.style.setProperty('--content', (revealed ? 1 : contactContentFactor(progress)).toFixed(3));
       }
     };
     const trigger = ScrollTrigger.create({
       trigger: element,
-      start: 'top 150%',
+      start: `top ${100 + stageVh}%`,
       end: 'top top',
       onUpdate: update,
       onRefresh: update,
@@ -126,7 +152,7 @@ export function ContactSection() {
       scrollRuntime.contact = -1;
       html.removeAttribute('data-contact-form');
     };
-  }, []);
+  }, [stageVh]);
 
   return (
     <>
@@ -136,18 +162,26 @@ export function ContactSection() {
         id="contact"
         ref={section}
         aria-labelledby="contact-title"
+        data-variant={variant}
         className="contact relative flex min-h-svh items-center"
         style={
           {
             '--formula': recipeColor ?? 'var(--color-neon-cyan)',
             '--formula-ink': recipeColor ? readableInk(recipeColor) : '#0E0E12',
+            ...(tint ? { '--panel-tint': tint, '--panel-tint-soft': mixOklch([tint, '#ffffff'], [0.32, 0.68]) } : {}),
           } as CSSProperties
         }
       >
-        <div className="mx-auto grid w-full max-w-[1440px] lg:grid-cols-[minmax(0,1fr)_minmax(0,38rem)]">
+        <div
+          className={
+            centered
+              ? 'mx-auto grid w-full max-w-[38rem]'
+              : 'mx-auto grid w-full max-w-[1440px] lg:grid-cols-[minmax(0,1fr)_minmax(0,38rem)]'
+          }
+        >
           <div
             ref={panel}
-            className="contact-panel glass glass--panel glass--refract lg:col-start-2"
+            className={`contact-panel glass glass--panel glass--refract ${centered ? '' : 'lg:col-start-2'} ${tint ? 'contact-panel--tinted' : ''}`}
             data-ui
             onPointerMove={trackSheen}
             onFocus={revealForm}

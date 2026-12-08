@@ -862,6 +862,185 @@
       inset 0 1px 0 var(--glass-highlight);
   }
 
+  /* Variante « ballon » : panneau du contact teinté de rose (verre plus couvrant : contraste du texte) */
+  .contact-panel.contact-panel--tinted {
+    background: color-mix(in oklab, var(--panel-tint-soft) 52%, rgb(255 255 255 / 0.9));
+    border-color: color-mix(in oklab, var(--panel-tint) 38%, var(--glass-border));
+    box-shadow:
+      var(--glass-shadow),
+      0 24px 60px -28px var(--panel-tint);
+  }
+
+  :is([data-theme='dark'], :root[data-space]) .contact-panel.contact-panel--tinted {
+    background: color-mix(in oklab, var(--panel-tint) 14%, rgb(22 22 32 / 0.9));
+  }
+
+  /* Ballon éclaté : le message de la scène laisse la place au formulaire */
+  .balloon-stage[data-popped='true'] .universe-intro,
+  .balloon-stage[data-popped='true'] .universe-status {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.3s var(--ease-glass),
+      visibility 0s 0.3s;
+  }
+
+  /* Taches de l'explosion : plein écran, au-dessus du canvas, sous le panneau du contact */
+  .balloon-splats {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    overflow: visible;
+    color: var(--fg);
+    transition: opacity 0.4s var(--ease-glass);
+  }
+
+  .balloon-splats[data-instant='true'] {
+    animation: balloon-splats-in 0.6s var(--ease-glass) both;
+  }
+
+  .balloon-splats[data-leaving='true'] {
+    opacity: 0;
+  }
+
+  @keyframes balloon-splats-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Note manuscrite : le geste (défiler) et le but (la punaise) ; s'écrit à l'arrivée */
+  .balloon-note {
+    position: fixed;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    font-family: var(--font-sans);
+    font-size: clamp(1.15rem, 1.6vw, 1.45rem);
+    line-height: 1.15;
+    white-space: nowrap;
+    color: var(--fg);
+    rotate: -4deg;
+  }
+
+  .balloon-note p {
+    clip-path: inset(-0.3em 100% -0.3em 0);
+    transition: clip-path 0.3s ease;
+  }
+
+  .balloon-note[data-on='true'] p {
+    clip-path: inset(-0.3em -0.2em -0.3em 0);
+    transition: clip-path 0.9s cubic-bezier(0.5, 0.1, 0.4, 1) 0.15s;
+  }
+
+  .balloon-note__then {
+    margin-top: 0.15em;
+    padding-left: 1.6em;
+    color: color-mix(in oklab, var(--balloon) 58%, var(--fg));
+  }
+
+  .balloon-note[data-on='true'] .balloon-note__then {
+    transition-delay: 1.15s;
+  }
+
+  .balloon-note-arrows {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: visible;
+    pointer-events: none;
+    color: var(--fg);
+    fill: none;
+  }
+
+  .balloon-note-arrows path {
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+
+  .balloon-note-arrows .balloon-note__dash {
+    stroke: color-mix(in oklab, var(--balloon) 80%, var(--fg));
+    stroke-width: 1.7;
+    stroke-dasharray: 5 7;
+  }
+
+  .balloon-note-arrows[data-on='true'] path {
+    opacity: 1;
+    transition: opacity 0.5s ease 0.85s;
+  }
+
+  .balloon-note-arrows[data-on='true'] .balloon-note__dash {
+    transition-delay: 1.9s;
+  }
+
+  /* « Merci ! » : étiquette pendue au bout de la ficelle du petit ballon (envoi réussi) */
+  .balloon-tag {
+    position: fixed;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    transform-origin: 0 0;
+    opacity: 0;
+    transition: opacity 0.4s var(--ease-glass);
+  }
+
+  .balloon-tag[data-on='true'] {
+    opacity: 1;
+  }
+
+  .balloon-tag span {
+    display: block;
+    translate: -50% 0.2rem;
+    padding: 0.2rem 0.7rem 0.3rem;
+    border-radius: 0.4rem;
+    background: var(--bg);
+    box-shadow: 0 6px 18px -8px rgb(14 14 18 / 0.45);
+    font-family: var(--font-sans);
+    font-size: clamp(1.1rem, 1.6vw, 1.35rem);
+    color: var(--fg);
+    white-space: nowrap;
+  }
+
+  /* Sans WebGL : ballon dessiné, fond rose après l'explosion */
+  .balloon-fallback {
+    position: absolute;
+    left: 50%;
+    top: 4svh;
+    height: 62svh;
+    translate: -50% 0;
+    color: var(--fg);
+  }
+
+  .balloon-fallback-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: color-mix(in oklab, var(--balloon) 28%, var(--bg));
+    animation: balloon-splats-in 0.6s var(--ease-glass) both;
+  }
+
+  /* Pointeur sur le ballon ou sa ficelle (curseur natif, sans le curseur verre) */
+  html[data-balloon='body'],
+  html[data-balloon='body'] * {
+    cursor: pointer;
+  }
+
+  html[data-balloon='string'],
+  html[data-balloon='string'] * {
+    cursor: grab;
+  }
+
+  html[data-balloon='drag'],
+  html[data-balloon='drag'] * {
+    cursor: grabbing;
+  }
+
   /* Yeux du storyboard en SVG (sans WebGL) : fixes, ils restent derrière le contact */
   .universe-fallback {
     position: fixed;
@@ -1554,6 +1733,27 @@ html[data-switcher] .stage-texts {
   }
 
   html[data-pouring] .lab-cursor__pour {
+    display: inline;
+  }
+
+  /* Ballon : « Gonfler » sur le ballon, « Tirer » sur sa ficelle */
+  html[data-balloon] .lab-cursor__label {
+    opacity: 1;
+  }
+
+  html[data-balloon='body'] .lab-cursor__lens {
+    transform: scale(2.3);
+  }
+
+  .lab-cursor__inflate,
+  .lab-cursor__pull,
+  html[data-balloon] .lab-cursor__shake {
+    display: none;
+  }
+
+  html[data-balloon='body'] .lab-cursor__inflate,
+  html[data-balloon='string'] .lab-cursor__pull,
+  html[data-balloon='drag'] .lab-cursor__pull {
     display: inline;
   }
 }

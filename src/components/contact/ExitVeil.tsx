@@ -6,9 +6,12 @@ import { universeRuntime } from '@/components/universe/universeRuntime';
 import { rgbToThree, towards } from '@/lib/colors';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
+import { useContactVariant } from './contactVariant';
+import { variantDef } from './variants/registry';
 
 // Voile du passage de la lumière, au bout du tunnel : commun à toutes les variantes du contact
-// (plein écran, dessiné en dernier), teinté d'un soupçon de la formule.
+// (plein écran, dessiné en dernier), teinté d'un soupçon de la formule, ou de la teinte de la
+// variante (ballon : « au bout du tunnel, c'est rose »). Porte aussi l'éclair de l'explosion.
 
 const FALLBACK_COLOR = '#9B5CFF';
 
@@ -41,13 +44,24 @@ export function ExitVeil() {
   }));
 
   useEffect(() => {
-    const apply = (color: string | null) => rgbToThree(towards(color ?? FALLBACK_COLOR, '#ffffff', 0.9), uniforms.uColor.value);
-    apply(useLab.getState().recipeColor);
-    return useLab.subscribe((s) => s.recipeColor, apply);
+    const apply = () => {
+      const tint = variantDef(useContactVariant.getState().variant).tint?.();
+      const color = tint
+        ? towards(tint, '#ffffff', 0.42)
+        : towards(useLab.getState().recipeColor ?? FALLBACK_COLOR, '#ffffff', 0.9);
+      rgbToThree(color, uniforms.uColor.value);
+    };
+    apply();
+    const offRecipe = useLab.subscribe((s) => s.recipeColor, apply);
+    const offVariant = useContactVariant.subscribe((s) => s.variant, apply);
+    return () => {
+      offRecipe();
+      offVariant();
+    };
   }, [uniforms]);
 
   useFrame(() => {
-    const alpha = universeRuntime.whiteout * useTuning.getState().universe.whiteout;
+    const alpha = Math.max(universeRuntime.whiteout * useTuning.getState().universe.whiteout, universeRuntime.flash);
     uniforms.uAlpha.value = alpha;
     if (veil.current) veil.current.visible = alpha > 0.002;
   }, -1);

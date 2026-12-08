@@ -1,4 +1,6 @@
 import { UNIVERSE_VH } from '@/config/experience';
+import { BALLOON_STAGE_VH } from './balloon/balloon.config';
+import { balloonColor } from './balloon/balloonColor';
 import type { ContactVariantId } from './types';
 
 // Variantes de la fin du parcours (après le tunnel) : chacune remplace la scène qui suit le tunnel
@@ -16,12 +18,37 @@ export interface ContactVariantDef {
   stageVh: number;
   /** Variante branchée (les autres restent grisées dans le sélecteur). */
   ready: boolean;
+  /** Scène parcourue librement au défilement (chorégraphie scrubée) plutôt qu'un cran fixe. */
+  free: boolean;
+  /** Formulaire : colonne de droite, ou centré (dans la mise en scène). */
+  panel: 'side' | 'center';
+  /** Teinte de la lumière du bout du tunnel, du voile et du panneau (sinon : blanc, verre neutre). */
+  tint?: () => string;
 }
 
 export const CONTACT_VARIANTS: readonly ContactVariantDef[] = [
-  { id: 'eyes', number: 1, label: 'Yeux', menuLabel: 'Le nouvel univers', stageVh: UNIVERSE_VH, ready: true },
-  { id: 'balloon', number: 2, label: 'Ballon', menuLabel: 'Le ballon', stageVh: 300, ready: false },
-  { id: 'cards', number: 3, label: 'Cartes', menuLabel: 'Les cartes', stageVh: 300, ready: false },
+  {
+    id: 'eyes',
+    number: 1,
+    label: 'Yeux',
+    menuLabel: 'Le nouvel univers',
+    stageVh: UNIVERSE_VH,
+    ready: true,
+    free: false,
+    panel: 'side',
+  },
+  {
+    id: 'balloon',
+    number: 2,
+    label: 'Ballon',
+    menuLabel: 'Le ballon',
+    stageVh: BALLOON_STAGE_VH,
+    ready: true,
+    free: true,
+    panel: 'center',
+    tint: () => balloonColor(),
+  },
+  { id: 'cards', number: 3, label: 'Cartes', menuLabel: 'Les cartes', stageVh: 300, ready: false, free: true, panel: 'center' },
 ];
 
 export const DEFAULT_VARIANT: ContactVariantId = 'eyes';
