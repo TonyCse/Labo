@@ -19,7 +19,6 @@ const PINNED_END = (SECTION_VH - 100) / MANIFESTO_VH_PER_WORD;
 /** Légende affichée tant que le mot actif est entre le ballon et sa pause au-dessus de la fiole. */
 const CAPTION_RANGE = [WORD_ACTIVATE, 0.8] as const;
 
-const pad = (n: number) => String(n).padStart(2, '0');
 const titleCase = (word: string) => word.charAt(0) + word.slice(1).toLowerCase();
 const gaugeTick = (index: number) => (index + WORD_ACTIVATE) / PINNED_END;
 
@@ -104,7 +103,7 @@ export function Manifesto() {
         >
           <div className="relative h-36 max-w-[28rem]">
             {MANIFESTO_WORDS.map((word, index) => (
-              <Caption key={word.text} active={active === index} index={pad(index + 1)} title={titleCase(word.text)} color={word.color}>
+              <Caption key={word.text} active={active === index} title={titleCase(word.text)} color={word.color}>
                 {word.line}
               </Caption>
             ))}
@@ -119,24 +118,20 @@ export function Manifesto() {
 
 function Caption({
   active,
-  index,
   title,
   color,
   children,
 }: {
   active: boolean;
-  index: string;
   title: string;
   color?: string;
   children: string;
 }) {
   return (
     <div data-active={active} className="manifesto-caption absolute inset-x-0 bottom-0">
-      <p className="micro mb-3 flex items-center gap-2.5">
-        {color && <span className="inline-block size-2 rounded-full" style={{ backgroundColor: color }} />}
-        Manifeste — {index} / {pad(COUNT)}
-      </p>
-      <p className="font-display text-[clamp(1.25rem,2vw,1.7rem)] font-semibold leading-tight tracking-[-0.035em]">
+      {/* Pastille : la couleur que le mot donne au liquide */}
+      <p className="flex items-center gap-3 font-display text-[clamp(1.25rem,2vw,1.7rem)] font-semibold leading-tight tracking-[-0.035em]">
+        {color && <span className="manifesto-caption__dot" style={{ backgroundColor: color }} />}
         {title}
       </p>
       <p className="mt-2 text-[0.98rem] leading-relaxed text-[var(--fg-muted)]">{children}</p>

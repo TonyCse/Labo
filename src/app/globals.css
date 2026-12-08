@@ -269,6 +269,19 @@
       transform 0.7s var(--ease-glass);
   }
 
+  /* Pastille du mot (sa couleur dans le liquide), devant son titre */
+  .manifesto-caption__dot {
+    flex: none;
+    /* L'anneau déborde : la pastille s'aligne sur la colonne de texte */
+    margin-left: 0.16em;
+    width: 0.5em;
+    height: 0.5em;
+    border-radius: 999px;
+    box-shadow:
+      0 0 0 0.16em var(--fg-faint),
+      inset 0 1px 2px rgb(255 255 255 / 0.6);
+  }
+
   .manifesto-captions[data-shown='true'] .manifesto-caption[data-active='true'] {
     opacity: 1;
     transform: none;
@@ -307,6 +320,197 @@
 
   .recipe[data-left='true'] .recipe-copy {
     visibility: hidden;
+  }
+
+  /*
+   * Recette : note manuscrite du chimiste, collée au ballon (--fx, --fy : centre dans la section,
+   * --fr : rayon, --fk : échelle, posés par Recipe ; repli sans WebGL : centre de l'écran). L'origine est
+   * la pointe de la flèche ; la note penche autour d'elle. Petit écran : au-dessus, à gauche du col ;
+   * grand écran : à droite du ballon.
+   */
+  .recipe-note {
+    position: absolute;
+    left: calc(var(--fx, 50vw) - var(--fr, 24vmin) * 0.86);
+    top: calc(var(--fy, 50svh) - var(--fr, 24vmin) * 0.62);
+    width: 0;
+    height: 0;
+    color: var(--fg);
+    pointer-events: none;
+    opacity: clamp(0, 1 - var(--leave, 0) * 2.6, 1);
+  }
+
+  .recipe[data-left='true'] .recipe-note {
+    visibility: hidden;
+  }
+
+  .recipe-note__body {
+    position: absolute;
+    inset: 0;
+    rotate: -6deg;
+    transform-origin: 0 0;
+    opacity: 0;
+    transition: opacity 0.35s var(--ease-glass);
+  }
+
+  .recipe[data-active='true'][data-done='false'] .recipe-note__body {
+    opacity: 1;
+  }
+
+  .recipe-note__arrow {
+    position: absolute;
+    overflow: visible;
+    stroke-width: 2.2;
+  }
+
+  /* Pointe de la flèche sur l'origine (1 unité du viewBox = 1px à 16px) */
+  .recipe-note__arrow--side {
+    display: none;
+    width: 7.5rem;
+    left: -0.6875rem;
+    top: -1.0625rem;
+  }
+
+  .recipe-note__arrow--down {
+    width: calc(4.375rem * var(--fk, 1));
+    left: calc(-3.75rem * var(--fk, 1));
+    top: calc(-5.75rem * var(--fk, 1));
+  }
+
+  /* Petit écran : colonne étroite, à gauche du col */
+  .recipe-note__text {
+    position: absolute;
+    left: -4.3rem;
+    bottom: calc(5.95rem * var(--fk, 1));
+    width: 7.6rem;
+    font-size: 1.05rem;
+    line-height: 1.08;
+  }
+
+  /* Tablette : plus de place à gauche du col */
+  @media (min-width: 40rem) {
+    .recipe-note__text {
+      left: -6.5rem;
+      width: 9.5rem;
+      font-size: 1.3rem;
+    }
+  }
+
+  .recipe-note__line {
+    display: block;
+  }
+
+  .recipe-note__mark {
+    position: relative;
+    white-space: nowrap;
+  }
+
+  .recipe-note__mark svg {
+    position: absolute;
+    left: -3%;
+    bottom: -0.1em;
+    width: 106%;
+    height: 0.38em;
+    overflow: visible;
+    stroke-width: 2.6;
+  }
+
+  .recipe-note__touch {
+    display: none;
+    margin-top: 0.75em;
+    font-size: 0.8em;
+    color: var(--fg-muted);
+  }
+
+  @media (pointer: coarse) {
+    .recipe-note__touch {
+      display: block;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .recipe-note {
+      left: calc(var(--fx, 50vw) + var(--fr, 24vmin) * 1.04);
+      top: calc(var(--fy, 50svh) + var(--fr, 24vmin) * 0.4);
+    }
+
+    .recipe-note__body {
+      rotate: -5deg;
+    }
+
+    /* Flèche agrandie (x 1,25) : la pointe reste sur l'origine */
+    .recipe-note__arrow--side {
+      display: block;
+      width: 9.375rem;
+      left: -0.86rem;
+      top: -1.33rem;
+      stroke-width: 1.9;
+    }
+
+    .recipe-note__arrow--down {
+      display: none;
+    }
+
+    .recipe-note__text {
+      left: 8.7rem;
+      top: 1.45rem;
+      bottom: auto;
+      width: max-content;
+      /* Écran étroit (1024px) : la note passe à la ligne plutôt que de sortir de l'écran */
+      max-width: calc(100vw - var(--fx, 50vw) - var(--fr, 24vmin) * 1.04 - 10.5rem);
+      font-size: clamp(1.5rem, 1.95vw, 2.15rem);
+    }
+  }
+
+  /* Écriture : les lignes se tracent, puis le soulignement, puis la flèche (rejoué à chaque arrivée) */
+  .recipe-note__line {
+    clip-path: inset(-60% 100% -100% -10%);
+    transition: clip-path 0s 0.4s;
+  }
+
+  .recipe-note__stroke,
+  .recipe-note__head {
+    /* Tracé de longueur 1 (pathLength) : trou de 1,1 pour qu'aucun bout arrondi ne traîne au départ */
+    stroke-dasharray: 1 1.1;
+    stroke-dashoffset: 1.05;
+    transition: stroke-dashoffset 0s 0.4s;
+  }
+
+  .recipe[data-active='true'][data-done='false'] .recipe-note__line {
+    clip-path: inset(-60% -10% -100% -10%);
+    transition: clip-path 0.7s cubic-bezier(0.45, 0.05, 0.55, 0.95) var(--write-at, 0.3s);
+  }
+
+  .recipe-note__line:nth-child(2) {
+    --write-at: 0.9s;
+  }
+
+  .recipe-note__line:nth-child(3) {
+    --write-at: 1.55s;
+  }
+
+  .recipe[data-active='true'][data-done='false'] .recipe-note__stroke {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.75s cubic-bezier(0.5, 0, 0.35, 1) 1.8s;
+  }
+
+  .recipe[data-active='true'][data-done='false'] .recipe-note__mark .recipe-note__stroke {
+    transition-duration: 0.35s;
+    transition-delay: 1.5s;
+  }
+
+  .recipe[data-active='true'][data-done='false'] .recipe-note__head {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.2s ease-out 2.5s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .recipe-note__line,
+    .recipe-note__stroke,
+    .recipe-note__head {
+      clip-path: none !important;
+      stroke-dashoffset: 0 !important;
+      transition: none !important;
+    }
   }
 
   /* Recette : étagère d'ingrédients, sous la fiole sur petit écran, autour d'elle sur grand écran */

@@ -78,6 +78,35 @@ export function Recipe() {
     const placeShelf = () => {
       if (flaskScreen.valid) element.style.setProperty('--flask-bottom', `${Math.round(flaskScreen.y + flaskScreen.radius)}px`);
     };
+    // Ballon dans le repère de la section : la note du chimiste reste collée à la fiole
+    const flask = { x: NaN, y: NaN, r: NaN };
+    const placeNote = () => {
+      if (!flaskScreen.valid) return;
+      const x = Math.round(flaskScreen.x);
+      const y = Math.round(flaskScreen.y - element.getBoundingClientRect().top);
+      const r = Math.round(flaskScreen.radius);
+      if (x === flask.x && y === flask.y && r === flask.r) return;
+      Object.assign(flask, { x, y, r });
+      element.style.setProperty('--fx', `${x}px`);
+      element.style.setProperty('--fy', `${y}px`);
+      element.style.setProperty('--fr', `${r}px`);
+      // Échelle de la flèche sur petit écran (rayon de référence : 113px, un téléphone de 390×844)
+      element.style.setProperty('--fk', Math.min(Math.max(r / 113, 0.7), 1.3).toFixed(3));
+    };
+    let frame = 0;
+    const follow = () => {
+      placeNote();
+      frame = requestAnimationFrame(follow);
+    };
+    // Suivi à chaque image, seulement pendant la recette
+    const offPhase = useLab.subscribe(
+      (s) => s.phase === 'recipe',
+      (on) => {
+        cancelAnimationFrame(frame);
+        if (on) follow();
+      },
+      { fireImmediately: true },
+    );
     const update = (self: ScrollTrigger) => {
       scrollRuntime.recipe = (self.scroll() - self.start) / window.innerHeight;
       syncPhase();
@@ -106,6 +135,8 @@ export function Recipe() {
       trigger.kill();
       leave.kill();
       offIntro();
+      offPhase();
+      cancelAnimationFrame(frame);
       scrollRuntime.recipe = -1;
     };
   }, []);
@@ -176,9 +207,10 @@ export function Recipe() {
         })}
       </ul>
 
+      <ChemistNote />
+
       <div className="recipe-copy pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-[34rem]">
-          <p className="micro mb-3 sm:mb-4">Exp. 002 — La recette</p>
           <h2
             id="recette-title"
             ref={title}
@@ -249,6 +281,48 @@ export function Recipe() {
         {announcement}
       </p>
     </section>
+  );
+}
+
+/**
+ * Note manuscrite du chimiste, penchée, avec sa flèche de carnet vers la fiole. Décorative : la
+ * consigne est lue par `#recette-aide`. Elle s'écrit (texte puis flèche) à l'arrivée sur la recette.
+ */
+function ChemistNote() {
+  const stroke = {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  } as const;
+  return (
+    <div className="recipe-note" aria-hidden="true">
+      <div className="recipe-note__body">
+        {/* Grand écran : la note à droite du ballon, la flèche part vers la gauche */}
+        <svg className="recipe-note__arrow recipe-note__arrow--side" viewBox="0 0 120 72" {...stroke}>
+          <path className="recipe-note__stroke" pathLength={1} d="M114 58C96 67 71 66 65 51C60 37 81 31 81 45C81 59 47 59 11 17" />
+          <path className="recipe-note__head" pathLength={1} d="M23 18.5 11 16.5 13.5 28.5" />
+        </svg>
+        {/* Petit écran : la note au-dessus, à gauche du col, la flèche descend vers l'épaule */}
+        <svg className="recipe-note__arrow recipe-note__arrow--down" viewBox="0 0 70 100" {...stroke}>
+          <path className="recipe-note__stroke" pathLength={1} d="M12 5C5 30 16 50 34 56C50 61 50 44 38 46C24 49 34 78 60 92" />
+          <path className="recipe-note__head" pathLength={1} d="M48.5 93 60 92 54 82.5" />
+        </svg>
+        <p className="recipe-note__text">
+          <span className="recipe-note__line">Glissez les éléments</span>
+          <span className="recipe-note__line">
+            dans{' '}
+            <span className="recipe-note__mark">
+              la fiole !
+              <svg viewBox="0 0 100 12" preserveAspectRatio="none" {...stroke}>
+                <path className="recipe-note__stroke" pathLength={1} d="M3 8C20 3 36 11 53 6S83 3 97 7" />
+              </svg>
+            </span>
+          </span>
+          <span className="recipe-note__line recipe-note__touch">(appui long)</span>
+        </p>
+      </div>
+    </div>
   );
 }
 
