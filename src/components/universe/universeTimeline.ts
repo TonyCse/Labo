@@ -24,8 +24,19 @@ export const leaveSpaceFactor = (universe: number) => smoothstep(universe, 0.5, 
 /** Le nouvel univers apparaît sous le voile. */
 export const revealFactor = (universe: number) => smoothstep(universe, 0.5, 0.6);
 
-/** Le contact monte : les yeux s'écartent pour lui laisser la place. */
-export const contactFactor = (contact: number) => smoothstep(contact, 0.05, 0.85);
+// Passage au contact, en progression du contact (négative pendant la pause épinglée de l'univers) :
+// le message s'en va d'abord, les yeux s'écartent, puis le panneau se matérialise presque sur place
+// et son contenu suit en cascade.
+
+/** Les yeux s'écartent pour laisser la place au contact. */
+export const contactFactor = (contact: number) => smoothstep(contact, -0.1, 0.85);
+
+/** Le message de l'univers monte et s'efface. */
+export const universeExitFactor = (contact: number) => smoothstep(contact, -0.2, 0.22);
+
+/** Le panneau du contact apparaît (fondu, net, léger envol) ; puis son contenu. */
+export const contactArriveFactor = (contact: number) => smoothstep(contact, 0.15, 0.88);
+export const contactContentFactor = (contact: number) => smoothstep(contact, 0.42, 1);
 
 /** Part d'espace (ciel nocturne forcé) : entrée du tunnel, jusqu'au passage de la lumière. */
 export function spaceAmount(tunnel: number, universe: number): number {

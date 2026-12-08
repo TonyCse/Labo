@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type SyntheticEvent } from 'react';
 import { trackSheen } from '@/components/ui/GlassButton';
 import { lookAt, setEyeMood } from '@/components/universe/universeRuntime';
+import { contactArriveFactor, contactContentFactor } from '@/components/universe/universeTimeline';
 import { CONTACT_TOPICS, RECIPE_INGREDIENTS } from '@/config/experience';
 import { sendContactRequest } from '@/lib/contact';
 import { formulaName, readableInk } from '@/lib/oklch';
@@ -54,6 +55,7 @@ function followTyping(element: HTMLInputElement | HTMLTextAreaElement) {
 
 export function ContactSection() {
   const section = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
@@ -79,12 +81,26 @@ export function ContactSection() {
     if (!element) return;
     registerScrollPlugins();
     const update = (self: ScrollTrigger) => {
-      scrollRuntime.contact = (self.scroll() - self.start) / window.innerHeight;
+      // Départ une demi-hauteur d'écran plus tôt (`top 150%`) : 0 reste « haut de la section en bas de l'écran »
+      const progress = (self.scroll() - self.start) / window.innerHeight - 0.5;
+      scrollRuntime.contact = progress;
       syncPhase();
+      // Le panneau ne monte pas avec la page : on compense le défilement et il se matérialise
+      // presque sur place (fondu, net, léger envol), puis son contenu en cascade (CSS, --content)
+      const el = panel.current;
+      if (el) {
+        const arrive = contactArriveFactor(progress);
+        const hold = (1 - Math.min(Math.max(progress, 0), 1)) * window.innerHeight;
+        el.style.opacity = arrive.toFixed(3);
+        el.style.translate = `0 ${((1 - arrive) * 56 - hold).toFixed(1)}px`;
+        el.style.scale = (0.96 + 0.04 * arrive).toFixed(4);
+        el.style.filter = arrive < 0.999 ? `blur(${((1 - arrive) * 12).toFixed(2)}px)` : '';
+        el.style.setProperty('--content', contactContentFactor(progress).toFixed(3));
+      }
     };
     const trigger = ScrollTrigger.create({
       trigger: element,
-      start: 'top bottom',
+      start: 'top 150%',
       end: 'top top',
       onUpdate: update,
       onRefresh: update,
@@ -200,6 +216,7 @@ export function ContactSection() {
     >
       <div className="mx-auto grid w-full max-w-[1440px] lg:grid-cols-[minmax(0,1fr)_minmax(0,38rem)]">
         <div
+          ref={panel}
           className="contact-panel glass glass--panel glass--refract lg:col-start-2"
           data-ui
           onPointerMove={trackSheen}

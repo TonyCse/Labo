@@ -3,7 +3,7 @@
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { trackSheen } from '@/components/ui/GlassButton';
-import { UNIVERSE_END, WAKE_AT } from '@/components/universe/universeTimeline';
+import { UNIVERSE_END, universeExitFactor, WAKE_AT } from '@/components/universe/universeTimeline';
 import { RECIPE_INGREDIENTS, UNIVERSE_EYES, UNIVERSE_VH } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
@@ -16,6 +16,7 @@ import { UniverseFallback } from './UniverseFallback';
 
 export function UniverseSection() {
   const section = useRef<HTMLElement>(null);
+  const texts = useRef<HTMLDivElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
   const webgl = useLab((s) => s.webgl);
@@ -32,10 +33,16 @@ export function UniverseSection() {
       syncPhase();
       // Le texte paraît quand les yeux s'ouvrent et s'efface quand le contact monte, sans passer
       // devant les yeux (écriture DOM directe, sans rendu React)
-      const next = progress > WAKE_AT && progress < UNIVERSE_END + 0.2;
+      const next = progress > WAKE_AT && progress < UNIVERSE_END + 0.3;
       if (next !== shown) {
         shown = next;
         element.dataset.shown = String(next);
+      }
+      // Le contact arrive : le message monte et s'efface au fil du défilement (sans transition CSS)
+      if (texts.current) {
+        const exit = universeExitFactor(progress - UNIVERSE_END);
+        texts.current.style.opacity = (1 - exit).toFixed(3);
+        texts.current.style.translate = `0 ${(-exit * 2.5).toFixed(3)}rem`;
       }
     };
     const trigger = ScrollTrigger.create({
@@ -63,7 +70,10 @@ export function UniverseSection() {
       <div className="sticky top-0 h-svh min-h-[560px] overflow-hidden">
         {webgl === false && <UniverseFallback color={recipeColor} />}
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
+        <div
+          ref={texts}
+          className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between"
+        >
           <div className="universe-intro max-w-[36rem]">
             <p className="micro mb-3 sm:mb-4">Exp. 004 — Le nouvel univers</p>
             <h2

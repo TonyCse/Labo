@@ -88,9 +88,9 @@ export const TUNNEL_VH = 640;
 
 /**
  * Hauteur de la section du nouvel univers (scène 5, vh) : un écran d'arrivée (passage de la
- * lumière) puis une pause épinglée, les yeux éveillés, avant le contact.
+ * lumière) puis une courte pause épinglée, les yeux éveillés : le contact arrive aussitôt après.
  */
-export const UNIVERSE_VH = 170;
+export const UNIVERSE_VH = 125;
 
 /** Cadrage d'un œil : [x, y, taille]. x et y en fractions de l'écran au plan de l'œil (-1 → 1). */
 export type EyeFrame = readonly [x: number, y: number, size: number];
@@ -395,14 +395,14 @@ export const TUNING_DEFAULTS = {
   steps: {
     /**
      * Défilement cranté : durée (s) de la transition qui mène à chaque cran depuis le précédent.
-     * Premier mot, mot suivant, recette, entrée du tunnel, nouvel univers, contact, pied de page.
+     * Manifeste (premier mot posé ; libre ensuite jusqu'au dernier), recette, entrée du tunnel,
+     * nouvel univers, contact, pied de page.
      */
-    firstWord: 1.8,
-    word: 2,
+    manifesto: 1.8,
     recipe: 1.8,
     tunnel: 2.6,
     universe: 3.2,
-    contact: 1.6,
+    contact: 2.4,
     footer: 0.8,
     /** Remontée : même transition jouée à l'envers, un peu plus vite. */
     upFactor: 0.85,

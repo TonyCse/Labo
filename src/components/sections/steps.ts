@@ -9,13 +9,14 @@ import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 
 // Défilement cranté. Un geste (molette, pavé tactile, glissé, clavier) = un cran : la page glisse
-// jusqu'à la scène suivante et s'y pose. Le tunnel se parcourt librement entre son entrée et sa
-// sortie ; le dépasser mène au cran voisin. Pendant une transition les gestes sont ignorés, et la
-// traîne d'inertie d'un pavé tactile ne compte pas comme un nouveau geste. Menu et liens : saut
+// jusqu'à la scène suivante et s'y pose. Le manifeste (du premier au dernier mot posé) et le tunnel
+// (de son entrée à sa sortie) se parcourent librement ; dépasser leurs bornes mène au cran voisin.
+// Pendant une transition les gestes sont ignorés, et la traîne d'inertie d'un pavé tactile ne
+// compte pas comme un nouveau geste. Menu et liens : saut
 // direct (fondu au-delà d'un cran). Champ de saisie actif : défilement natif (clavier virtuel).
 // Lenis verrouillé (`lock`) bloque molette et toucher sans gêner le défilement programmé.
 
-type StopKind = 'hero' | 'word' | 'recipe' | 'tunnel' | 'universe' | 'contact' | 'footer';
+type StopKind = 'hero' | 'manifesto' | 'recipe' | 'tunnel' | 'universe' | 'contact' | 'footer';
 type Cause = 'gesture' | 'key' | 'link' | 'focus' | 'align';
 
 interface Stop {
@@ -37,6 +38,8 @@ const TUNNEL_ENTRY = 1;
 const TUNNEL_EXIT = TUNNEL_END - 0.1;
 /** Dépassement toléré (écrans) hors d'une plage libre avant de passer au cran voisin (toucher). */
 const FREE_MARGIN = 0.12;
+/** Au-delà de ce trajet (écrans), un saut passe par le fondu plutôt que par le défilement. */
+const FAR_SCREENS = 3.2;
 /** Recalage sur un cran (défilement natif : barre, recherche, sortie d'un champ). */
 const ALIGN_DURATION = 0.6;
 
@@ -50,10 +53,10 @@ const SPACE_OWNER =
 const ARROW_OWNER =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=slider], [role=spinbutton], [role=radio], [role=listbox], [role=option], [role=menu], [role=menuitem], [role=tablist], [role=tab]';
 
-/** Section → cran (le manifeste mène à son premier mot). */
+/** Section → cran (le manifeste mène à son premier mot posé). */
 const SECTION_STOP: Record<string, StopKind> = {
   top: 'hero',
-  manifeste: 'word',
+  manifeste: 'manifesto',
   recette: 'recipe',
   tunnel: 'tunnel',
   univers: 'universe',
@@ -90,10 +93,9 @@ function buildStops(): Stop[] {
   add('hero', 0, 0, 'hero-title', 0);
   const manifesto = section('manifeste');
   if (manifesto) {
-    MANIFESTO_WORDS.forEach((_, index) => {
-      const y = manifesto.top + ((index + WORD_REST) * vh * MANIFESTO_VH_PER_WORD) / 100;
-      add('word', y, y, 'manifeste-title', index === 0 ? tuning.firstWord : tuning.word);
-    });
+    // Défilement libre entre les mots : du premier posé au dernier posé
+    const wordY = (index: number) => manifesto.top + ((index + WORD_REST) * vh * MANIFESTO_VH_PER_WORD) / 100;
+    add('manifesto', wordY(0), wordY(MANIFESTO_WORDS.length - 1), 'manifeste-title', tuning.manifesto);
   }
   // Recette et contact plus hauts que l'écran (petits écrans) : défilement libre dans la section
   const recipe = section('recette');
@@ -106,7 +108,10 @@ function buildStops(): Stop[] {
   const universe = section('univers');
   if (universe) add('universe', universe.top, universe.top, 'univers-title', tuning.universe, easeInOutSine);
   const contact = section('contact');
-  if (contact) add('contact', contact.top, contact.top + contact.height - vh, 'contact-title', tuning.contact);
+  // Le panneau du contact se matérialise pendant la transition (courbe douce, cf. ContactSection)
+  if (contact) {
+    add('contact', contact.top, contact.top + contact.height - vh, 'contact-title', tuning.contact, easeInOutSine);
+  }
   add('footer', max, max, null, tuning.footer);
   // Crans confondus (pied de page déjà visible depuis le contact…) : on garde le premier
   return list.filter((stop, index) => index === 0 || stop.start > list[index - 1].end + 2);
@@ -226,7 +231,9 @@ export function initSteps(): () => void {
       land();
       return;
     }
-    if (cause !== 'align' && Math.abs(target - from) > 1) {
+    // Plusieurs crans, ou un long trajet (milieu du manifeste → accueil…) : on ne fait pas défiler
+    const far = Math.abs(target - from) > 1 || Math.abs(y - here) > FAR_SCREENS * window.innerHeight;
+    if (cause !== 'align' && far) {
       // Saut lointain : fondu sur la couleur du fond, saut, puis les scènes se posent sous le voile
       const duration = tuning().fade;
       fade.style.backgroundColor = getComputedStyle(html).backgroundColor;

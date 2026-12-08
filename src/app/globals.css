@@ -729,6 +729,21 @@
     opacity: 0;
   }
 
+  /* Arrivée du contact (pilotée par le défilement, --content) : le contenu suit le panneau en cascade */
+  .contact-panel > * {
+    --o: clamp(0, calc(var(--content, 1) * 1.6 - var(--i, 0) * 0.3), 1);
+    opacity: var(--o);
+    translate: 0 calc((1 - var(--o)) * 0.75rem);
+  }
+
+  .contact-panel > :nth-child(2) {
+    --i: 1;
+  }
+
+  .contact-panel > :nth-child(3) {
+    --i: 2;
+  }
+
   .contact-head {
     display: flex;
     flex-wrap: wrap;
