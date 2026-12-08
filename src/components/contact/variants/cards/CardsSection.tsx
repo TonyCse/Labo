@@ -128,8 +128,7 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
     let panelHeight = 0;
     let viewport = '';
     const apply = () => {
-      // Le formulaire allégé (sujets retirés) compte comme un autre format
-      const size = `${window.innerWidth}x${window.innerHeight}:${panel.dataset.lean ?? ''}`;
+      const size = `${window.innerWidth}x${window.innerHeight}`;
       if (size !== viewport) {
         viewport = size;
         panelHeight = 0;

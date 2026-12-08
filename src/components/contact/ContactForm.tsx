@@ -2,12 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import { trackSheen } from '@/components/ui/GlassButton';
-import { CONTACT_TOPICS, RECIPE_INGREDIENTS } from '@/config/experience';
+import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { sendContactRequest } from '@/lib/contact';
 import { formulaName } from '@/lib/oklch';
 import { useLab } from '@/store/useLab';
 import { contactEvents, fieldOf } from './contactEvents';
 import { EMPTY_VALUES, FIELD_ORDER, validate, type Errors, type Field, type Values } from './contactValidation';
+import { TopicSelect } from './TopicSelect';
 
 // Formulaire de contact partagé par toutes les variantes (même validation, même envoi). Il ne
 // connaît pas la mise en scène : il diffuse focus, saisie, succès et erreur (contactEvents), que
@@ -17,17 +18,8 @@ import { EMPTY_VALUES, FIELD_ORDER, validate, type Errors, type Field, type Valu
 
 type Status = 'idle' | 'sending' | 'sent' | 'failed';
 
-/** Marge haute de base de la section (rem ou px), hors bande du mot des cartes. */
-function basePadding(section: HTMLElement): number {
-  const raw = getComputedStyle(section).getPropertyValue('--contact-pad').trim();
-  const value = parseFloat(raw);
-  if (!Number.isFinite(value)) return 0;
-  return raw.endsWith('rem') ? value * parseFloat(getComputedStyle(document.documentElement).fontSize) : value;
-}
-
 export function ContactForm() {
   const result = useRef<HTMLDivElement>(null);
-  const topicsBox = useRef<HTMLDivElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
   const [values, setValues] = useState<Values>(EMPTY_VALUES);
@@ -41,6 +33,7 @@ export function ContactForm() {
     name: `${uid}-name`,
     email: `${uid}-email`,
     company: `${uid}-company`,
+    topics: `${uid}-topics`,
     message: `${uid}-message`,
   };
 
@@ -52,40 +45,6 @@ export function ContactForm() {
     if (status === 'sent' || status === 'failed') result.current?.focus({ preventScroll: true });
   }, [status]);
 
-  // Formulaire allégé : quand le panneau ne tient pas dans l'écran (texte à 16 px au moins), les
-  // sujets, facultatifs, se retirent (`data-lean`). La hauteur pleine se calcule dans les deux états
-  // (sujets repliés mais mesurables), sans aller-retour.
-  const sent = status === 'sent';
-  useEffect(() => {
-    const box = topicsBox.current;
-    const panel = box?.closest<HTMLElement>('.contact-panel');
-    const section = panel?.closest<HTMLElement>('.contact');
-    const form = box?.parentElement;
-    if (sent || !box || !panel || !section || !form) return;
-    let raf = 0;
-    const apply = () => {
-      const lean = panel.dataset.lean === 'true';
-      const gap = parseFloat(getComputedStyle(form).rowGap) || 0;
-      const full = panel.offsetHeight + (lean ? box.scrollHeight + gap : 0);
-      const room = window.innerHeight - basePadding(section) - parseFloat(getComputedStyle(section).paddingBottom);
-      const next = full > room + 0.5;
-      if (next !== lean) panel.dataset.lean = String(next);
-    };
-    const schedule = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(apply);
-    };
-    apply();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(panel);
-    window.addEventListener('resize', schedule);
-    return () => {
-      cancelAnimationFrame(raf);
-      observer.disconnect();
-      window.removeEventListener('resize', schedule);
-      // data-lean reste posé pendant le message de réussite : le mot des cartes ne bouge pas
-    };
-  }, [sent]);
 
   const setValue = (field: keyof Values, value: string) => {
     const next = { ...values, [field]: value };
@@ -155,10 +114,19 @@ export function ContactForm() {
   const describe = (field: Field) => (errors[field] ? `${ids[field]}-error` : undefined);
 
   // L'erreur s'affiche dans la ligne du libellé : la hauteur du formulaire ne change pas
-  const fieldHead = (field: Field | 'company', label: string, optional = false) => (
+  // Champs facultatifs : sans astérisque (la mention « * Obligatoire » suffit)
+  const fieldHead = (field: Field | 'company', label: string, required = true) => (
     <div className="field-head">
       <label htmlFor={ids[field]} className="field-label">
-        {label} {optional ? <span className="field-optional">(facultatif)</span> : <span aria-hidden="true" className="field-required">*</span>}
+        {label}
+        {required && (
+          <>
+            {' '}
+            <span aria-hidden="true" className="field-required">
+              *
+            </span>
+          </>
+        )}
       </label>
       {field !== 'company' && errors[field] && (
         <p id={`${ids[field]}-error`} className="field-error">
@@ -246,39 +214,21 @@ export function ContactForm() {
           </div>
         </div>
 
-        <div className="field">
-          {fieldHead('company', 'Société / projet', true)}
-          <input
-            id={ids.company}
-            name="company"
-            type="text"
-            autoComplete="organization"
-            className="field-input"
-            value={values.company}
-            onChange={(event) => setValue('company', event.target.value)}
-          />
-        </div>
-
-        <div ref={topicsBox} className="contact-topics">
-          <fieldset className="field">
-            <legend className="field-label field-legend">
-              Ce qui vous amène <span className="field-optional">(facultatif)</span>
-            </legend>
-            <div className="topic-list">
-              {CONTACT_TOPICS.map((topic) => (
-                <label key={topic} className="topic-chip">
-                  <input
-                    type="checkbox"
-                    name="topics"
-                    value={topic}
-                    checked={topics.includes(topic)}
-                    onChange={() => toggleTopic(topic)}
-                  />
-                  <span>{topic}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+        {/* Société et sujets toujours côte à côte (aucune erreur à loger) ; sujets en menu déroulant */}
+        <div className="contact-row contact-row--pair">
+          <div className="field">
+            {fieldHead('company', 'Société / projet', false)}
+            <input
+              id={ids.company}
+              name="company"
+              type="text"
+              autoComplete="organization"
+              className="field-input"
+              value={values.company}
+              onChange={(event) => setValue('company', event.target.value)}
+            />
+          </div>
+          <TopicSelect id={ids.topics} topics={topics} onToggle={toggleTopic} />
         </div>
 
         <div className="field">

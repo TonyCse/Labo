@@ -1289,16 +1289,13 @@
   /* Contact : plaque de verre, champs en verre dépoli, texte en Geist Mono (titre en Unbounded).
      Le formulaire entier tient dans l'écran : marges, espacements et hauteurs suivent la hauteur
      visible (svh), entre deux bornes. */
-  /* --contact-pad : marge haute de base, lue par le formulaire pour savoir s'il tient */
   .contact {
-    --contact-pad: 4.15rem;
-    padding: var(--contact-pad) 1rem 0.5rem;
+    padding: 4.15rem 1rem 0.5rem;
   }
 
   @media (min-width: 40rem) {
     .contact {
-      --contact-pad: 4.6rem;
-      padding: var(--contact-pad) 2rem 1rem;
+      padding: 4.6rem 2rem 1rem;
     }
   }
 
@@ -1368,16 +1365,18 @@
     margin-top: calc(var(--gap) * 1.2);
   }
 
-  /* Nom et e-mail côte à côte, sauf sur téléphone (« E-mail * Invalide » ne tiendrait pas en 16 px) */
+  /* Deux champs par ligne. Nom et e-mail l'un sous l'autre sur téléphone (« E-mail * Invalide » ne
+     tiendrait pas en 16 px) ; société et sujets toujours côte à côte (libellés sur deux lignes au besoin) */
   .contact-row {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: end;
     gap: var(--gap) 0.75rem;
   }
 
-  @media (min-width: 27rem) {
-    .contact-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (max-width: 26.99rem) {
+    .contact-row:not(.contact-row--pair) {
+      grid-template-columns: none;
     }
   }
 
@@ -1412,16 +1411,6 @@
     .field-label {
       font-size: 1.125rem;
     }
-  }
-
-  .field-legend {
-    margin-bottom: 0.4rem;
-    padding: 0;
-  }
-
-  .field-optional {
-    font-weight: 400;
-    color: var(--fg-muted);
   }
 
   /* Astérisque des champs requis : celui de l'écriture manuscrite ressemble à un « + » */
@@ -1511,7 +1500,68 @@
     line-height: 1.3;
   }
 
-  /* Sujets : cases à cocher en pastilles de verre */
+  /* Sujets : menu déroulant. Le bouton a l'allure d'un champ et résume le choix ; le panneau de
+     pastilles s'ouvre par-dessus le formulaire (vers le haut s'il manque de place), sans le grandir. */
+  .topic-select {
+    position: relative;
+  }
+
+  .topic-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .topic-trigger__value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topic-trigger__value[data-empty='true'] {
+    color: var(--fg-muted);
+  }
+
+  .topic-trigger svg {
+    flex: none;
+    transition: rotate 0.3s var(--ease-glass);
+  }
+
+  .topic-trigger[aria-expanded='true'] svg {
+    rotate: 180deg;
+  }
+
+  .topic-menu {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    width: max-content;
+    min-width: 100%;
+    max-width: min(28rem, calc(100vw - 2.5rem));
+    padding: 0.6rem;
+    border: 1px solid var(--field-border);
+    border-radius: 1.25rem;
+    /* Presque opaque : les champs du dessous ne doivent pas gêner la lecture */
+    background: color-mix(in oklab, var(--bg) 92%, transparent);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: blur(14px) saturate(1.2);
+  }
+
+  .topic-menu[hidden] {
+    display: none;
+  }
+
+  .topic-menu[data-place='up'] {
+    top: auto;
+    bottom: calc(100% + 0.4rem);
+  }
+
+  /* Pastilles du menu : cases à cocher en verre */
   .topic-list {
     display: flex;
     flex-wrap: wrap;
@@ -1580,15 +1630,6 @@
     transform: scale(0.97);
   }
 
-  /* Sujets retirés quand le formulaire ne tiendrait pas (data-lean) : repliés, hors lecture et
-     hors tabulation, mais toujours mesurables ; la marge négative annule l'écart de la grille */
-  .contact-panel[data-lean='true'] .contact-topics {
-    height: 0;
-    margin-top: calc(-1 * var(--gap));
-    overflow: hidden;
-    visibility: hidden;
-  }
-
   /* Mention et bouton sur une ligne ; sur téléphone, la mention au-dessus d'un bouton pleine largeur */
   .contact-actions {
     display: flex;
@@ -1598,18 +1639,13 @@
     margin-top: calc(var(--gap) * 0.25);
   }
 
+  /* Mention en 14 px : seule exception au plancher de 16 px, voulue */
   .contact-note {
     flex: 1 1 0;
     max-width: 20rem;
-    font-size: 1rem;
-    line-height: 1.2;
+    font-size: 0.875rem;
+    line-height: 1.3;
     color: var(--fg-muted);
-  }
-
-  @media (min-width: 64rem) {
-    .contact-note {
-      font-size: 1.125rem;
-    }
   }
 
   @media (max-width: 39.99rem) {
