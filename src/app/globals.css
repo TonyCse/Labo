@@ -426,18 +426,7 @@
   }
 
   .recipe-note__mark {
-    position: relative;
     white-space: nowrap;
-  }
-
-  .recipe-note__mark svg {
-    position: absolute;
-    left: -3%;
-    bottom: -0.1em;
-    width: 106%;
-    height: 0.38em;
-    overflow: visible;
-    stroke-width: 2.6;
   }
 
   .recipe-note__touch {
@@ -487,7 +476,7 @@
     }
   }
 
-  /* Écriture : les lignes se tracent, puis le soulignement, puis la flèche (rejoué à chaque arrivée) */
+  /* Écriture : les lignes se tracent, puis la flèche (rejoué à chaque arrivée) */
   .recipe-note__line {
     clip-path: inset(-60% 100% -100% -10%);
     transition: clip-path 0s 0.4s;
@@ -516,12 +505,7 @@
 
   .recipe[data-active='true'][data-done='false'] .recipe-note__stroke {
     stroke-dashoffset: 0;
-    transition: stroke-dashoffset 0.75s cubic-bezier(0.5, 0, 0.35, 1) 1.8s;
-  }
-
-  .recipe[data-active='true'][data-done='false'] .recipe-note__mark .recipe-note__stroke {
-    transition-duration: 0.35s;
-    transition-delay: 1.5s;
+    transition: stroke-dashoffset 0.75s cubic-bezier(0.5, 0, 0.35, 1) 1.6s;
   }
 
   .recipe[data-active='true'][data-done='false'] .recipe-note__head {

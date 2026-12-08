@@ -148,7 +148,10 @@ function explosionPalette(): { ingredients: THREE.Color[]; formula: THREE.Color 
   return { ingredients, formula };
 }
 
-/** Programme de l'explosion : cœur blanc, couronne, jet par le col, tourbillons, éclats. */
+/**
+ * Programme de l'explosion, tout part du col : éclair blanc à l'embouchure, geyser, gerbe qui s'ouvre,
+ * débordement qui coule de part et d'autre, puis tourbillons autour du ballon et derniers éclats.
+ */
 function planExplosion(aspect: number, force: number, radius: number): Splat[] {
   const { ingredients: palette, formula } = explosionPalette();
   const width = typeof window === 'undefined' ? 1 : window.innerWidth;
@@ -156,64 +159,81 @@ function planExplosion(aspect: number, force: number, radius: number): Splat[] {
   const valid = flaskScreen.valid;
   const origin = new THREE.Vector2(valid ? flaskScreen.x / width : 0.5, valid ? 1 - flaskScreen.y / height : 0.5);
   const mouth = new THREE.Vector2(valid ? flaskScreen.mouthX / width : 0.5, valid ? 1 - flaskScreen.mouthY / height : 0.75);
+  // Demi-largeur de l'embouchure (fraction de la largeur), au moins un soupçon
+  const lip = Math.max(valid ? flaskScreen.mouthHalfWidth / width : 0, 0.012);
   const splats: Splat[] = [];
   const pick = (i: number) => palette[i % palette.length];
   const around = (center: THREE.Vector2, angle: number, distance: number) =>
     new THREE.Vector2(center.x + (Math.cos(angle) * distance) / aspect, center.y + Math.sin(angle) * distance);
+  const direction = (angle: number, strength: number) => new THREE.Vector2(Math.cos(angle), Math.sin(angle)).multiplyScalar(strength);
   const rand = Math.random;
+  const up = Math.PI / 2;
 
-  // Cœur blanc incandescent (HDR : le bloom en fait une étoile)
-  splats.push({ at: 0, point: origin.clone(), force: new THREE.Vector2(), color: new THREE.Color(3, 3, 3), amount: 0.6, radius: radius * 0.5 });
+  // Éclair blanc incandescent à l'embouchure (HDR : le bloom en fait une étoile)
+  splats.push({ at: 0, point: mouth.clone(), force: new THREE.Vector2(), color: new THREE.Color(3, 3, 3), amount: 0.55, radius: radius * 0.35 });
 
-  // Couronne : jets radiaux
-  const crown = 12;
-  for (let k = 0; k < crown; k++) {
-    const angle = (k / crown) * Math.PI * 2 + (rand() - 0.5) * 0.4;
-    const strength = force * (0.7 + rand() * 0.6);
+  // Geyser : jets serrés, presque verticaux, juste au-dessus du col
+  for (let k = 0; k < 7; k++) {
+    const angle = up + (rand() - 0.5) * 0.7;
     splats.push({
-      at: 0.02 + rand() * 0.06,
-      point: around(origin, angle, 0.03),
-      force: new THREE.Vector2(Math.cos(angle), Math.sin(angle)).multiplyScalar(strength),
-      color: pick(k),
+      at: 0.01 + k * 0.014,
+      point: around(mouth, up, 0.01),
+      force: direction(angle, force * (1.1 + rand() * 0.4)),
+      color: k % 3 === 0 ? formula : pick(k),
       amount: 1,
-      radius: radius * (0.7 + rand() * 0.6),
+      radius: radius * (0.5 + rand() * 0.2),
     });
   }
 
-  // Jet par le col (carboglace qui déborde)
-  for (let k = 0; k < 6; k++) {
-    const angle = Math.PI / 2 + (rand() - 0.5) * 1.5;
+  // Gerbe : la colonne s'ouvre en éventail, vers le haut et les côtés
+  for (let k = 0; k < 10; k++) {
+    const side = k % 2 === 0 ? 1 : -1;
+    const angle = up + side * (0.55 + rand() * 0.95);
     splats.push({
-      at: 0.24 + k * 0.05,
-      point: mouth.clone(),
-      force: new THREE.Vector2(Math.cos(angle), Math.sin(angle)).multiplyScalar(force * (0.8 + rand() * 0.5)),
-      color: k % 2 === 0 ? formula : pick(k + 3),
-      amount: 0.9,
-      radius: radius * 0.6,
+      at: 0.09 + rand() * 0.16,
+      point: around(mouth, angle, 0.02),
+      force: direction(angle, force * (0.8 + rand() * 0.45)),
+      color: pick(k + 1),
+      amount: 1,
+      radius: radius * (0.65 + rand() * 0.4),
     });
   }
 
-  // Tourbillons : impulsions tangentielles autour du ballon
+  // Débordement : la peinture passe les lèvres du col et coule de part et d'autre, en s'écartant
+  for (let k = 0; k < 8; k++) {
+    const side = k % 2 === 0 ? 1 : -1;
+    const angle = -up + side * (0.35 + rand() * 0.45);
+    splats.push({
+      at: 0.26 + rand() * 0.3,
+      point: new THREE.Vector2(mouth.x + side * lip * (1.4 + rand() * 0.8), mouth.y - rand() * 0.04),
+      force: direction(angle, force * (0.5 + rand() * 0.3)),
+      color: k % 4 === 0 ? formula : pick(k + 2),
+      amount: 0.9,
+      radius: radius * (0.55 + rand() * 0.3),
+    });
+  }
+
+  // Tourbillons : impulsions tangentielles autour du ballon, que la peinture a rejoint
   for (let k = 0; k < 8; k++) {
     const angle = rand() * Math.PI * 2;
     const sign = rand() > 0.5 ? 1 : -1;
     splats.push({
-      at: 0.5 + rand() * 0.35,
-      point: around(origin, angle, 0.12 + rand() * 0.12),
+      at: 0.55 + rand() * 0.4,
+      point: around(origin, angle, 0.14 + rand() * 0.12),
       force: new THREE.Vector2(-Math.sin(angle), Math.cos(angle)).multiplyScalar(force * 0.55 * sign),
       color: pick(k + 1),
-      amount: 0.75,
+      amount: 0.6,
       radius: radius * (0.8 + rand() * 0.5),
     });
   }
 
-  // Éclats tardifs
+  // Derniers éclats, encore par le col
   for (let k = 0; k < 6; k++) {
-    const angle = rand() * Math.PI * 2;
+    const angle = up + (rand() - 0.5) * 1.8;
     splats.push({
-      at: 0.9 + rand() * 0.5,
-      point: around(origin, angle, 0.05),
-      force: new THREE.Vector2(Math.cos(angle), Math.sin(angle)).multiplyScalar(force * 0.6),
+      at: 0.95 + rand() * 0.5,
+      point: around(mouth, angle, 0.015),
+      force: direction(angle, force * 0.6),
       color: pick(k + 2),
       amount: 0.6,
       radius: radius * 0.5,

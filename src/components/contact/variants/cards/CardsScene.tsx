@@ -41,6 +41,7 @@ const HALF_H = 0.5 / CARD_ASPECT;
 const FLIP_TIME = 0.85;
 /** Écart entre deux échos d'une carte, en échantillons (un toutes les 35 ms). */
 const TRAIL_STEP = 3;
+const TRAIL_SAMPLE = 0.035;
 
 type Phase = 'idle' | 'live';
 
@@ -79,6 +80,51 @@ const createPose = (): Pose => ({
   alpha: 1,
 });
 
+/** Échantillon de pose pour les échos (largeur 0 : vide). */
+interface HistorySlot {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  width: number;
+  time: number;
+}
+
+const echo = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), width: 0 };
+
+/**
+ * Pose de la carte à l'instant `at`, interpolée entre les deux échantillons qui l'encadrent (la pose
+ * courante sert d'échantillon le plus récent) : l'écho glisse à chaque image au lieu de sauter
+ * d'échantillon en échantillon. Largeur 0 : pas encore d'échantillon valable.
+ */
+function pastPose(history: HistorySlot[], newest: number, pose: Pose, now: number, at: number) {
+  let newerPos = pose.pos;
+  let newerQuat = pose.quat;
+  let newerWidth = pose.width;
+  let newerTime = now;
+  let found = false;
+  for (let j = 0; j < history.length; j++) {
+    const slot = history[(newest - j + history.length) % history.length];
+    if (slot.width <= 0 || slot.time > newerTime) break;
+    found = true;
+    if (slot.time <= at) {
+      const span = newerTime - slot.time;
+      const r = span > 1e-6 ? (at - slot.time) / span : 0;
+      echo.pos.lerpVectors(slot.pos, newerPos, r);
+      echo.quat.slerpQuaternions(slot.quat, newerQuat, r);
+      echo.width = mix(slot.width, newerWidth, r);
+      return echo;
+    }
+    newerPos = slot.pos;
+    newerQuat = slot.quat;
+    newerWidth = slot.width;
+    newerTime = slot.time;
+  }
+  // Historique trop court : l'échantillon le plus ancien
+  echo.pos.copy(newerPos);
+  echo.quat.copy(newerQuat);
+  echo.width = found ? newerWidth : 0;
+  return echo;
+}
+
 interface Card {
   /** Indice de lettre (0 → 6), ou -1 pour une figurante. */
   letter: number;
@@ -87,13 +133,16 @@ interface Card {
   /** Taille relative (figurantes plus petites). */
   size: number;
   pose: Pose;
-  history: { pos: THREE.Vector3; quat: THREE.Quaternion; width: number }[];
+  history: HistorySlot[];
   hover: number;
   flipAt: number;
   arrived: boolean;
   dealt: boolean;
   offset: THREE.Vector3;
   velocity: THREE.Vector3;
+  /** Tourbillon : angle d'orbite et angles de rotation propre, intégrés image par image. */
+  orbit: number;
+  turn: THREE.Vector3;
   /** Écart dû aux voisines (les cartes ne se traversent pas), gardé d'une image à l'autre. */
   sep: THREE.Vector3;
   /** Part que la carte prend à l'écart : 1 en vol, 0 posée (lettre rassemblée). */
@@ -103,6 +152,7 @@ interface Card {
   base: THREE.Vector3;
   axisU: THREE.Vector3;
   axisV: THREE.Vector3;
+  normal: THREE.Vector3;
 }
 
 interface Falling {
@@ -162,7 +212,6 @@ const tmpQuat2 = new THREE.Quaternion();
 const tmpVec = new THREE.Vector3();
 const tmpVec2 = new THREE.Vector3();
 const tmpScale = new THREE.Vector3();
-const tmpSep = new THREE.Vector3();
 const tmpMatrix = new THREE.Matrix4();
 const ndc = new THREE.Vector3();
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
@@ -172,13 +221,41 @@ const IDENTITY = new THREE.Quaternion();
 const quatFromEuler = (target: THREE.Quaternion, x: number, y: number, z: number) =>
   target.setFromEuler(tmpEuler.set(x, y, z));
 
-/** Marge entre deux cartes, en largeurs (flexion et ondulation comprises). */
+/**
+ * Marge entre deux cartes, en largeurs : hors du plan (flexion et ondulation, ≤ 0,06) et dans le plan
+ * (la flexion ne fait que rétrécir l'empreinte ; plus petite que l'espace entre deux lettres posées).
+ */
 const SEPARATION_MARGIN = 0.08;
+const IN_PLANE_MARGIN = 0.02;
+
+const sepDelta = new THREE.Vector3();
+const sepAxis = new THREE.Vector3();
+const sepBest = new THREE.Vector3();
+let sepDepth = 0;
 
 /**
- * Écarte les cartes qui se traverseraient (projection itérative). `stiffness` : part de la correction
- * appliquée (montée progressive à l'arrivée, quand elles sortent toutes du même point) ; `decay` :
- * relâchement de l'écart gardé.
+ * Recouvrement de A et B le long de l'axe unitaire `axis` (négatif : séparées) ; garde le plus petit
+ * dans `sepBest` (orienté de A vers B) et `sepDepth`.
+ */
+function overlapAlong(A: Card, B: Card, axis: THREE.Vector3) {
+  const along = sepDelta.dot(axis);
+  const extent =
+    Math.abs(A.axisU.dot(axis)) + Math.abs(A.axisV.dot(axis)) + Math.abs(B.axisU.dot(axis)) + Math.abs(B.axisV.dot(axis));
+  const outOfPlane = Math.max(Math.abs(A.normal.dot(axis)), Math.abs(B.normal.dot(axis)));
+  const margin = (A.pose.width + B.pose.width) * mix(IN_PLANE_MARGIN, SEPARATION_MARGIN, outOfPlane);
+  const depth = extent + margin - Math.abs(along);
+  if (depth < sepDepth) {
+    sepDepth = depth;
+    sepBest.copy(axis).multiplyScalar(along < 0 ? -1 : 1);
+  }
+}
+
+/**
+ * Écarte les cartes qui se traverseraient (projection itérative). Axes séparateurs testés : la ligne
+ * des centres, les normales et les côtés des deux cartes ; l'écart se fait le long de celui où le
+ * recouvrement est le plus petit (souvent la profondeur : la carte passe derrière plutôt que d'être
+ * chassée de côté). `stiffness` : part de la correction appliquée (montée progressive à l'arrivée,
+ * quand elles sortent toutes du même point) ; `decay` : relâchement de l'écart gardé.
  */
 function separate(cards: Card[], stiffness: number, decay: number) {
   if (stiffness <= 0) return;
@@ -192,8 +269,8 @@ function separate(cards: Card[], stiffness: number, decay: number) {
     pose.pos.add(card.sep);
     card.axisU.set(pose.width * HALF_W, 0, 0).applyQuaternion(pose.quat);
     card.axisV.set(0, pose.width * HALF_H, 0).applyQuaternion(pose.quat);
+    card.normal.set(0, 0, 1).applyQuaternion(pose.quat);
   }
-  const axis = tmpSep;
   for (let iteration = 0; iteration < 3; iteration++) {
     for (let a = 0; a < cards.length; a++) {
       const A = cards[a];
@@ -204,21 +281,27 @@ function separate(cards: Card[], stiffness: number, decay: number) {
         if (total < 1e-3 || B.pose.alpha < 0.05) continue;
         const wa = A.pose.width;
         const wb = B.pose.width;
-        axis.subVectors(B.pose.pos, A.pose.pos);
-        let distance = axis.length();
-        // Sphères englobantes (demi-diagonale 0,86 largeur) : loin, rien à faire
+        sepDelta.subVectors(B.pose.pos, A.pose.pos);
+        const distance = sepDelta.length();
+        // Sphères englobantes (demi-diagonale 0,87 largeur) : loin, rien à faire
         if (distance >= (wa + wb) * (0.87 + SEPARATION_MARGIN)) continue;
-        if (distance < 1e-5) {
-          axis.set(0, 0, a % 2 ? 1 : -1);
-          distance = 0;
-        } else axis.divideScalar(distance);
-        const extentA = Math.abs(A.axisU.dot(axis)) + Math.abs(A.axisV.dot(axis));
-        const extentB = Math.abs(B.axisU.dot(axis)) + Math.abs(B.axisV.dot(axis));
-        const need = extentA + extentB + (wa + wb) * SEPARATION_MARGIN;
-        if (distance >= need) continue;
-        const push = (need - distance) * stiffness;
-        A.pose.pos.addScaledVector(axis, (-push * A.mobility) / total);
-        B.pose.pos.addScaledVector(axis, (push * B.mobility) / total);
+        sepDepth = Infinity;
+        if (distance > 1e-5) overlapAlong(A, B, sepAxis.copy(sepDelta).divideScalar(distance));
+        else sepBest.set(0, 0, a % 2 ? 1 : -1);
+        overlapAlong(A, B, A.normal);
+        overlapAlong(A, B, B.normal);
+        overlapAlong(A, B, sepAxis.copy(A.axisU).normalize());
+        overlapAlong(A, B, sepAxis.copy(A.axisV).normalize());
+        overlapAlong(A, B, sepAxis.copy(B.axisU).normalize());
+        overlapAlong(A, B, sepAxis.copy(B.axisV).normalize());
+        // Un axe les sépare : elles ne se touchent pas
+        if (sepDepth <= 0) continue;
+        const push = sepDepth * stiffness;
+        // Part de chacune bornée par sa mobilité : une lettre presque posée contre une lettre posée ne
+        // prend presque plus rien (sinon tout l'écart, puis plus rien d'un coup : saut à l'atterrissage)
+        const share = push / Math.max(total, 1);
+        A.pose.pos.addScaledVector(sepBest, -share * A.mobility);
+        B.pose.pos.addScaledVector(sepBest, share * B.mobility);
       }
     }
   }
@@ -352,16 +435,22 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     const list: Card[] = [];
     for (let i = 0; i < LETTERS + extras; i++) {
       const letter = i < LETTERS ? i : -1;
+      // Ordre des tirages inchangé (faces, graines, taille)
+      const cell = letter >= 0 ? letter : extraCell(EXTRA_FACES[Math.floor(random() * EXTRA_FACES.length)]);
+      const seeds = Array.from({ length: 8 }, () => random());
       list.push({
         letter,
-        cell: letter >= 0 ? letter : extraCell(EXTRA_FACES[Math.floor(random() * EXTRA_FACES.length)]),
-        seeds: Array.from({ length: 8 }, () => random()),
+        cell,
+        seeds,
         size: letter >= 0 ? 1 : 0.42 + random() * 0.3,
+        orbit: seeds[1] * Math.PI * 2,
+        turn: new THREE.Vector3(seeds[0] * 6, seeds[1] * 6, seeds[2] * 6),
         pose: createPose(),
-        history: Array.from({ length: Math.max(trails, 1) * TRAIL_STEP + 1 }, () => ({
+        history: Array.from({ length: Math.max(trails, 1) * TRAIL_STEP + 2 }, () => ({
           pos: new THREE.Vector3(),
           quat: new THREE.Quaternion(),
           width: 0,
+          time: 0,
         })),
         hover: 0,
         flipAt: -1,
@@ -375,6 +464,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         base: new THREE.Vector3(),
         axisU: new THREE.Vector3(),
         axisV: new THREE.Vector3(),
+        normal: new THREE.Vector3(),
       });
     }
     meshes.cards.attributes.cell.array.set(list.map((card) => card.cell));
@@ -408,6 +498,9 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     introAt: -1,
     viaTunnel: false,
     lastP: 0,
+    /** Progression lissée suivie par les cartes, et sa valeur à l'image précédente. */
+    scrub: 0,
+    lastScrub: 0,
     restK: 0,
     revealedByUs: false,
     hoverIndex: -1,
@@ -661,6 +754,11 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     const introK = s.introAt < 0 ? 0 : clamp01((time - s.introAt) / (reduced ? 0.6 : 1.35));
     const introE = easeOutCubic(introK);
 
+    // Progression lissée pour la chorégraphie : un saut (lien, clavier) passe tel quel
+    if (s.phase !== 'live' || reduced || Math.abs(p - s.scrub) > 0.12) s.scrub = p;
+    else s.scrub += (p - s.scrub) * (1 - Math.exp(-dt * t.scrub));
+    const ps = s.scrub;
+
     // Formulaire : sous le mot une fois l'alignement fini (mouvement réduit compris : le mot y est
     // déjà formé) ; en remontant, il se cache (sauf focus)
     const contact = useContactVariant.getState();
@@ -706,7 +804,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     }
     const restPitch = restW * (1 + t.gap);
 
-    const gatherAll = reduced ? 1 : smoothstep(p, t.chaosEnd, t.gatherEnd);
+    const gatherAll = reduced ? 1 : smoothstep(ps, t.chaosEnd, t.gatherEnd);
     const gatherSpan = (t.gatherEnd - t.chaosEnd) * t.gatherSpan;
     const alignSpan = (t.alignEnd - t.gatherEnd) * 0.7;
     const jumped = Math.abs(p - s.lastP) > 0.1;
@@ -715,7 +813,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     let wordCenterY = 0;
 
     // Échos : un échantillon toutes les 35 ms
-    const sampleHistory = time - s.historyAt > 0.035;
+    const sampleHistory = time - s.historyAt > TRAIL_SAMPLE;
     if (sampleHistory) {
       s.historyAt = time;
       s.historyIndex = (s.historyIndex + 1) % cards[0].history.length;
@@ -727,9 +825,11 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
       const seeds = card.seeds;
       const isLetter = card.letter >= 0;
 
-      // 1. Tourbillon (bruit en couches) : orbite, tangage, flexion
+      // 1. Tourbillon (bruit en couches) : orbite, tangage, flexion. Angles intégrés image par image :
+      // `time × vitesse` ferait bondir les figurantes dès que leur vitesse change au défilement
       const speed = t.vortexSpeed * (0.7 + seeds[0] * 0.6) * (isLetter ? 1 : mix(1, 0.4, gatherAll));
-      const theta = seeds[1] * Math.PI * 2 + time * speed;
+      card.orbit += dt * speed;
+      const theta = card.orbit;
       const spread = isLetter ? 1 : mix(1, 1.45, gatherAll);
       const radius =
         t.vortex * halfH * (0.28 + seeds[2] * 0.72) * spread * (1 + 0.14 * Math.sin(time * 0.9 + seeds[3] * 6));
@@ -738,12 +838,10 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
       let cy = wordY + Math.sin(theta) * radius * 0.7 + organicNoise(time * 0.5, seeds[5] * 10) * 0.07 * halfH;
       let cz = Math.sin(theta * 1.3 + seeds[6] * 6) * radius * 0.35 - (isLetter ? 0 : gatherAll * 0.8);
       const spin = t.spin * (isLetter ? 1 : mix(1, 0.45, gatherAll));
-      quatFromEuler(
-        tmpQuat,
-        seeds[0] * 6 + time * spin * (seeds[3] - 0.5) * 2,
-        seeds[1] * 6 + time * spin * (seeds[4] - 0.3) * 1.6,
-        seeds[2] * 6 + time * spin * (seeds[5] - 0.5) * 0.8,
-      );
+      card.turn.x += dt * spin * (seeds[3] - 0.5) * 2;
+      card.turn.y += dt * spin * (seeds[4] - 0.3) * 1.6;
+      card.turn.z += dt * spin * (seeds[5] - 0.5) * 0.8;
+      quatFromEuler(tmpQuat, card.turn.x, card.turn.y, card.turn.z);
       let chaosWidth = cardW * (isLetter ? 0.9 : card.size);
       // Arrivée : de la lumière (centre, au loin) ou du bas
       if (!reduced && introE < 1) {
@@ -795,22 +893,24 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         const alignRot = reduced ? 0 : Math.sin(time * t.waveSpeed * 0.8 - index * 0.7 + 1) * 0.035;
 
         const gStart = t.chaosEnd + (t.gatherEnd - t.chaosEnd - gatherSpan) * (index / (LETTERS - 1));
-        const kg = reduced ? 1 : clamp01((p - gStart) / gatherSpan);
+        const kg = reduced ? 1 : clamp01((ps - gStart) / gatherSpan);
         const aStart = t.gatherEnd + (t.alignEnd - t.gatherEnd - alignSpan) * (index / (LETTERS - 1));
-        const ka = reduced ? 1 : clamp01((p - aStart) / alignSpan);
+        const ka = reduced ? 1 : clamp01((ps - aStart) / alignSpan);
         if (ka < 0.999) allAligned = false;
 
         // Traits d'impact à l'arrivée dans la diagonale (en avançant seulement)
-        if (!reduced && kg >= 1 && !card.arrived && p > s.lastP && !jumped && s.phase === 'live') {
+        if (!reduced && kg >= 1 && !card.arrived && ps > s.lastScrub && !jumped && s.phase === 'live') {
           cardsRuntime.arrivals[index] += 1;
           playFlick(0.85 + index * 0.06);
         }
         card.arrived = kg >= 1 ? true : kg < 0.9 ? false : card.arrived;
 
-        const eg = easeOutBack(kg, 1.5);
+        // Départ et arrivée à vitesse nulle (le dépassement reste) : plus d'arrachement au tourbillon ni
+        // d'arrêt sec en profondeur
         const sg = smooth(kg);
+        const eg = easeOutBack(sg, 1.5);
         card.mobility = 1 - sg;
-        pose.pos.set(mix(cx, diagX, eg), mix(cy, diagY, eg), mix(cz, 0, sg) + Math.sin(Math.PI * kg) * cardH * 0.9);
+        pose.pos.set(mix(cx, diagX, eg), mix(cy, diagY, eg), mix(cz, 0, sg) + Math.sin(Math.PI * sg) * cardH * 0.9);
         quatFromEuler(tmpQuat2, 0, 0, diagRot);
         pose.quat.copy(tmpQuat).slerp(tmpQuat2, sg);
         pose.width = mix(chaosWidth, cardW, sg);
@@ -1012,16 +1112,14 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
       }
     }
 
-    // Les cartes ne se traversent pas : écart le long de l'axe entre les centres. Deux cartes (fines)
-    // dont les projections sur cet axe ne se recouvrent pas sont séparées (axe séparateur) ; sinon on
-    // les écarte, chacune selon sa mobilité (une lettre posée ne bouge plus, les figurantes l'évitent).
-    // L'écart est gardé d'une image à l'autre et se relâche lentement : le mouvement reste continu.
+    // Les cartes ne se traversent pas : écart le long de l'axe de plus petit recouvrement (centres,
+    // normales, côtés), chacune selon sa mobilité (une lettre posée ne bouge plus, les figurantes
+    // l'évitent). L'écart est gardé d'une image à l'autre et se relâche lentement : mouvement continu.
     separate(cards, reduced ? 1 : introE, reduced ? 1 : Math.exp(-dt * 0.6));
 
     // Écriture des instances : cartes, échos, empreintes
     const cardAttributes = meshes.cards.attributes;
     const ghostAttributes = meshes.ghosts.attributes;
-    const historyLength = cards[0].history.length;
     let left = Infinity;
     let right = -Infinity;
     let top = Infinity;
@@ -1043,9 +1141,10 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         slot.pos.copy(pose.pos);
         slot.quat.copy(pose.quat);
         slot.width = pose.width;
+        slot.time = time;
       }
       for (let k = 0; k < trails; k++) {
-        const past = card.history[(s.historyIndex - (k + 1) * TRAIL_STEP + historyLength * 4) % historyLength];
+        const past = pastPose(card.history, s.historyIndex, pose, time, time - (k + 1) * TRAIL_STEP * TRAIL_SAMPLE);
         // Déplacement et rotation depuis l'écho : une carte qui tourne sur place laisse aussi une trace
         const travel =
           past.width > 0 ? past.pos.distanceTo(pose.pos) / (pose.width * 0.6) + past.quat.angleTo(pose.quat) * 0.35 : 0;
@@ -1145,6 +1244,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     (confettiMesh.material as THREE.ShaderMaterial).uniforms.uAlpha.value = introE * mix(0.95, 0.45, restE);
 
     s.lastP = p;
+    s.lastScrub = ps;
   }, -1);
 
   return (

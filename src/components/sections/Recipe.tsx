@@ -313,12 +313,7 @@ function ChemistNote() {
           <span className="recipe-note__line">Glissez les éléments</span>
           <span className="recipe-note__line">
             dans{' '}
-            <span className="recipe-note__mark">
-              la fiole !
-              <svg viewBox="0 0 100 12" preserveAspectRatio="none" {...stroke}>
-                <path className="recipe-note__stroke" pathLength={1} d="M3 8C20 3 36 11 53 6S83 3 97 7" />
-              </svg>
-            </span>
+            <span className="recipe-note__mark">la fiole !</span>
           </span>
           <span className="recipe-note__line recipe-note__touch">(appui long)</span>
         </p>

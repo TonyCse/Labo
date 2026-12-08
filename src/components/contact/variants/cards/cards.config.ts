@@ -20,6 +20,11 @@ export const CARDS_DEFAULTS = {
   formAt: 0.84,
   /** Cascade des arrivées : part de la durée du rassemblement que prend chaque carte. */
   gatherSpan: 0.42,
+  /**
+   * Lissage de la progression suivie par les cartes (par seconde, ≈ 1 / retard) : le défilement arrive
+   * par pixels entiers ou par à-coups, que les lettres démultiplient.
+   */
+  scrub: 9,
   /** Mot : largeur occupée (part de l'écran), montée de la diagonale (par pas), inclinaison des cartes. */
   wordWidth: 0.8,
   wordHeight: 0.34,
