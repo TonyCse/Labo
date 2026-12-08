@@ -191,7 +191,7 @@ export function ContactSection() {
   const fieldHead = (field: Field | 'company', label: string, optional = false) => (
     <div className="field-head">
       <label htmlFor={ids[field]} className="field-label">
-        {label} {optional ? <span className="field-optional">(facultatif)</span> : <span aria-hidden="true">*</span>}
+        {label} {optional ? <span className="field-optional">(facultatif)</span> : <span aria-hidden="true" className="field-required">*</span>}
       </label>
       {field !== 'company' && errors[field] && (
         <p id={`${ids[field]}-error`} className="field-error">
@@ -361,7 +361,7 @@ export function ContactSection() {
 
                 <div className="contact-actions">
                   <p className="contact-note">
-                    <span aria-hidden="true">* </span>Obligatoire. Vos données ne servent qu’à vous répondre.
+                    <span aria-hidden="true" className="field-required">* </span>Obligatoire. Vos données ne servent qu’à vous répondre.
                   </p>
                   <button
                     type="submit"

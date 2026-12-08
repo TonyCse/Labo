@@ -8,7 +8,7 @@ import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 
-// Manifeste : section haute (un écran et demi de défilement par mot, plus une pause finale)
+// Manifeste : section haute (un écran et demi environ de défilement par mot, plus une pause finale)
 // dont le contenu est épinglé par `position: sticky`. ScrollTrigger ne fournit que la
 // progression ; les mots géants vivent dans le canvas (ManifestoWords), le DOM porte le texte.
 
@@ -84,7 +84,9 @@ export function Manifesto() {
       <div className="sticky top-0 h-svh overflow-hidden">
         {/* Version texte du manifeste (les mots géants du canvas sont décoratifs) */}
         <div className="sr-only">
-          <h2 id="manifeste-title">Manifeste</h2>
+          <h2 id="manifeste-title" tabIndex={-1}>
+            Manifeste
+          </h2>
           <ol>
             {MANIFESTO_WORDS.map((word) => (
               <li key={word.text}>

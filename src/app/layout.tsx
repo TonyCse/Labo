@@ -1,5 +1,4 @@
 import '@fontsource-variable/geist-mono';
-import '@fontsource-variable/instrument-sans';
 import '@fontsource-variable/unbounded';
 import type { Metadata, Viewport } from 'next';
 import { ExperienceClient } from '@/components/canvas/ExperienceClient';

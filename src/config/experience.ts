@@ -46,8 +46,8 @@ export const MANIFESTO_WORDS = [
   { text: 'AUDACIEUX', color: '#9B5CFF', line: 'Les mélanges improbables donnent les plus belles réactions.' },
 ] as const;
 
-/** Hauteur de défilement par mot (en vh) dans la section épinglée du manifeste. */
-export const MANIFESTO_VH_PER_WORD = 250;
+/** Hauteur de défilement par mot (en vh) dans la section épinglée du manifeste (≈ le mot suit le doigt). */
+export const MANIFESTO_VH_PER_WORD = 160;
 /** Défilement supplémentaire (vh) : le dernier mot reste posé au-dessus de la fiole avant la recette. */
 export const MANIFESTO_TAIL_VH = 100;
 
@@ -395,10 +395,10 @@ export const TUNING_DEFAULTS = {
   steps: {
     /**
      * Défilement cranté : durée (s) de la transition qui mène à chaque cran depuis le précédent.
-     * Manifeste (premier mot posé ; libre ensuite jusqu'au dernier), recette, entrée du tunnel,
-     * nouvel univers, contact, pied de page.
+     * Introduction (accueil + manifeste, libre : sert aux liens internes, ex. accueil → manifeste),
+     * recette, entrée du tunnel, nouvel univers, contact, pied de page.
      */
-    manifesto: 1.8,
+    intro: 1.6,
     recipe: 1.8,
     tunnel: 2.6,
     universe: 3.2,
@@ -406,6 +406,8 @@ export const TUNING_DEFAULTS = {
     footer: 0.8,
     /** Remontée : même transition jouée à l'envers, un peu plus vite. */
     upFactor: 0.85,
+    /** Lissage de la molette dans l'introduction (lerp de Lenis, 0.1 ailleurs) : plus bas = plus souple. */
+    introLerp: 0.075,
     /** Saut de plusieurs crans (menu, liens) : fondu (s). */
     fade: 0.35,
     /** Molette : cumul avant un cran (px) ; silence qui sépare deux gestes (ms). Toucher : glissé minimal (px). */

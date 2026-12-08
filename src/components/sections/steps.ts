@@ -9,14 +9,15 @@ import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 
 // Défilement cranté. Un geste (molette, pavé tactile, glissé, clavier) = un cran : la page glisse
-// jusqu'à la scène suivante et s'y pose. Le manifeste (du premier au dernier mot posé) et le tunnel
-// (de son entrée à sa sortie) se parcourent librement ; dépasser leurs bornes mène au cran voisin.
+// jusqu'à la scène suivante et s'y pose. L'introduction (de l'accueil au dernier mot posé du
+// manifeste) et le tunnel (de son entrée à sa sortie) se parcourent librement ; dépasser leurs
+// bornes mène au cran voisin.
 // Pendant une transition les gestes sont ignorés, et la traîne d'inertie d'un pavé tactile ne
 // compte pas comme un nouveau geste. Menu et liens : saut
 // direct (fondu au-delà d'un cran). Champ de saisie actif : défilement natif (clavier virtuel).
 // Lenis verrouillé (`lock`) bloque molette et toucher sans gêner le défilement programmé.
 
-type StopKind = 'hero' | 'manifesto' | 'recipe' | 'tunnel' | 'universe' | 'contact' | 'footer';
+type StopKind = 'intro' | 'recipe' | 'tunnel' | 'universe' | 'contact' | 'footer';
 type Cause = 'gesture' | 'key' | 'link' | 'focus' | 'align';
 
 interface Stop {
@@ -29,6 +30,15 @@ interface Stop {
   /** Transition depuis le cran précédent : durée (s) et courbe. */
   duration: number;
   easing: (t: number) => number;
+  /** Repères d'une plage libre (sections qu'elle contient) : position et titre visés par un lien. */
+  marks?: Record<string, Mark>;
+  /** Lissage de la molette (lerp de Lenis) dans la plage libre ; celui par défaut sinon. */
+  lerp?: number;
+}
+
+interface Mark {
+  y: number;
+  title: string;
 }
 
 /** Mot posé au-dessus de la fiole : milieu de sa pause (progression locale du mot). */
@@ -53,10 +63,10 @@ const SPACE_OWNER =
 const ARROW_OWNER =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=slider], [role=spinbutton], [role=radio], [role=listbox], [role=option], [role=menu], [role=menuitem], [role=tablist], [role=tab]';
 
-/** Section → cran (le manifeste mène à son premier mot posé). */
+/** Section → cran (accueil et manifeste partagent l'introduction ; repères : `marks`). */
 const SECTION_STOP: Record<string, StopKind> = {
-  top: 'hero',
-  manifeste: 'manifesto',
+  top: 'intro',
+  manifeste: 'intro',
   recette: 'recipe',
   tunnel: 'tunnel',
   univers: 'universe',
@@ -80,37 +90,48 @@ function buildStops(): Stop[] {
     end: number,
     title: string | null,
     duration: number,
-    easing: (t: number) => number = easeInOutCubic,
+    extra: Partial<Pick<Stop, 'easing' | 'marks' | 'lerp'>> = {},
   ) => {
     const from = clamp(start, 0, max);
-    list.push({ kind, start: from, end: clamp(end, from, max), title, duration, easing });
+    list.push({ kind, start: from, end: clamp(end, from, max), title, duration, easing: easeInOutCubic, ...extra });
   };
   const section = (id: string) => {
     const element = document.getElementById(id);
     return element ? { top: element.getBoundingClientRect().top + window.scrollY, height: element.offsetHeight } : null;
   };
 
-  add('hero', 0, 0, 'hero-title', 0);
+  // Introduction libre : de l'accueil au dernier mot posé du manifeste (aucun cran sur les mots)
   const manifesto = section('manifeste');
-  if (manifesto) {
-    // Défilement libre entre les mots : du premier posé au dernier posé
-    const wordY = (index: number) => manifesto.top + ((index + WORD_REST) * vh * MANIFESTO_VH_PER_WORD) / 100;
-    add('manifesto', wordY(0), wordY(MANIFESTO_WORDS.length - 1), 'manifeste-title', tuning.manifesto);
-  }
+  const wordY = (index: number) =>
+    manifesto ? manifesto.top + ((index + WORD_REST) * vh * MANIFESTO_VH_PER_WORD) / 100 : 0;
+  add('intro', 0, wordY(MANIFESTO_WORDS.length - 1), 'hero-title', tuning.intro, {
+    marks: {
+      top: { y: 0, title: 'hero-title' },
+      // Lien vers le manifeste : son premier mot posé
+      ...(manifesto ? { manifeste: { y: wordY(0), title: 'manifeste-title' } } : {}),
+    },
+    lerp: tuning.introLerp,
+  });
   // Recette et contact plus hauts que l'écran (petits écrans) : défilement libre dans la section
   const recipe = section('recette');
   if (recipe) add('recipe', recipe.top, recipe.top + recipe.height - vh, 'recette-title', tuning.recipe);
   const tunnel = section('tunnel');
   if (tunnel) {
     const origin = tunnel.top - vh;
-    add('tunnel', origin + TUNNEL_ENTRY * vh, origin + TUNNEL_EXIT * vh, 'tunnel-title', tuning.tunnel, easeInOutSine);
+    add('tunnel', origin + TUNNEL_ENTRY * vh, origin + TUNNEL_EXIT * vh, 'tunnel-title', tuning.tunnel, {
+      easing: easeInOutSine,
+    });
   }
   const universe = section('univers');
-  if (universe) add('universe', universe.top, universe.top, 'univers-title', tuning.universe, easeInOutSine);
+  if (universe) {
+    add('universe', universe.top, universe.top, 'univers-title', tuning.universe, { easing: easeInOutSine });
+  }
   const contact = section('contact');
   // Le panneau du contact se matérialise pendant la transition (courbe douce, cf. ContactSection)
   if (contact) {
-    add('contact', contact.top, contact.top + contact.height - vh, 'contact-title', tuning.contact, easeInOutSine);
+    add('contact', contact.top, contact.top + contact.height - vh, 'contact-title', tuning.contact, {
+      easing: easeInOutSine,
+    });
   }
   add('footer', max, max, null, tuning.footer);
   // Crans confondus (pied de page déjà visible depuis le contact…) : on garde le premier
@@ -160,11 +181,14 @@ export function initSteps(): () => void {
   const touch = { x: 0, y: 0, armed: false };
 
   const tuning = () => useTuning.getState().steps;
+  const baseLerp = lenis.options.lerp;
 
   /** Gestes bloqués sauf dans une plage libre (ou pendant la saisie d'un champ). */
   const applyLock = () => {
     if (paused || (!moving && isFree(stops[index]))) lenis.unlock();
     else lenis.lock();
+    // Lissage propre à la plage (introduction plus souple) : lu par Lenis à chaque cran de molette
+    lenis.options.lerp = (!moving && !paused && stops[index]?.lerp) || baseLerp;
   };
 
   const jump = (y: number) => lenis.scrollTo(y, { immediate: true, force: true });
@@ -182,19 +206,27 @@ export function initSteps(): () => void {
     }
   };
 
-  /** Va au cran `target`. Depuis le bas, on arrive à la fin d'une plage libre. */
-  function go(target: number, cause: Cause) {
+  /**
+   * Va au cran `target`. Depuis le bas, on arrive à la fin d'une plage libre ; un repère (`mark` :
+   * lien, touche Début) fixe la position et le titre visés dans la plage.
+   */
+  function go(target: number, cause: Cause, mark?: string) {
     stops = buildStops();
     target = clamp(target, 0, stops.length - 1);
     const from = clamp(index, 0, stops.length - 1);
     const destination = stops[target];
+    const spot = mark ? destination.marks?.[mark] : undefined;
     const here = window.scrollY;
-    const y =
-      cause === 'align'
+    const y = spot
+      ? clamp(spot.y, destination.start, destination.end)
+      : cause === 'align'
         ? clamp(here, destination.start, destination.end)
         : target < from
           ? destination.end
           : destination.start;
+    // Titre de la section où l'on se pose (dernier repère atteint, ex. le manifeste depuis la recette)
+    const reached = Object.values(destination.marks ?? {}).filter((m) => m.y <= y + 1);
+    const title = (spot ?? reached.sort((a, b) => b.y - a.y)[0])?.title ?? destination.title;
     const id = ++ticket;
     moving = true;
     index = target;
@@ -215,7 +247,7 @@ export function initSteps(): () => void {
       wheel.spent = true;
       wheel.sum = 0;
       touch.armed = false;
-      if ((cause === 'key' || cause === 'link') && destination.title) focusTitle(destination.title);
+      if ((cause === 'key' || cause === 'link') && title) focusTitle(title);
       if (pendingAlign) {
         pendingAlign = false;
         realign();
@@ -255,13 +287,15 @@ export function initSteps(): () => void {
       return;
     }
     const down = target > from;
+    // Dans une même plage : recalage bref, ou trajet vers un repère (lien) à la durée de la plage
+    const inside = target === from;
     const duration =
-      cause === 'align' || target === from
+      cause === 'align' || (inside && !spot)
         ? ALIGN_DURATION
-        : down
+        : inside || down
           ? destination.duration
           : stops[from].duration * tuning().upFactor;
-    const easing = cause === 'align' || target === from ? easeInOutCubic : down ? destination.easing : stops[from].easing;
+    const easing = cause === 'align' || inside ? easeInOutCubic : down ? destination.easing : stops[from].easing;
     lenis.scrollTo(y, { duration, easing, force: true, onComplete: land });
     watchdog = window.setTimeout(land, (duration + 1) * 1000);
   }
@@ -464,18 +498,20 @@ export function initSteps(): () => void {
     }
     event.preventDefault();
     if (event.repeat || moving) return;
-    if (edge) go(edge === 'first' ? 0 : buildStops().length - 1, 'key');
+    if (edge === 'first') go(0, 'key', 'top');
+    else if (edge) go(buildStops().length - 1, 'key');
     else step(direction, 'key');
   };
 
-  /** Cran d'un élément de la page (section ou pied de page). */
-  const stopOf = (element: Element | null): number | null => {
+  /** Cran d'un élément de la page (section ou pied de page), et sa section (repère éventuel). */
+  const stopOf = (element: Element | null): { target: number; mark: string } | null => {
     const section = element?.closest('section[id], footer');
     if (!section) return null;
     const kind = section.tagName === 'FOOTER' ? 'footer' : SECTION_STOP[section.id];
     if (!kind) return null;
     const found = stops.findIndex((stop) => stop.kind === kind);
-    return found >= 0 ? found : kind === 'footer' ? stops.length - 1 : null;
+    const target = found >= 0 ? found : kind === 'footer' ? stops.length - 1 : -1;
+    return target >= 0 ? { target, mark: section.id } : null;
   };
 
   const onClick = (event: MouseEvent) => {
@@ -487,15 +523,15 @@ export function initSteps(): () => void {
     // Lien d'évitement : comportement natif (le focus passe au contenu)
     if (!id || id === 'contenu') return;
     stops = buildStops();
-    const target = stopOf(document.getElementById(id));
-    if (target === null) return;
+    const found = stopOf(document.getElementById(id));
+    if (!found) return;
     event.preventDefault();
     if (paused) {
       paused = false;
       window.clearTimeout(resumeTimer);
     }
     if (moving) return;
-    go(target, 'link');
+    go(found.target, 'link', found.mark);
   };
 
   const pause = () => {
@@ -514,8 +550,8 @@ export function initSteps(): () => void {
       settle();
     }
     // Tabulation vers une autre scène : le navigateur a déjà sauté, on se pose sur son cran
-    const target = moving ? null : stopOf(event.target as Element);
-    if (target !== null && stops[target].kind !== stops[index]?.kind) go(target, 'focus');
+    const found = moving ? null : stopOf(event.target as Element);
+    if (found && stops[found.target].kind !== stops[index]?.kind) go(found.target, 'focus');
     // Saisie : défilement natif (clavier virtuel) jusqu'à la sortie du champ
     if (field) pause();
   };
@@ -570,6 +606,7 @@ export function initSteps(): () => void {
     gsap.killTweensOf(fade);
     fade.remove();
     delete html.dataset.stepping;
+    lenis.options.lerp = baseLerp;
     lenis.unlock();
   };
 }

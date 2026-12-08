@@ -3,9 +3,33 @@
 /* Sombre : thème choisi, ou espace du tunnel (html[data-space]) */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-space], [data-space] *));
 
+/* Textes (pas les titres) : écriture manuscrite, comme un carnet de laboratoire.
+   Trait fin et étroit : agrandie d'un cran (size-adjust) pour rester lisible aux petites tailles. */
+@font-face {
+  font-family: "Lab Hand";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 116%;
+  src: url("/fonts/give-you-glory-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Lab Hand";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 116%;
+  src: url("/fonts/give-you-glory-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
   --font-display: "Unbounded Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  /* Give You Glory (Kimberly Geswein, OFL), servie depuis public/fonts */
+  --font-sans: "Lab Hand", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
 
   --color-paper: #f8f8f6;
@@ -797,11 +821,18 @@
   }
 
   .field-label {
-    font-size: 0.875rem;
-    line-height: 1.25;
+    font-size: 0.9rem;
+    line-height: 1.2;
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--fg);
+  }
+
+  @media (min-width: 40rem) {
+    .field-label {
+      font-size: 0.95rem;
+      line-height: 1.25;
+    }
   }
 
   .field-legend {
@@ -812,6 +843,12 @@
   .field-optional {
     font-weight: 400;
     color: var(--fg-muted);
+  }
+
+  /* Astérisque des champs requis : celui de l'écriture manuscrite ressemble à un « + » */
+  .field-required {
+    font-family: var(--font-mono);
+    font-weight: 500;
   }
 
   .field-input {
@@ -868,7 +905,7 @@
   }
 
   .field-error {
-    font-size: 0.74rem;
+    font-size: 0.84rem;
     line-height: 1.25;
     font-weight: 500;
     color: var(--danger);
@@ -876,7 +913,7 @@
 
   @media (min-width: 40rem) {
     .field-error {
-      font-size: 0.78rem;
+      font-size: 0.88rem;
     }
   }
 
@@ -904,11 +941,11 @@
     display: inline-flex;
     align-items: center;
     min-height: var(--chip-h);
-    padding: 0 0.75rem;
+    padding: 0 0.6rem;
     border: 1px solid var(--field-border);
     border-radius: 999px;
     background: var(--field-bg);
-    font-size: 0.82rem;
+    font-size: 0.86rem;
     color: var(--fg);
     transition:
       background-color 0.35s var(--ease-glass),
@@ -920,7 +957,7 @@
   @media (min-width: 40rem) {
     .topic-chip span {
       padding: 0 0.9rem;
-      font-size: 0.875rem;
+      font-size: 0.98rem;
     }
   }
 
@@ -954,10 +991,17 @@
 
   .contact-note {
     flex: 1 1 0;
-    max-width: 19rem;
-    font-size: 0.72rem;
-    line-height: 1.35;
+    max-width: 20rem;
+    font-size: 0.78rem;
+    line-height: 1.15;
     color: var(--fg-muted);
+  }
+
+  @media (min-width: 40rem) {
+    .contact-note {
+      font-size: 0.86rem;
+      line-height: 1.25;
+    }
   }
 
   .contact-submit {
