@@ -45,6 +45,8 @@ export const LIQUID_PALETTE = LIQUID_FORMULAS.map((formula) => formula.color);
  */
 export const LOADER = {
   word: 'Labo',
+  /** Couleur du liquide (formule « Violet ultra ») ; teintes profonde et claire dérivées comme dans la fiole. */
+  liquid: LIQUID_FORMULAS[4].color,
   /** Durée minimale d'un remplissage complet (s) : même en cache, on voit le liquide monter. */
   minFill: 1.9,
   /** Poursuite de la progression réelle (par seconde). */

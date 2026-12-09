@@ -1,7 +1,7 @@
 'use client';
 
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
-import { LIQUID_FORMULAS, LOADER } from '@/config/experience';
+import { LOADER } from '@/config/experience';
 import { shadeHex } from '@/lib/oklch';
 import { useLab } from '@/store/useLab';
 
@@ -13,8 +13,8 @@ const SEGMENTS = 64;
 const FALLBACK_BOX = { left: 6, right: 320, top: -77, bottom: 2 };
 const VIEW_PAD = 2;
 
-// Liquide de l'accueil, avec ses teintes profonde et claire (mêmes décalages que la fiole)
-const LIQUID = LIQUID_FORMULAS[0].color;
+// Liquide du chargement, avec ses teintes profonde et claire (mêmes décalages que la fiole)
+const LIQUID = LOADER.liquid;
 const PALETTE = {
   '--liquid': LIQUID,
   '--liquid-deep': shadeHex(LIQUID, -0.14, 0.02),
