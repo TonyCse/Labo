@@ -40,6 +40,22 @@ export function mixOklch(colors: readonly string[], weights?: readonly number[])
   return formatHex(toRgb(mixed) as Rgb);
 }
 
+/**
+ * Variante d'une couleur en OKLCH (décalage de luminance et de chroma), en hexadécimal : mêmes teintes
+ * profonde et claire que le liquide de la fiole (`shadeOklch` de `colors.ts`, qui dépend de three).
+ */
+export function shadeHex(css: string, deltaL: number, deltaC = 0): string {
+  const c = toOklch(css);
+  if (!c) return css;
+  const shaded = clampToSrgb({
+    mode: 'oklch',
+    l: Math.min(Math.max(c.l + deltaL, 0), 1),
+    c: Math.max(c.c + deltaC, 0),
+    h: c.h ?? 0,
+  });
+  return formatHex(toRgb(shaded) as Rgb);
+}
+
 /** Nom évocateur d'une couleur, d'après sa teinte OKLCH (étiquette de la formule). */
 const HUE_NAMES: readonly [maxHue: number, name: string][] = [
   [20, 'Framboise'],

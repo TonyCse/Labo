@@ -2122,6 +2122,114 @@
   }
 }
 
+/* Chargement : le mot se remplit du liquide de la fiole, puis plonge vers l'écran (ui/Loader.tsx) */
+@layer components {
+  .lab-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    /* Le fond part une fois le mot lancé : on le voit d'abord plonger sur le fond uni */
+    transition: opacity calc(var(--loader-exit, 1.2s) * 0.5) var(--ease-glass) calc(var(--loader-exit, 1.2s) * 0.45);
+  }
+
+  .lab-loader--exit {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Largeur du mot : l'étiquette passe à la ligne plutôt que de le décentrer */
+  .lab-loader__stage {
+    display: flex;
+    width: min(84vw, 46rem);
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.75rem;
+  }
+
+  .lab-loader__word {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    opacity: 0;
+    transform-origin: 50% 55%;
+    transition:
+      opacity 0.5s var(--ease-glass),
+      transform var(--loader-exit, 1.2s) cubic-bezier(0.5, 0, 0.75, 0.2);
+  }
+
+  .lab-loader[data-measured] .lab-loader__word {
+    opacity: 1;
+  }
+
+  .lab-loader--exit .lab-loader__word {
+    opacity: 0;
+    transform: scale(var(--loader-zoom, 7));
+    transition:
+      opacity calc(var(--loader-exit, 1.2s) * 0.45) ease-in calc(var(--loader-exit, 1.2s) * 0.4),
+      transform var(--loader-exit, 1.2s) cubic-bezier(0.5, 0, 0.75, 0.2);
+  }
+
+  /* Sombre : le liquide luit, comme dans la fiole */
+  [data-theme='dark'] .lab-loader__word {
+    filter: drop-shadow(0 0 0.7rem color-mix(in srgb, var(--liquid) 45%, transparent));
+  }
+
+  .lab-loader__glyphs {
+    font-family: var(--font-display);
+    font-size: 100px;
+    font-weight: 800;
+    letter-spacing: 0;
+  }
+
+  .lab-loader__empty {
+    fill: color-mix(in srgb, var(--fg) 9%, transparent);
+  }
+
+  /* Surface vue d'en haut (bord lointain), plus claire que le volume */
+  .lab-loader__cap {
+    fill: color-mix(in oklab, var(--liquid) 55%, var(--liquid-light));
+  }
+
+  /* Ménisque : liseré lumineux le long de la surface */
+  .lab-loader__rim {
+    fill: none;
+    stroke: color-mix(in oklab, var(--liquid-light) 60%, white);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+  }
+
+  .lab-loader__bubbles circle {
+    fill: rgb(255 255 255 / 0.35);
+    stroke: color-mix(in oklab, var(--liquid-light) 40%, white);
+    stroke-width: 0.6;
+  }
+
+  .lab-loader__label {
+    margin: 0;
+    text-align: right;
+    transition: opacity 0.3s var(--ease-glass);
+  }
+
+  .lab-loader__percent {
+    white-space: nowrap;
+    color: var(--fg);
+  }
+
+  .lab-loader--exit .lab-loader__label {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lab-loader--exit .lab-loader__word {
+      transform: none;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

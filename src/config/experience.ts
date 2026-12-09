@@ -39,6 +39,31 @@ export const LIQUID_FORMULAS = [
 export const LIQUID_PALETTE = LIQUID_FORMULAS.map((formula) => formula.color);
 
 /**
+ * Chargement : le mot « Labo » se remplit du liquide de l'accueil (dégradé, surface vue d'en haut, ménisque,
+ * bulles, volutes), au rythme de la progression réelle ; plein, il plonge vers l'écran et la scène apparaît.
+ * Hors Leva (il est parti avant que le panneau ne charge).
+ */
+export const LOADER = {
+  word: 'Labo',
+  /** Durée minimale d'un remplissage complet (s) : même en cache, on voit le liquide monter. */
+  minFill: 1.9,
+  /** Poursuite de la progression réelle (par seconde). */
+  follow: 3.5,
+  /** Vagues : amplitude au repos et supplément pendant la montée (parts de la hauteur du mot), vitesse. */
+  wave: 0.03,
+  slosh: 0.07,
+  waveSpeed: 2.2,
+  /** Bulles : nombre, vitesse de montée (hauteurs de mot par seconde), rayon (part de la hauteur). */
+  bubbles: 16,
+  bubbleSpeed: 0.38,
+  bubbleSize: 0.026,
+  /** Sortie : pause une fois plein (s), échelle de la plongée, durée (s). */
+  hold: 0.3,
+  zoom: 7,
+  exit: 1.2,
+} as const;
+
+/**
  * Mots du manifeste (placeholders), couleur que prend le liquide à leur passage et phrase
  * d'accompagnement (texte DOM, lisible par tous). Lettres latines uniquement (police troika).
  */
