@@ -10,11 +10,8 @@ import type { ContactVariantId } from './variants/types';
 const STORAGE_KEY = 'labo:contact-variant';
 export const URL_PARAM = 'contact';
 
-/** Sélecteur visible : variable d'environnement, sinon en développement et sur les previews Vercel. */
-export const SWITCHER_ENABLED =
-  process.env.NEXT_PUBLIC_CONTACT_SWITCHER === 'true' ||
-  (process.env.NEXT_PUBLIC_CONTACT_SWITCHER !== 'false' &&
-    (process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview'));
+/** Sélecteur visible partout, production comprise ; `NEXT_PUBLIC_CONTACT_SWITCHER=false` le masque (au build). */
+export const SWITCHER_ENABLED = process.env.NEXT_PUBLIC_CONTACT_SWITCHER !== 'false';
 
 interface ContactVariantState {
   variant: ContactVariantId;
