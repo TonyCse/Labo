@@ -317,15 +317,12 @@
     background-image: repeating-linear-gradient(to top, var(--fg-faint) 0 1px, transparent 1px 5%);
   }
 
+  /* Mots en attente : couleur atténuée mais opaque (contraste ≥ 4.5:1 : aucune opacité sur un texte) */
   .manifesto-gauge-label {
-    opacity: 0.5;
-    transition:
-      opacity 0.5s var(--ease-glass),
-      color 0.5s var(--ease-glass);
+    transition: color 0.5s var(--ease-glass);
   }
 
   .manifesto-gauge-label[data-active='true'] {
-    opacity: 1;
     color: var(--fg);
   }
 
@@ -2211,7 +2208,6 @@
   .lab-loader__label {
     margin: 0;
     text-align: right;
-    transition: opacity 0.3s var(--ease-glass);
   }
 
   .lab-loader__percent {
@@ -2219,8 +2215,9 @@
     color: var(--fg);
   }
 
+  /* Part d'un coup quand le mot plonge : un texte en fondu passe sous 4.5:1 de contraste */
   .lab-loader--exit .lab-loader__label {
-    opacity: 0;
+    visibility: hidden;
   }
 
   @media (prefers-reduced-motion: reduce) {
