@@ -134,6 +134,7 @@ export function Bubbles() {
       uCenter: { value: new THREE.Vector3() },
       uTilt: { value: new THREE.Vector2() },
       uRipple: { value: 0 },
+      uSwell: { value: 0 },
       uClock: { value: 0 },
       uFoamClock: { value: 0 },
       uActive: { value: 1 / 3 },
@@ -153,7 +154,7 @@ export function Bubbles() {
     const reduced = useLab.getState().reducedMotion;
     const boil = flaskRuntime.boil;
     const burst = flaskRuntime.burst;
-    // L'ébullition multiplie le nombre de bulles actives (×3) et accélère leur montée
+    // Au repos, quelques bulles ; l'ébullition les met toutes en route et accélère leur montée
     const speed = b.speed * (1 + boil * (b.boilSpeed - 1)) * (1 + burst * 1.5) * (reduced ? 0.35 : 1);
     flaskRuntime.bubbleClock += dt * speed;
     flaskRuntime.foamClock += dt * (1 + boil * 2);
@@ -163,10 +164,11 @@ export function Bubbles() {
     u.uCenter.value.copy(flaskRuntime.ballCenter);
     u.uTilt.value.copy(flaskRuntime.tilt);
     u.uRipple.value = flaskRuntime.ripple;
+    u.uSwell.value = flaskRuntime.swell;
     u.uClock.value = flaskRuntime.bubbleClock;
     u.uFoamClock.value = flaskRuntime.foamClock;
-    u.uActive.value = (1 + boil * (b.boilMultiplier - 1)) / b.boilMultiplier + burst * 0.6;
-    u.uFoamActive.value = 0.3 + boil * 0.7 + burst * 0.5;
+    u.uActive.value = THREE.MathUtils.lerp(b.rest, 1, boil) + burst * 0.6;
+    u.uFoamActive.value = b.restFoam + boil * 0.7 + burst * 0.5;
     u.uSize.value = b.size;
     u.uFoamSize.value = b.foamSize;
     u.uRadius.value = FLASK.ball.innerRadius * tuning.liquid.radiusRatio - 0.01;

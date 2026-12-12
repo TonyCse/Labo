@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 
 // Le MeshTransmissionMaterial re-rend la scène dans un FBO en remplaçant le matériau
 // de la fiole par un DiscardMaterial. Les objets posés devant le verre (graduations,
@@ -10,9 +10,14 @@ export const glassPass: { mesh: THREE.Mesh | null; material: THREE.Material | nu
   material: null,
 };
 
-/** Vrai pendant les passes de rendu internes du verre (FBO de transmission). */
+/**
+ * Vrai pendant les passes de rendu internes du verre (FBO de transmission) : verre remplacé par
+ * le DiscardMaterial, ou dessiné en faces arrière dans le FBO principal (option `backside`).
+ */
 export function isGlassPass(): boolean {
-  return glassPass.mesh !== null && glassPass.material !== null && glassPass.mesh.material !== glassPass.material;
+  const { mesh, material } = glassPass;
+  if (mesh === null || material === null) return false;
+  return mesh.material !== material || material.side === THREE.BackSide;
 }
 
 type UniformMaterial = THREE.Material & {

@@ -8,16 +8,17 @@ import { FLASK_OUTER_PROFILE } from './flask.constants';
 import { flaskRuntime } from './flaskRuntime';
 import { flagGlassPass } from './glassPass';
 
-// Graduations gravées (moodboard) : traits horizontaux sur l'avant gauche du ballon.
-// Trait clair + filet sombre décalé dessous : lisible sur le liquide comme sur le fond blanc.
+// Graduations émaillées (maquette v2) : traits blancs alignés à gauche sur l'avant gauche du
+// ballon, longs et courts en alternance, sans montant. Léger relief : liseré clair en haut du
+// trait, ombre portée fine dessous (lisible sur le liquide comme sur le fond clair).
 
-const Y_MIN = -0.42;
-const PITCH = 0.076;
+const Y_MIN = -0.4;
+const PITCH = 0.074;
 const MARKS = 10;
 const PHI_START = -1.0;
 const PHI_LENGTH = 0.62;
-/** Abscisse angulaire du montant vertical (bord droit de la bande). */
-const PHI_SPINE = PHI_START + PHI_LENGTH - 0.028;
+/** Abscisse angulaire où commencent les traits (bord gauche). */
+const PHI_LEFT = PHI_START + 0.1;
 const Y_TOP = Y_MIN + PITCH * MARKS;
 
 const f = (n: number) => n.toFixed(4);
@@ -51,20 +52,21 @@ void main() {
   float k = clamp(floor((y - ${f(Y_MIN)}) / ${f(PITCH)} + 0.5), 0.0, ${f(MARKS)});
   float c = ${f(Y_MIN)} + k * ${f(PITCH)};
   bool major = mod(k, 2.0) < 0.5;
-  // Traits alignes sur le montant, plus longs pour les graduations principales
-  float len = major ? 0.42 : 0.2;
-  float span = smoothstep(${f(PHI_SPINE)} - len - 0.004, ${f(PHI_SPINE)} - len, phi)
-    * (1.0 - smoothstep(${f(PHI_SPINE)} - 0.002, ${f(PHI_SPINE)} + 0.002, phi));
-  float w = major ? 0.0032 : 0.0024;
+  // Traits alignes a gauche, plus longs pour les graduations principales
+  float len = major ? 0.3 : 0.17;
+  float aa = fwidth(phi) * 1.2;
+  float span = smoothstep(${f(PHI_LEFT)} - aa, ${f(PHI_LEFT)} + aa, phi)
+    * (1.0 - smoothstep(${f(PHI_LEFT)} + len - aa, ${f(PHI_LEFT)} + len + aa, phi));
+  float w = major ? 0.0034 : 0.0027;
   float mark = hline(y, c, w) * span;
-  float shadow = hline(y, c - 0.0062, w * 0.8) * span;
-  float spine = (1.0 - smoothstep(0.0, fwidth(phi) * 1.5, abs(phi - ${f(PHI_SPINE)})))
-    * step(${f(Y_MIN)} - 0.004, y) * step(y, ${f(Y_TOP)} + 0.004);
-  mark = max(mark, spine * 0.8);
-  vec3 lightCol = mix(vec3(1.0), uCyan * 1.6, uTheme);
+  // Relief de l'email : lisere clair au-dessus, ombre fine dessous
+  float rim = hline(y, c + w * 0.7, w * 0.35) * span;
+  float shadow = hline(y, c - w - 0.0026, w * 0.6) * span;
+  vec3 enamel = mix(vec3(0.94), uCyan * 1.6, uTheme);
+  vec3 col = mix(enamel, vec3(1.0), rim * (1.0 - uTheme));
   float a = mark * uOpacity;
-  float sa = shadow * uOpacity * 0.32 * (1.0 - uTheme);
-  vec3 col = mix(uInk, lightCol, a / max(a + sa, 1e-4));
+  float sa = shadow * uOpacity * 0.28 * (1.0 - uTheme);
+  col = mix(uInk, col, a / max(a + sa, 1e-4));
   gl_FragColor = vec4(col, clamp(a + sa, 0.0, 1.0));
   #include <colorspace_fragment>
 }`;

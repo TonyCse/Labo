@@ -6,7 +6,13 @@ import { useTuning } from '@/store/useTuning';
 import { FLASK } from './flask.constants';
 import { createLiquidGeometry } from './flask.geometry';
 import { flaskRuntime } from './flaskRuntime';
-import { LIQUID_CSM_FRAGMENT, LIQUID_CSM_VERTEX, LIQUID_FRAGMENT, LIQUID_VERTEX } from './shaders/liquid';
+import {
+  LIQUID_ABSORB_FRAGMENT,
+  LIQUID_CSM_FRAGMENT,
+  LIQUID_CSM_VERTEX,
+  LIQUID_LIGHT_FRAGMENT,
+  LIQUID_VERTEX,
+} from './shaders/liquid';
 
 /** Hauteur max du volume (le niveau pourra monter dans le col à la scène 3). */
 const LIQUID_TOP_Y = FLASK.neck.baseY + 0.3;
@@ -18,6 +24,7 @@ export function createLiquidUniforms() {
     uCenter: { value: new THREE.Vector3() },
     uTilt: { value: new THREE.Vector2() },
     uRipple: { value: 0 },
+    uSwell: { value: 0 },
     uColor: { value: new THREE.Color() },
     uDeep: { value: new THREE.Color() },
     uLight: { value: new THREE.Color() },
@@ -29,19 +36,35 @@ export function createLiquidUniforms() {
     uNoiseScale: { value: 3.2 },
     uNoiseStrength: { value: 0.08 },
     uTheme: { value: 0 },
+    uDensity: { value: 1 },
+    uRefThickness: { value: 0.6 },
+    uAxis: { value: new THREE.Vector3(0, 1, 0) },
+    uNeckRadius: { value: FLASK.neck.innerRadius as number },
+    uNeckBase: { value: FLASK.neck.junctionY as number },
+    uEnv: { value: null as THREE.Texture | null },
+    uEnvIntensity: { value: 1 },
+    uScatter: { value: 0.3 },
+    uGlow: { value: 1.7 },
+    uCaustics: { value: 0.3 },
+    uFocus: { value: 0.2 },
+    uSpecular: { value: 1 },
+    uRim: { value: 0.6 },
+    uBandShade: { value: 0.7 },
+    uBandDepth: { value: 0.4 },
   };
 }
 
 export type LiquidUniforms = ReturnType<typeof createLiquidUniforms>;
 
 /** Recopie l'état runtime (surface, couleurs, thème) dans les uniforms du liquide. */
-export function syncLiquidUniforms(u: LiquidUniforms, time: number) {
+export function syncLiquidUniforms(u: LiquidUniforms, time: number, environment: THREE.Texture | null) {
   const tuning = useTuning.getState().liquid;
   u.uTime.value = time;
   u.uSurfaceY.value = flaskRuntime.surfaceY;
   u.uCenter.value.copy(flaskRuntime.ballCenter);
   u.uTilt.value.copy(flaskRuntime.tilt);
   u.uRipple.value = flaskRuntime.ripple;
+  u.uSwell.value = flaskRuntime.swell;
   u.uColor.value.copy(flaskRuntime.color);
   u.uDeep.value.copy(flaskRuntime.colorDeep);
   u.uLight.value.copy(flaskRuntime.colorLight);
@@ -51,6 +74,22 @@ export function syncLiquidUniforms(u: LiquidUniforms, time: number) {
   const reveal = 1 - flaskRuntime.wordOverlap * words.liquidReveal;
   const water = 1 - flaskRuntime.water * (1 - recipe.waterOpacity);
   u.uOpacity.value = tuning.opacity * reveal * water;
+  u.uDensity.value = tuning.density * reveal * water;
+  u.uRefThickness.value = tuning.refThickness;
+  u.uScatter.value = tuning.scatter;
+  u.uEnvIntensity.value = tuning.envIntensity;
+  u.uGlow.value = tuning.glow;
+  u.uCaustics.value = tuning.caustics * (1 - flaskRuntime.water * 0.6);
+  u.uFocus.value = tuning.focus;
+  u.uSpecular.value = tuning.specular;
+  u.uRim.value = tuning.rim;
+  u.uBandShade.value = tuning.bandShade;
+  u.uBandDepth.value = tuning.bandDepth;
+  u.uEnv.value = environment;
+  // Axe du col (la fiole s'incline, la surface reste horizontale)
+  u.uAxis.value.setFromMatrixColumn(flaskRuntime.matrix, 1).normalize();
+  const margin = (1 - tuning.radiusRatio) * FLASK.ball.innerRadius;
+  u.uNeckRadius.value = FLASK.neck.innerRadius - margin;
   u.uFresnelPower.value = tuning.fresnelPower;
   u.uMeniscusWidth.value = tuning.meniscusWidth;
   u.uMeniscusIntensity.value = tuning.meniscusIntensity;
@@ -60,35 +99,34 @@ export function syncLiquidUniforms(u: LiquidUniforms, time: number) {
 }
 
 function ShaderLiquid({ geometry, uniforms }: { geometry: THREE.BufferGeometry; uniforms: LiquidUniforms }) {
-  // Deux matériaux, un seul objet uniforms partagé (créés ici pour garder la même référence)
-  const [back, front] = useMemo(
-    () =>
-      [THREE.BackSide, THREE.FrontSide].map(
-        (side) =>
-          new THREE.ShaderMaterial({
-            vertexShader: LIQUID_VERTEX,
-            fragmentShader: LIQUID_FRAGMENT,
-            uniforms,
-            side,
-            transparent: true,
-            depthWrite: false,
-          }),
-      ),
-    [uniforms],
-  );
+  // Deux passes sur les faces arrière, un seul objet uniforms partagé : absorption (fond × T) puis lumière
+  const [absorb, light] = useMemo(() => {
+    const common = { vertexShader: LIQUID_VERTEX, uniforms, side: THREE.BackSide, transparent: true, depthWrite: false };
+    return [
+      new THREE.ShaderMaterial({
+        ...common,
+        fragmentShader: LIQUID_ABSORB_FRAGMENT,
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.AddEquation,
+        blendSrc: THREE.ZeroFactor,
+        blendDst: THREE.SrcColorFactor,
+        blendSrcAlpha: THREE.ZeroFactor,
+        blendDstAlpha: THREE.OneFactor,
+      }),
+      new THREE.ShaderMaterial({ ...common, fragmentShader: LIQUID_LIGHT_FRAGMENT, blending: THREE.AdditiveBlending }),
+    ];
+  }, [uniforms]);
   useEffect(
     () => () => {
-      back.dispose();
-      front.dispose();
+      absorb.dispose();
+      light.dispose();
     },
-    [back, front],
+    [absorb, light],
   );
   return (
     <>
-      {/* Passe 1 : faces arrière (fond + couvercle) */}
-      <mesh geometry={geometry} material={back} renderOrder={1} />
-      {/* Passe 2 : faces avant (paroi proche, ménisque) */}
-      <mesh geometry={geometry} material={front} renderOrder={3} />
+      <mesh geometry={geometry} material={absorb} renderOrder={1} />
+      <mesh geometry={geometry} material={light} renderOrder={2} />
     </>
   );
 }
@@ -130,7 +168,7 @@ export function Liquid() {
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const uniforms = useMemo(() => createLiquidUniforms(), []);
-  useFrame((state) => syncLiquidUniforms(uniforms, state.clock.elapsedTime), -1);
+  useFrame((state) => syncLiquidUniforms(uniforms, state.clock.elapsedTime, state.scene.environment), -1);
 
   return (
     <>

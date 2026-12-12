@@ -22,10 +22,18 @@ export function FormulaLabel() {
   );
 }
 
-/** Alternative clavier / lecteur d'écran au clic sur la fiole. */
+/**
+ * Alternative clavier / lecteur d'écran au clic sur la fiole : invisible, elle n'apparaît qu'au
+ * focus clavier (pas de bouton « Secouer » à l'écran, v2).
+ */
 export function ShakeButton() {
   return (
-    <GlassButton refract onClick={() => useLab.getState().shakeFlask()} aria-label="Secouer la fiole et changer de formule">
+    <GlassButton
+      refract
+      className="sr-only focus-visible:not-sr-only"
+      onClick={() => useLab.getState().shakeFlask()}
+      aria-label="Secouer la fiole et changer de formule"
+    >
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
           d="M2 9.5c1.6-3 3.4-3 5 0s3.4 3 5 0M2 5c1.6-3 3.4-3 5 0s3.4 3 5 0"

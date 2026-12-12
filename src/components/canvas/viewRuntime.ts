@@ -11,6 +11,8 @@ export const viewRuntime = {
   /** 0 paysage → 1 portrait. */
   portrait: 0,
   tanHalfFov: Math.tan((30 * Math.PI) / 360),
+  /** Tangente de la plongée de la caméra (0 = regard horizontal). */
+  pitch: 0,
 };
 
 /**

@@ -186,6 +186,8 @@ export interface QualityPreset {
   /** Occlusion ambiante N8AO (contacts entre objets). */
   ao: boolean;
   auroraScale: number;
+  /** Fond remué par le curseur (fluide de l'aurora). */
+  smoke: boolean;
   stars: number;
   /** Simulation de fluide de l'explosion : résolution de la grille, de la teinture, itérations de pression. */
   fluidSim: number;
@@ -218,6 +220,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     multisampling: 4,
     ao: true,
     auroraScale: 0.3,
+    smoke: true,
     stars: 1400,
     fluidSim: 128,
     fluidDye: 768,
@@ -243,6 +246,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     multisampling: 2,
     ao: true,
     auroraScale: 0.25,
+    smoke: true,
     stars: 900,
     fluidSim: 112,
     fluidDye: 512,
@@ -268,6 +272,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     multisampling: 0,
     ao: false,
     auroraScale: 0.2,
+    smoke: false,
     stars: 500,
     fluidSim: 80,
     fluidDye: 320,
@@ -296,9 +301,11 @@ export const TUNING_DEFAULTS = {
     /** Écran portrait : fiole plus petite et remontée (parts de la hauteur d'écran) pour libérer le bas au texte. */
     portraitFillHeight: 0.44,
     portraitLift: 0.17,
+    /** Plongée de la caméra dans le labo (degrés) : la surface du liquide et la lèvre se lisent d'en haut. */
+    elevation: 8,
   },
   float: {
-    bobAmplitude: 0.07,
+    bobAmplitude: 0.045,
     bobSpeed: 0.5,
     swayAmplitude: 0.045,
     swaySpeed: 0.33,
@@ -307,23 +314,31 @@ export const TUNING_DEFAULTS = {
     hoverLean: 0.22,
   },
   glass: {
-    thickness: 0.38,
+    /** Épaisseur de la lentille simulée : faible, la paroi est fine et le liquide se lit sans détour. */
+    thickness: 0.1,
     /** 0 = verre cristallin ; toute rugosité étire la réfraction (flou ∝ rugosité^0,33). */
     roughness: 0,
     ior: 1.47,
     chromaticAberration: 0.05,
-    anisotropicBlur: 0.08,
-    distortion: 0.06,
+    anisotropicBlur: 0.02,
+    distortion: 0.01,
     distortionScale: 0.5,
-    temporalDistortion: 0.06,
-    backside: false,
-    backsideThickness: 0.12,
+    temporalDistortion: 0.02,
+    /** Faces arrière réfractées aussi : double paroi lisible, contours intérieurs. */
+    backside: true,
+    backsideThickness: 0.3,
     envMapIntensity: 1.15,
-    clearcoat: 0.6,
+    clearcoat: 0,
     attenuationColor: '#eef4ff',
     attenuationDistance: 3,
     /** Supplément d'aberration chromatique au survol. */
     hoverAberration: 0.07,
+    /** Lèvre roulée du col : rayon de l'anneau, rayon du boudin, hauteur (unités scène). */
+    lipRadius: 0.178,
+    lipTube: 0.03,
+    lipY: 1.362,
+    /** Micro-traces sur la paroi (doigts, essuyages, poussières), à peine visibles. */
+    traces: 0.7,
   },
   liquid: {
     variant: 'shader' as LiquidVariant,
@@ -337,6 +352,27 @@ export const TUNING_DEFAULTS = {
     colorDuration: 1.2,
     noiseScale: 3.2,
     noiseStrength: 0.08,
+    /**
+     * Translucidité (variante A) : densité d'absorption, épaisseur à laquelle la transmittance vaut
+     * la couleur du liquide, diffusion interne, reflets du studio sur la surface, lueur en sombre,
+     * caustiques sur la paroi du fond, foyer lumineux au fond du ballon, éclat des crêtes.
+     */
+    density: 1,
+    refThickness: 0.75,
+    scatter: 0.12,
+    envIntensity: 1,
+    glow: 1.7,
+    caustics: 0.15,
+    focus: 1.6,
+    specular: 3,
+    /** Assombrissement doré du bord du liquide, là où le regard rase la paroi. */
+    rim: 1,
+    /**
+     * Nappe vue d'en haut : part de lumière transmise (le regard plonge vers le fond, plus sombre) et
+     * épaisseur traversée retenue (unités scène) : la nappe reste dorée.
+     */
+    bandShade: 0.9,
+    bandDepth: 0.8,
   },
   wobble: {
     /** Fréquence propre (Hz) et taux d'amortissement du ballottement. */
@@ -345,15 +381,20 @@ export const TUNING_DEFAULTS = {
     accelerationGain: 0.085,
     maxTilt: 0.34,
     clickImpulse: 1.6,
-    ripple: 0.0035,
+    ripple: 0.0008,
     boilRipple: 0.011,
+    /** Houle de la surface au repos (grandes vagues lentes, unités scène). */
+    swell: 0.03,
   },
   bubbles: {
     speed: 0.32,
-    size: 0.02,
-    boilMultiplier: 3,
+    size: 0.018,
+    /** Part des bulles actives au repos (petites et rares) ; à l'ébullition, toutes montent. */
+    rest: 0.07,
     boilSpeed: 1.8,
     foamSize: 0.013,
+    /** Mousse au repos (collerette le long de la paroi) ; elle vient avec l'ébullition. */
+    restFoam: 0,
   },
   vapor: {
     rate: 16,
@@ -367,6 +408,9 @@ export const TUNING_DEFAULTS = {
   aurora: {
     /** Durée d'un cycle (s). */
     cycle: 52,
+    /** Respiration des halos : variation de leur rayon (part) et période (s). */
+    breath: 0.14,
+    breathPeriod: 14,
     scale: 1.35,
     warp: 0.38,
     /** Part de blanc (0–1) et intensité des halos. */
@@ -375,19 +419,45 @@ export const TUNING_DEFAULTS = {
     liquidHalo: 0.5,
     pointerParallax: 0.025,
   },
+  smoke: {
+    /**
+     * Fond remué par le curseur comme une fumée : fluide 2D (grille `sim`, champ de décalage `dye`)
+     * dont le champ advecte les coordonnées de l'aurora ; les volutes se referment lentement.
+     * Force du geste (1 = suit la vitesse du curseur), rayon de la touche, tourbillons, amortissement
+     * de la vitesse, retour au repos des volutes (1/s), ampleur affichée, couleurs ravivées.
+     */
+    enabled: true,
+    force: 0.45,
+    radius: 0.3,
+    curl: 24,
+    velocityDissipation: 0.9,
+    relax: 0.4,
+    amount: 1,
+    wisp: 0.3,
+    sim: 128,
+    dye: 256,
+    iterations: 12,
+  },
   caustic: {
-    /** Opacité de l'ombre portée, intensité de la caustique colorée. */
-    opacity: 0.3,
-    strength: 0.9,
-    /** Rayon de l'ombre (unités scène), part floue du bord, écart sous la fiole. */
-    radius: 0.66,
-    softness: 0.45,
-    gap: 0.16,
+    /**
+     * Opacité de l'ombre portée, de l'ombre de contact (sous le fond, elle s'efface quand la fiole
+     * décolle), intensité de la flaque dorée et de son réseau de lignes.
+     */
+    opacity: 0.32,
+    contact: 0.4,
+    strength: 0.8,
+    lines: 0.75,
+    /** Rayon de l'ombre (unités scène), part floue du bord, écart sous la fiole au plus bas du flottement. */
+    radius: 0.62,
+    softness: 0.6,
+    gap: 0.055,
     speed: 0.55,
+    /** Teinte du papier sous la fiole (le filtre doré s'y applique). */
+    floor: '#DCD8D2',
   },
   graduations: {
     enabled: true,
-    opacity: 0.8,
+    opacity: 0.92,
   },
   intro: {
     /** Durée de l'entrée en scène (montée de la fiole puis remplissage). */
@@ -534,14 +604,17 @@ export const TUNING_DEFAULTS = {
     smoothing: 0.3,
   },
   /**
-   * Éclairage d'environnement : HDRI de studio (Poly Haven, CC0) + Lightformers pour les reflets
-   * nets du verre. `hdri` : intensité du studio, `turn` : rotation (tours), `lights` : intensité
-   * des Lightformers.
+   * Éclairage d'environnement : HDRI de studio (Poly Haven, CC0), fenêtres et bandes (Lightformers)
+   * pour les reflets nets, drapeaux noirs pour les bords sombres du verre. `hdri` : intensité du
+   * studio, `turn` : rotation (tours), `lights` : intensité des Lightformers.
    */
   environment: {
-    hdri: 0.55,
-    turn: 0.62,
+    hdri: 0.35,
+    turn: 0,
     lights: 1,
+    /** Fenêtres à carreaux (reflets nets) et opacité des drapeaux noirs (bords sombres du verre). */
+    windows: 10,
+    flags: 1,
     /** Intensité de l'environnement sur les matériaux PBR. */
     intensity: 1,
   },

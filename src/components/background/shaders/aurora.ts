@@ -2,8 +2,9 @@ import { NOISE_GLSL } from './noise';
 
 // Aurora : fond de studio (haut plus clair, bas plus gris : balayage vertical, pas de dégradé
 // radial) et grands halos pastel déformés par domain warping : rose en haut à gauche, vert acide à
-// droite, lavande en bas à droite, accent discret en bas à gauche (maquettes v2). Palette mêlée par
-// univers sur le CPU. Version sombre : tons profonds très discrets.
+// droite, lavande en bas à droite, accent discret en bas à gauche (maquettes v2). Les halos dérivent
+// et respirent (rayon modulé). Palette mêlée par univers sur le CPU. Version sombre : tons profonds
+// très discrets. Le curseur remue le tout (fluide, cf. Aurora.tsx).
 // Rendue en basse résolution dans une render target, affichée en fond de scène.
 
 export const AURORA_UNIFORMS_GLSL = /* glsl */ `
@@ -29,6 +30,8 @@ uniform vec3 uDeepTeal;
 uniform vec3 uDeepMagenta;
 uniform vec3 uLiquid;
 uniform float uLiquidHalo;
+uniform float uBreath;
+uniform float uBreathPeriod;
 `;
 
 export const AURORA_GLSL = /* glsl */ `
@@ -59,11 +62,14 @@ vec3 auroraColor(vec2 uv) {
   vec2 c5 = vec2(0.12 * sin(t * 0.5), -0.06 + 0.1 * cos(t * 0.6));
 
   float r = uScale;
+  // Respiration : chaque halo enfle et se resserre lentement, a son propre rythme
+  float bt = uTime * 6.2831853 / uBreathPeriod;
+  vec4 breath = 1.0 + uBreath * sin(vec4(bt, bt * 0.83 + 1.9, bt * 1.17 + 3.7, bt * 0.71 + 5.1));
   float k = (1.0 - uWhiteness) * 4.2 * uIntensity;
-  float h1 = halo(w, c1, 0.42 * r);
-  float h2 = halo(w, c2, 0.36 * r);
-  float h3 = halo(w, c3, 0.44 * r);
-  float h4 = halo(w, c4, 0.34 * r);
+  float h1 = halo(w, c1, 0.42 * r * breath.x);
+  float h2 = halo(w, c2, 0.36 * r * breath.y);
+  float h3 = halo(w, c3, 0.44 * r * breath.z);
+  float h4 = halo(w, c4, 0.34 * r * breath.w);
   float h5 = halo(w, c5, 0.31 * r) * uLiquidHalo;
 
   // Clair : balayage de studio puis halos

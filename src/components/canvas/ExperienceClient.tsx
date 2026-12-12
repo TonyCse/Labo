@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
 import { detectQualityTier, prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
 import { useLab } from '@/store/useLab';
+import { useTuning } from '@/store/useTuning';
 
 // three, R3F et la scène ne sont chargés que côté client, dans un chunk séparé.
 const Experience = dynamic(() => import('./Experience'), { ssr: false });
@@ -45,7 +46,11 @@ export function ExperienceClient() {
     const params = new URLSearchParams(window.location.search);
     useLab.setState({ debug: params.has('debug'), quality: detectQualityTier() });
     // Développement : store accessible depuis la console et les tests de capture
-    if (process.env.NODE_ENV !== 'production') (window as Window & { __lab?: typeof useLab }).__lab = useLab;
+    if (process.env.NODE_ENV !== 'production') {
+      const dev = window as Window & { __lab?: typeof useLab; __tuning?: typeof useTuning };
+      dev.__lab = useLab;
+      dev.__tuning = useTuning;
+    }
   }, []);
 
   useEffect(() => {

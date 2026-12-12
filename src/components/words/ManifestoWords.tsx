@@ -94,7 +94,8 @@ export function ManifestoWords() {
 
       const y = reduced ? k.top : wordScreenY(t, k);
       const pop = reduced ? 0 : wordPop(t) * 0.06;
-      mesh.position.set(0, view.targetY + y * height, tuning.depth);
+      // Plongée de la caméra : le centre de l'écran descend au plan des mots (derrière la fiole)
+      mesh.position.set(0, view.targetY + tuning.depth * view.pitch + y * height, tuning.depth);
       mesh.scale.setScalar(scale * (1 + pop));
       mesh.fillOpacity = reduced ? wordReducedOpacity(t) : 1;
       mesh.color = colors.current;

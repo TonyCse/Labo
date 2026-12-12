@@ -3,6 +3,8 @@ import * as THREE from 'three';
 // Fluide incompressible 2D sur GPU (« stable fluids » : advection semi-lagrangienne, confinement
 // de la vorticité, projection par Jacobi), écrit pour three. La teinture est stockée
 // prémultipliée : rgb = couleur × densité, a = densité (couleurs exactes quelle que soit la densité).
+// Mode « offset » : la teinture porte un décalage de coordonnées (rg, en UV) advecté par le
+// courant ; lire une image à uv + décalage la fait tourbillonner (fond remué par le curseur).
 
 const BASE_VS = /* glsl */ `
 uniform vec2 uTexel;
@@ -153,6 +155,21 @@ void main() {
   gl_FragColor = texture2D(uSource, coord) / (1.0 + uDissipation * uDt);
 }`;
 
+// Decalage advecte : D(x) = D(x - v dt) - v dt, puis retour au repos (dissipation)
+const ADVECT_OFFSET_FS = /* glsl */ `
+uniform sampler2D uVelocity;
+uniform sampler2D uSource;
+uniform vec2 uSimTexel;
+uniform float uDt;
+uniform float uDissipation;
+varying vec2 vUv;
+void main() {
+  vec2 shift = uDt * texture2D(uVelocity, vUv).xy * uSimTexel;
+  vec4 d = texture2D(uSource, vUv - shift);
+  d.xy -= shift;
+  gl_FragColor = d / (1.0 + uDissipation * uDt);
+}`;
+
 interface DoubleTarget {
   read: THREE.WebGLRenderTarget;
   write: THREE.WebGLRenderTarget;
@@ -197,6 +214,8 @@ export interface FluidStepParams {
   iterations: number;
   velocityDissipation: number;
   dyeDissipation: number;
+  /** Teinture (défaut) ou décalage de coordonnées advecté. */
+  dyeMode?: 'dye' | 'offset';
 }
 
 function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
@@ -244,6 +263,13 @@ export class FluidSolver {
     pressure: pass(PRESSURE_FS, { uPressure: { value: null }, uDivergence: { value: null } }),
     gradient: pass(GRADIENT_FS, { uPressure: { value: null }, uVelocity: { value: null } }),
     advection: pass(ADVECTION_FS, {
+      uVelocity: { value: null },
+      uSource: { value: null },
+      uSimTexel: { value: new THREE.Vector2() },
+      uDt: { value: 0 },
+      uDissipation: { value: 0 },
+    }),
+    advectOffset: pass(ADVECT_OFFSET_FS, {
       uVelocity: { value: null },
       uSource: { value: null },
       uSimTexel: { value: new THREE.Vector2() },
@@ -340,6 +366,7 @@ export class FluidSolver {
         this.blit(gl, m, this.velocity.write);
         this.velocity.swap();
       }
+      if (amount === 0) return;
       u.uTarget.value = this.dye.read.texture;
       (u.uValue.value as THREE.Vector4).set(color.r * amount, color.g * amount, color.b * amount, amount);
       this.blit(gl, m, this.dye.write);
@@ -390,10 +417,14 @@ export class FluidSolver {
       this.blit(gl, m.advection, this.velocity.write);
       this.velocity.swap();
 
-      a.uVelocity.value = this.velocity.read.texture;
-      a.uSource.value = this.dye.read.texture;
-      a.uDissipation.value = params.dyeDissipation;
-      this.blit(gl, m.advection, this.dye.write);
+      const dye = params.dyeMode === 'offset' ? m.advectOffset : m.advection;
+      const d = dye.uniforms;
+      (d.uSimTexel.value as THREE.Vector2).copy(this.simTexel);
+      d.uDt.value = params.dt;
+      d.uVelocity.value = this.velocity.read.texture;
+      d.uSource.value = this.dye.read.texture;
+      d.uDissipation.value = params.dyeDissipation;
+      this.blit(gl, dye, this.dye.write);
       this.dye.swap();
     });
   }

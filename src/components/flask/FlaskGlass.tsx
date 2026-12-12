@@ -1,7 +1,8 @@
 import { MeshTransmissionMaterial } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { QUALITY_PRESETS } from '@/config/experience';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
@@ -18,6 +19,35 @@ type TransmissionMaterial = THREE.MeshPhysicalMaterial & {
 };
 
 /**
+ * Lèvre roulée du col (maquette v2) : un tore fusionné à la géométrie de la fiole (un seul mesh, un
+ * seul matériau de transmission). Mesures en unités scène ; `y` dans le repère du mesh (décalé par
+ * la quantification du GLB).
+ */
+function withRolledLip(flask: THREE.BufferGeometry, offsetY: number, lip: { radius: number; tube: number; y: number }) {
+  const torus = new THREE.TorusGeometry(lip.radius, lip.tube, 20, 96);
+  torus.rotateX(Math.PI / 2);
+  torus.translate(0, lip.y - offsetY, 0);
+  torus.deleteAttribute('uv');
+  const source = flask.clone();
+  for (const name of Object.keys(source.attributes)) if (name !== 'position' && name !== 'normal') source.deleteAttribute(name);
+  // Les attributs quantifiés du GLB (entiers normalisés) ne se fusionnent pas avec des flottants
+  for (const name of ['position', 'normal'] as const) {
+    const attribute = source.getAttribute(name);
+    if (!(attribute.array instanceof Float32Array)) {
+      const floats = new Float32Array(attribute.count * attribute.itemSize);
+      for (let i = 0; i < attribute.count; i++) {
+        for (let c = 0; c < attribute.itemSize; c++) floats[i * attribute.itemSize + c] = attribute.getComponent(i, c);
+      }
+      source.setAttribute(name, new THREE.BufferAttribute(floats, attribute.itemSize));
+    }
+  }
+  const merged = mergeGeometries([source, torus]);
+  source.dispose();
+  torus.dispose();
+  return merged ?? flask;
+}
+
+/**
  * Le seul MeshTransmissionMaterial de la scène. Il re-rend la scène dans un FBO et la
  * réfracte : aurora, liquide, bulles et (au scroll) les mots.
  */
@@ -26,6 +56,9 @@ export function FlaskGlass() {
   const quality = useLab((s) => s.quality);
   const preset = QUALITY_PRESETS[quality];
   const glass = useTuning((s) => s.glass);
+  const lip = useMemo(() => ({ radius: glass.lipRadius, tube: glass.lipTube, y: glass.lipY }), [glass.lipRadius, glass.lipTube, glass.lipY]);
+  const geometry = useMemo(() => withRolledLip(flask.geometry, flask.position.y, lip), [flask, lip]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   const mesh = useRef<THREE.Mesh>(null);
   const material = useRef<TransmissionMaterial>(null);
   // Le type de ref exposé par drei décrit les props, pas l'instance : on la récupère ici
@@ -89,7 +122,7 @@ export function FlaskGlass() {
   return (
     <mesh
       ref={mesh}
-      geometry={flask.geometry}
+      geometry={geometry}
       position={flask.position}
       quaternion={flask.quaternion}
       scale={flask.scale}

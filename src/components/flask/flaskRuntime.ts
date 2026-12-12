@@ -17,6 +17,8 @@ export const flaskRuntime = {
   tilt: new THREE.Vector2(),
   tiltVelocity: new THREE.Vector2(),
   ripple: 0,
+  /** Amplitude de la houle (grandes vagues lentes de la surface). */
+  swell: 0,
   /** Ébullition (survol) lissée, 0 → 1. */
   boil: 0,
   /** Gerbe de bulles (clic / passage d'un mot), décroît vers 0. */

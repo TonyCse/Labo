@@ -13,6 +13,7 @@ import { createOuterShellGeometry } from './flask.geometry';
 import { FlaskGlass } from './FlaskGlass';
 import { IngredientDrops } from './IngredientDrops';
 import { flaskRuntime } from './flaskRuntime';
+import { GlassTraces } from './GlassTraces';
 import { Graduations } from './Graduations';
 import { Liquid } from './Liquid';
 import { NeonRim } from './NeonRim';
@@ -237,6 +238,7 @@ export function Flask() {
       0.012 * Math.min(tv.length(), 1) +
       0.006 * flaskRuntime.burst +
       0.018 * flaskRuntime.splash;
+    flaskRuntime.swell = w.swell * (1 + flaskRuntime.boil * 0.6 + flaskRuntime.splash * 0.8);
   }, -5);
 
   const onPointerOver = (event: ThreeEvent<PointerEvent>) => {
@@ -260,6 +262,7 @@ export function Flask() {
         <IngredientDrops />
         <NeonRim />
         <Graduations />
+        <GlassTraces />
         <Vapor />
         {/* Zone de survol : coque simplifiée, jamais dessinée */}
         <mesh geometry={proxy} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onClick={onClick}>

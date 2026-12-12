@@ -1,11 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { PALETTE, QUALITY_PRESETS, type Tuning } from '@/config/experience';
 import { journeyRuntime } from '@/lib/journey';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
+import { FluidSolver } from './fluid';
 import { AURORA_GLSL, AURORA_UNIFORMS_GLSL } from './shaders/aurora';
 
 const FULLSCREEN_VS = /* glsl */ `
@@ -23,13 +24,28 @@ void main() {
   gl_FragColor = vec4(auroraColor(vUv), 1.0);
 }`;
 
+// Fond affiche : l'aurora lue a uv + decalage advecte par le fluide (volutes du curseur) ;
+// la ou le fond est remue, ses couleurs se ravivent un peu (pigments brasses)
 const BACKGROUND_FS = /* glsl */ `
 uniform sampler2D uMap;
+uniform sampler2D uOffset;
+uniform float uSmoke;
+uniform float uWisp;
 varying vec2 vUv;
 void main() {
-  gl_FragColor = vec4(texture2D(uMap, vUv).rgb, 1.0);
+  vec2 d = texture2D(uOffset, vUv).xy * uSmoke;
+  vec3 c = texture2D(uMap, vUv + d).rgb;
+  float stir = smoothstep(0.01, 0.12, length(d));
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = max(mix(vec3(luma), c, 1.0 + uWisp * stir), 0.0);
+  gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/** Fond remué par le curseur : courant injecté au passage du pointeur (vitesse seule). */
+const NO_DYE = new THREE.Color(0, 0, 0);
+/** Plus de geste depuis ce délai (s) : les volutes sont refermées, le fluide s'arrête. */
+const SMOKE_IDLE = 16;
 
 const color = (hex: string) => new THREE.Color(hex);
 
@@ -45,6 +61,7 @@ function paletteColor(hex: string) {
   return value;
 }
 const scratch = new THREE.Color();
+const force = new THREE.Vector2();
 
 /**
  * Palette du moment : labo, ballon et cartes mêlés selon le parcours (la galaxie, nocturne, garde la
@@ -125,6 +142,8 @@ export function Aurora() {
         uDeepMagenta: { value: color(PALETTE.deepMagenta) },
         uLiquid: { value: new THREE.Color() },
         uLiquidHalo: { value: 0.5 },
+        uBreath: { value: 0.14 },
+        uBreathPeriod: { value: 14 },
       },
     });
     const scene = new THREE.Scene();
@@ -133,7 +152,31 @@ export function Aurora() {
     return { material, scene, camera };
   }, []);
 
-  const backgroundUniforms = useMemo(() => ({ uMap: { value: target.texture } }), [target]);
+  // Fluide du fond : passes compilées à la première image (jamais au montage, cf. StrictMode)
+  const solver = useMemo(() => new FluidSolver(), []);
+  useEffect(() => () => solver.dispose(), [solver]);
+  const smoke = useRef({ ready: false, idle: SMOKE_IDLE, pointer: new THREE.Vector2(), seen: false });
+  const smokeTuning = useTuning((s) => s.smoke);
+  const smokeOn = smokeTuning.enabled && QUALITY_PRESETS[quality].smoke;
+
+  const background = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: FULLSCREEN_VS,
+        fragmentShader: BACKGROUND_FS,
+        uniforms: {
+          uMap: { value: target.texture },
+          uOffset: { value: null as THREE.Texture | null },
+          uSmoke: { value: 0 },
+          uWisp: { value: 0 },
+        },
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    [target],
+  );
+  useEffect(() => () => background.dispose(), [background]);
 
   useEffect(() => {
     const width = Math.max(64, Math.round(size.width * dpr * scale));
@@ -141,6 +184,12 @@ export function Aurora() {
     target.setSize(width, height);
     pass.material.uniforms.uAspect.value = size.width / size.height;
   }, [size, dpr, scale, target, pass]);
+
+  // Grilles du fluide : redimensionnées (contenu perdu) puis remises à zéro à l'image suivante
+  useEffect(() => {
+    solver.resize(size.width / Math.max(size.height, 1), smokeTuning.sim, smokeTuning.dye);
+    smoke.current.ready = false;
+  }, [size, solver, smokeTuning.sim, smokeTuning.dye]);
 
   useEffect(
     () => () => {
@@ -171,23 +220,68 @@ export function Aurora() {
     pointer.x = THREE.MathUtils.damp(pointer.x, -state.pointer.x * k, 2, delta);
     pointer.y = THREE.MathUtils.damp(pointer.y, -state.pointer.y * k, 2, delta);
 
+    u.uBreath.value = reduced ? 0 : tuning.breath;
+    u.uBreathPeriod.value = tuning.breathPeriod;
+
     const previous = gl.getRenderTarget();
     gl.setRenderTarget(target);
     gl.render(pass.scene, pass.camera);
     gl.setRenderTarget(previous);
+
+    stirBackground(state, delta, reduced);
   }, -2);
 
+  /** Le pointeur remue le fond : courant injecté là où il passe, volutes qui se referment lentement. */
+  function stirBackground(state: { pointer: THREE.Vector2 }, delta: number, reduced: boolean) {
+    const s = useTuning.getState().smoke;
+    const bu = background.uniforms;
+    const run = smoke.current;
+    if (!smokeOn || reduced) {
+      bu.uSmoke.value = 0;
+      run.seen = false;
+      return;
+    }
+    if (!run.ready) {
+      run.ready = true;
+      solver.precompile(gl);
+      solver.clear(gl);
+      run.idle = SMOKE_IDLE;
+    }
+    const dt = Math.min(delta, 1 / 30);
+    // Pointeur en UV d'écran ; le premier relevé ne pousse rien (pas de saut depuis le centre)
+    const x = state.pointer.x * 0.5 + 0.5;
+    const y = state.pointer.y * 0.5 + 0.5;
+    const dx = x - run.pointer.x;
+    const dy = y - run.pointer.y;
+    const moved = run.seen && dx * dx + dy * dy > 1e-8 && dx * dx + dy * dy < 0.04;
+    run.pointer.set(x, y);
+    run.seen = true;
+    if (moved && dt > 0) {
+      // Impulsion en texels de grille par seconde : le courant suit la vitesse du geste
+      force.set((dx / dt / solver.simTexel.x) * s.force, (dy / dt / solver.simTexel.y) * s.force);
+      solver.splat(gl, run.pointer, force, NO_DYE, 0, s.radius);
+      run.idle = 0;
+    } else {
+      run.idle += dt;
+    }
+    if (run.idle < SMOKE_IDLE) {
+      solver.step(gl, {
+        dt,
+        curl: s.curl,
+        iterations: s.iterations,
+        velocityDissipation: s.velocityDissipation,
+        dyeDissipation: s.relax,
+        dyeMode: 'offset',
+      });
+    }
+    bu.uOffset.value = solver.dye.read.texture;
+    bu.uSmoke.value = s.amount;
+    bu.uWisp.value = s.wisp;
+  }
+
   return (
-    <mesh renderOrder={-1000} frustumCulled={false}>
+    <mesh renderOrder={-1000} frustumCulled={false} material={background}>
       <planeGeometry args={[2, 2]} />
-      <shaderMaterial
-        vertexShader={FULLSCREEN_VS}
-        fragmentShader={BACKGROUND_FS}
-        uniforms={backgroundUniforms}
-        depthTest={false}
-        depthWrite={false}
-        toneMapped={false}
-      />
     </mesh>
   );
 }
