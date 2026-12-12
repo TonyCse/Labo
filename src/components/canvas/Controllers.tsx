@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import gsap from 'gsap';
 import { useEffect, useRef } from 'react';
 import type { Rgb } from 'culori/fn';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { departFactor, smoothstep } from '@/components/tunnel/tunnelTimeline';
 import { universeRuntime } from '@/components/universe/universeRuntime';
@@ -168,9 +168,22 @@ export function precompileScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam
       hidden.push(object);
     }
   });
+  // La scène se dessine toujours dans les cibles linéaires du composer : compiler pour une cible
+  // (sortie linéaire), sinon chaque programme est refait à son premier vrai rendu (sortie sRGB de
+  // l'écran) et un contenu caché au départ recompile en pleine transition. Les programmes sont
+  // créés pendant l'appel synchrone : la cible est rendue aussitôt après.
+  const previous = gl.getRenderTarget();
+  gl.setRenderTarget(compileTarget());
   const done = gl.compileAsync(scene, camera);
+  gl.setRenderTarget(previous);
   hidden.forEach((object) => (object.visible = false));
   return done;
+}
+
+let linearTarget: THREE.WebGLRenderTarget | null = null;
+/** Cible linéaire minuscule, seulement pour fixer l'espace de sortie des programmes compilés. */
+function compileTarget() {
+  return (linearTarget ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true }));
 }
 
 export function SceneReady() {
