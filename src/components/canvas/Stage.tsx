@@ -1,6 +1,6 @@
-import { Environment, Lightformer } from '@react-three/drei';
+import { Environment, Lightformer, useEnvironment } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FLASK } from '@/components/flask/flask.constants';
 import { useLab } from '@/store/useLab';
@@ -59,19 +59,31 @@ function CameraRig() {
   return null;
 }
 
+/** Studio de prise de vue (Poly Haven, CC0) : cyclo blanc, boîtes à lumière octogonales, plafond sombre. */
+const HDRI_URL = '/hdri/studio_small_09_1k.hdr';
+useEnvironment.preload({ files: HDRI_URL });
+
 /**
- * Studio d'éclairage pour le verre : fond gris (bords sombres par fresnel sur fond blanc)
- * et bandes lumineuses rectangulaires (reflets nets et longilignes sur le ballon et le col).
+ * Éclairage d'environnement : HDRI de studio projetée sur une sphère (intensité et rotation réglables)
+ * et Lightformers (bandes rectangulaires) pour les reflets nets et longilignes du verre. Rendu une fois
+ * dans une cubemap, recalculé quand un réglage change.
  */
 function StudioEnvironment() {
+  const hdri = useEnvironment({ files: HDRI_URL });
+  const env = useTuning((s) => s.environment);
+  const studioColor = useMemo(() => new THREE.Color().setScalar(env.hdri), [env.hdri]);
+  const k = env.lights;
   return (
-    <Environment resolution={256} frames={1} background={false}>
-      <color attach="background" args={['#2c2f37']} />
-      <Lightformer form="rect" intensity={5} position={[-3.2, 0.6, 2.4]} scale={[0.9, 7, 1]} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={3.2} position={[3.4, 0.2, 1.8]} scale={[0.55, 7, 1]} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={2.4} position={[0, 4.5, 0.6]} scale={[5, 2.5, 1]} target={[0, 0, 0]} />
-      <Lightformer form="rect" intensity={1.1} position={[0, 0.4, -5]} scale={[9, 3, 1]} target={[0, 0, 0]} />
-      <Lightformer form="ring" intensity={2.4} position={[1.9, 2.7, 3.3]} scale={0.6} target={[0, 0, 0]} />
+    <Environment resolution={512} frames={1} background={false} environmentIntensity={env.intensity}>
+      <mesh scale={40} rotation-y={env.turn * Math.PI * 2}>
+        <sphereGeometry args={[1, 64, 32]} />
+        <meshBasicMaterial map={hdri} color={studioColor} side={THREE.BackSide} toneMapped={false} />
+      </mesh>
+      <Lightformer form="rect" intensity={5 * k} position={[-3.2, 0.6, 2.4]} scale={[0.9, 7, 1]} target={[0, 0, 0]} />
+      <Lightformer form="rect" intensity={3.2 * k} position={[3.4, 0.2, 1.8]} scale={[0.55, 7, 1]} target={[0, 0, 0]} />
+      <Lightformer form="rect" intensity={2.4 * k} position={[0, 4.5, 0.6]} scale={[5, 2.5, 1]} target={[0, 0, 0]} />
+      <Lightformer form="rect" intensity={1.1 * k} position={[0, 0.4, -5]} scale={[9, 3, 1]} target={[0, 0, 0]} />
+      <Lightformer form="ring" intensity={2.4 * k} position={[1.9, 2.7, 3.3]} scale={0.6} target={[0, 0, 0]} />
     </Environment>
   );
 }

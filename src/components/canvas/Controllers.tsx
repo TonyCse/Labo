@@ -16,6 +16,7 @@ import {
   whiteoutFactor,
 } from '@/components/universe/universeTimeline';
 import { createOklchMix, parseRgb, rgbToThree, shadeOklch, toHex, towards } from '@/lib/colors';
+import { setJourneyWeights } from '@/lib/journey';
 import { easeInOutCubic } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
@@ -123,7 +124,8 @@ function ThemeController() {
 /**
  * Thème effectif : choix de l'utilisateur, forcé vers le sombre dans l'espace du tunnel
  * (ciel nocturne, étoiles, néon et bloom même en mode clair) jusqu'au passage de la lumière.
- * Écrit aussi les facteurs du nouvel univers. Avant tout lecteur du thème.
+ * Écrit aussi les facteurs de la fin du parcours et les poids des univers (lib/journey.ts). Avant
+ * tout lecteur du thème.
  */
 function SpaceController() {
   useFrame(() => {
@@ -136,6 +138,7 @@ function SpaceController() {
     universeRuntime.reveal = revealFactor(universe);
     universeRuntime.cards = cardsRevealFactor(cards);
     universeRuntime.contact = contactFactor(contact);
+    setJourneyWeights(space, universeRuntime.reveal, universeRuntime.cards);
     flaskRuntime.theme = Math.max(flaskRuntime.userTheme, space);
     flaskRuntime.neon = Math.max(flaskRuntime.userNeon, smoothstep(space, 0.45, 1));
   }, -9);

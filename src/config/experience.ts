@@ -183,6 +183,8 @@ export interface QualityPreset {
   /** Post-traitement : toujours, seulement en sombre, ou jamais. */
   postprocessing: 'always' | 'dark' | 'off';
   multisampling: number;
+  /** Occlusion ambiante N8AO (contacts entre objets). */
+  ao: boolean;
   auroraScale: number;
   stars: number;
   /** Simulation de fluide de l'explosion : résolution de la grille, de la teinture, itérations de pression. */
@@ -214,6 +216,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     vapor: 44,
     postprocessing: 'always',
     multisampling: 4,
+    ao: true,
     auroraScale: 0.3,
     stars: 1400,
     fluidSim: 128,
@@ -238,6 +241,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     vapor: 28,
     postprocessing: 'always',
     multisampling: 2,
+    ao: true,
     auroraScale: 0.25,
     stars: 900,
     fluidSim: 112,
@@ -260,8 +264,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     bubbles: 32,
     foam: 20,
     vapor: 14,
-    postprocessing: 'dark',
+    postprocessing: 'always',
     multisampling: 0,
+    ao: false,
     auroraScale: 0.2,
     stars: 500,
     fluidSim: 80,
@@ -363,7 +368,7 @@ export const TUNING_DEFAULTS = {
     /** Durée d'un cycle (s). */
     cycle: 52,
     scale: 1.35,
-    warp: 0.85,
+    warp: 0.38,
     /** Part de blanc (0–1) et intensité des halos. */
     whiteness: 0.84,
     intensity: 1,
@@ -527,6 +532,120 @@ export const TUNING_DEFAULTS = {
     intensityDark: 1.35,
     threshold: 0.95,
     smoothing: 0.3,
+  },
+  /**
+   * Éclairage d'environnement : HDRI de studio (Poly Haven, CC0) + Lightformers pour les reflets
+   * nets du verre. `hdri` : intensité du studio, `turn` : rotation (tours), `lights` : intensité
+   * des Lightformers.
+   */
+  environment: {
+    hdri: 0.55,
+    turn: 0.62,
+    lights: 1,
+    /** Intensité de l'environnement sur les matériaux PBR. */
+    intensity: 1,
+  },
+  /**
+   * Post-traitement commun. Tone mapping : Neutral (Khronos PBR, couleurs produit fidèles) mélangé
+   * à un filmique (`filmic` par univers) : AgX ou ACES (`aces` à 1). Grain fin partagé, aberration
+   * chromatique légère sur les bords, occlusion ambiante N8AO.
+   */
+  post: {
+    aces: 0,
+    grain: 0.034,
+    /** Images par seconde du grain (il « vit » sans scintiller). */
+    grainRate: 24,
+    /** Décalage des canaux sur les bords (part de l'écran) et rayon sans aberration. */
+    aberration: 0.0009,
+    aberrationStart: 0.42,
+    aoIntensity: 1.6,
+    aoRadius: 0.32,
+    aoFalloff: 0.55,
+  },
+  // Étalonnage par univers (mêlé selon le parcours, cf. lib/journey.ts). exposure, filmic (0 Neutral
+  // → 1 AgX/ACES), contrast et saturation (autour de 1), temperature / tint (-1 → 1, froid → chaud,
+  // vert → magenta), lift (noirs relevés), teintes des ombres et des hautes lumières (split toning).
+  gradeLabo: {
+    exposure: 1.02,
+    filmic: 0,
+    contrast: 1.05,
+    saturation: 1.05,
+    temperature: 0,
+    tint: 0.02,
+    lift: 0.012,
+    shadows: '#6b5fb0',
+    shadowAmount: 0.05,
+    highlights: '#ffe7cf',
+    highlightAmount: 0.04,
+  },
+  gradeGalaxy: {
+    exposure: 1.1,
+    filmic: 0.85,
+    contrast: 1.08,
+    saturation: 1.12,
+    temperature: -0.12,
+    tint: 0.04,
+    lift: 0.004,
+    shadows: '#1b2a78',
+    shadowAmount: 0.09,
+    highlights: '#ffd6f0',
+    highlightAmount: 0.03,
+  },
+  gradeBalloon: {
+    exposure: 1.02,
+    filmic: 0,
+    contrast: 1.06,
+    saturation: 1.06,
+    temperature: 0.05,
+    tint: 0.06,
+    lift: 0.012,
+    shadows: '#7a5aa6',
+    shadowAmount: 0.05,
+    highlights: '#fff0ec',
+    highlightAmount: 0.04,
+  },
+  gradeCards: {
+    exposure: 1.02,
+    filmic: 0.1,
+    contrast: 1.07,
+    saturation: 1.05,
+    temperature: -0.02,
+    tint: 0.05,
+    lift: 0.01,
+    shadows: '#5f52b0',
+    shadowAmount: 0.07,
+    highlights: '#fff3e2',
+    highlightAmount: 0.03,
+  },
+  // Aurora par univers (maquettes v2) : fond de studio (haut, bas), trois grands halos (rose en haut
+  // à gauche, vert acide à droite, lavande en bas à droite) et un accent discret en bas à gauche.
+  // `amount` : force des halos.
+  auroraLabo: {
+    top: '#efebee',
+    bottom: '#dcdadd',
+    a: '#df7fb0',
+    b: '#e2f39a',
+    c: '#b6a8e6',
+    d: '#e6dfe8',
+    amount: 1,
+  },
+  auroraBalloon: {
+    top: '#ece7ee',
+    bottom: '#d6d2d8',
+    a: '#d77ab2',
+    b: '#eefa9e',
+    c: '#b3a6dc',
+    d: '#f0c4cf',
+    amount: 1.05,
+  },
+  auroraCards: {
+    top: '#e3dcf0',
+    bottom: '#d9d2e6',
+    a: '#eaa2d0',
+    b: '#e6f5a0',
+    c: '#a9a0dc',
+    d: '#d7c6f2',
+    amount: 1.1,
   },
   /** Variante « ballon » du contact (voir variants/balloon/balloon.config.ts). */
   balloon: { ...BALLOON_DEFAULTS },

@@ -1,55 +1,75 @@
 import { useFrame } from '@react-three/fiber';
-import { Bloom, EffectComposer, ShockWave } from '@react-three/postprocessing';
+import { Bloom, ChromaticAberration, EffectComposer, N8AO, ShockWave } from '@react-three/postprocessing';
 import type { BloomEffect, ShockWaveEffect } from 'postprocessing';
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { QUALITY_PRESETS } from '@/config/experience';
 import { mix } from '@/lib/math';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { fxRuntime } from './fxRuntime';
+import { applyGrade, GradeEffect } from './GradeEffect';
 
 /**
- * Bloom à seuil élevé : seules les valeurs HDR (néon, liquide lumineux, reflets) diffusent.
- * Pas de tone mapping global (fond #F8F8F6 exact), pas de vignette. Onde de choc (explosion du
- * ballon) montée seulement avec cette variante, hors qualité basse.
+ * Chaîne commune à tous les univers, en HDR linéaire jusqu'au dernier effet :
+ * occlusion ambiante N8AO (contacts) → onde de choc (explosion du ballon) + bloom à seuil élevé
+ * (seules les vraies lumières diffusent) → aberration chromatique légère sur les bords →
+ * étalonnage (tone mapping, couleurs par univers, grain). Pas de vignette.
  */
 export function Effects() {
   const quality = useLab((s) => s.quality);
   const theme = useLab((s) => s.theme);
-  // Le tunnel est toujours nocturne : bloom actif même en qualité basse et en mode clair
+  // Le tunnel est toujours nocturne : bloom actif même si la qualité ne garde le post-traitement qu'en sombre
   const inSpace = useLab((s) => s.phase === 'tunnel');
-  const mode = QUALITY_PRESETS[quality].postprocessing;
-  const multisampling = QUALITY_PRESETS[quality].multisampling;
+  const post = useTuning((s) => s.post);
+  const preset = QUALITY_PRESETS[quality];
   const bloom = useRef<BloomEffect>(null);
   const shock = useRef<ShockWaveEffect>(null);
   const shockId = useRef(fxRuntime.shock.id);
-  const withShock = QUALITY_PRESETS[quality].shockwave;
+  const grade = useMemo(() => new GradeEffect(), []);
+  const aberrationOffset = useMemo(() => new THREE.Vector2(post.aberration, post.aberration), [post.aberration]);
+
+  useEffect(() => () => grade.dispose(), [grade]);
 
   useFrame(() => {
+    const tuning = useTuning.getState();
     const wave = shock.current;
     if (wave && shockId.current !== fxRuntime.shock.id) {
       shockId.current = fxRuntime.shock.id;
       const { x, y, z } = fxRuntime.shock;
       wave.position.set(x, y, z);
-      wave.amplitude = useTuning.getState().balloon.shockAmplitude;
+      wave.amplitude = tuning.balloon.shockAmplitude;
       wave.explode();
     }
     const effect = bloom.current;
-    if (!effect) return;
-    const tuning = useTuning.getState().bloom;
-    effect.intensity =
-      mix(tuning.intensityLight, tuning.intensityDark, flaskRuntime.theme) +
-      flaskRuntime.flash * useTuning.getState().explosion.flash;
-    effect.luminanceMaterial.threshold = tuning.threshold;
-    effect.luminanceMaterial.smoothing = tuning.smoothing;
+    if (effect) {
+      effect.intensity =
+        mix(tuning.bloom.intensityLight, tuning.bloom.intensityDark, flaskRuntime.theme) +
+        flaskRuntime.flash * tuning.explosion.flash;
+      effect.luminanceMaterial.threshold = tuning.bloom.threshold;
+      effect.luminanceMaterial.smoothing = tuning.bloom.smoothing;
+    }
+    applyGrade(grade, tuning);
   });
 
-  if (mode === 'off') return null;
+  if (preset.postprocessing === 'off') return null;
   return (
-    <EffectComposer enabled={mode === 'always' || theme === 'dark' || inSpace} multisampling={multisampling}>
+    <EffectComposer
+      enabled={preset.postprocessing === 'always' || theme === 'dark' || inSpace}
+      multisampling={preset.multisampling}
+    >
+      {preset.ao && (
+        <N8AO halfRes quality="medium" aoRadius={post.aoRadius} intensity={post.aoIntensity} distanceFalloff={post.aoFalloff} />
+      )}
       <Bloom ref={bloom} mipmapBlur intensity={0.15} luminanceThreshold={0.95} luminanceSmoothing={0.3} radius={0.72} />
-      {withShock && <ShockWave ref={shock} speed={1.6} maxRadius={1.1} waveSize={0.22} amplitude={0.06} />}
+      {preset.shockwave && <ShockWave ref={shock} speed={1.6} maxRadius={1.1} waveSize={0.22} amplitude={0.06} />}
+      <ChromaticAberration
+        offset={aberrationOffset}
+        radialModulation
+        modulationOffset={post.aberrationStart}
+      />
+      <primitive object={grade} />
     </EffectComposer>
   );
 }

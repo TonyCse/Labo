@@ -2,7 +2,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
-import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
+import { PALETTE, QUALITY_PRESETS, type Tuning } from '@/config/experience';
+import { journeyRuntime } from '@/lib/journey';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { AURORA_GLSL, AURORA_UNIFORMS_GLSL } from './shaders/aurora';
@@ -31,6 +32,46 @@ void main() {
 }`;
 
 const color = (hex: string) => new THREE.Color(hex);
+
+type AuroraPalette = Tuning['auroraLabo'];
+const PALETTE_KEYS = ['top', 'bottom', 'a', 'b', 'c', 'd'] as const;
+const UNIFORM_OF = { top: 'uTop', bottom: 'uBottom', a: 'uHaloA', b: 'uHaloB', c: 'uHaloC', d: 'uHaloD' } as const;
+
+/** Couleurs des palettes (sRGB → linéaire), converties une fois par valeur. */
+const paletteColors = new Map<string, THREE.Color>();
+function paletteColor(hex: string) {
+  let value = paletteColors.get(hex);
+  if (!value) paletteColors.set(hex, (value = color(hex)));
+  return value;
+}
+const scratch = new THREE.Color();
+
+/**
+ * Palette du moment : labo, ballon et cartes mêlés selon le parcours (la galaxie, nocturne, garde la
+ * dernière palette claire : celle du labo à l'aller, du ballon au retour du voile).
+ */
+function blendPalette(uniforms: Record<string, THREE.IUniform>, tuning: Tuning) {
+  const { labo, balloon, cards } = journeyRuntime;
+  const sum = labo + balloon + cards;
+  const weights: [AuroraPalette, number][] =
+    sum < 1e-4
+      ? [[tuning.auroraLabo, 1]]
+      : [
+          [tuning.auroraLabo, labo / sum],
+          [tuning.auroraBalloon, balloon / sum],
+          [tuning.auroraCards, cards / sum],
+        ];
+  for (const key of PALETTE_KEYS) (uniforms[UNIFORM_OF[key]].value as THREE.Color).setRGB(0, 0, 0);
+  let amount = 0;
+  for (const [palette, w] of weights) {
+    if (w <= 0) continue;
+    for (const key of PALETTE_KEYS) {
+      (uniforms[UNIFORM_OF[key]].value as THREE.Color).add(scratch.copy(paletteColor(palette[key])).multiplyScalar(w));
+    }
+    amount += palette.amount * w;
+  }
+  uniforms.uAmount.value = amount;
+}
 
 /**
  * Fond aurora : rendu chaque frame en basse résolution dans une render target,
@@ -71,12 +112,14 @@ export function Aurora() {
         uIntensity: { value: 1 },
         uTheme: { value: 0 },
         uPointer: { value: new THREE.Vector2() },
-        uPaper: { value: color(PALETTE.paper) },
+        uTop: { value: new THREE.Color() },
+        uBottom: { value: new THREE.Color() },
+        uHaloA: { value: new THREE.Color() },
+        uHaloB: { value: new THREE.Color() },
+        uHaloC: { value: new THREE.Color() },
+        uHaloD: { value: new THREE.Color() },
+        uAmount: { value: 1 },
         uNight: { value: color(PALETTE.night) },
-        uLavender: { value: color(PALETTE.lavender) },
-        uSky: { value: color(PALETTE.sky) },
-        uPeach: { value: color(PALETTE.peach) },
-        uMint: { value: color(PALETTE.mint) },
         uDeepViolet: { value: color(PALETTE.deepViolet) },
         uDeepTeal: { value: color(PALETTE.deepTeal) },
         uDeepMagenta: { value: color(PALETTE.deepMagenta) },
@@ -108,7 +151,8 @@ export function Aurora() {
   );
 
   useFrame((state, delta) => {
-    const tuning = useTuning.getState().aurora;
+    const all = useTuning.getState();
+    const tuning = all.aurora;
     const reduced = useLab.getState().reducedMotion;
     const u = pass.material.uniforms;
     u.uTime.value += reduced ? delta * 0.25 : delta;
@@ -120,6 +164,7 @@ export function Aurora() {
     u.uLiquidHalo.value = tuning.liquidHalo;
     u.uTheme.value = flaskRuntime.theme;
     u.uLiquid.value.copy(flaskRuntime.colorPastel);
+    blendPalette(u, all);
     // Parallaxe du plan le plus lointain
     const k = reduced ? 0 : tuning.pointerParallax;
     const pointer = u.uPointer.value as THREE.Vector2;
