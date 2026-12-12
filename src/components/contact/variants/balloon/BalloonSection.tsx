@@ -10,28 +10,26 @@ import { formulaName } from '@/lib/oklch';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import type { ContactVariantProps } from '../types';
+import type { StageProps } from '../types';
 import { BALLOON_STAGE_VH } from './balloon.config';
 import { announcePop, balloonColor, balloonRuntime, resetBalloonState, useBalloon } from './balloonState';
-import { Splats } from './Splats';
 
-// Variante « ballon » (partie DOM) : au bout du tunnel, c'est rose. Le canvas gonfle le ballon au
-// défilement et le fait éclater contre la punaise ; le DOM porte le message, la note manuscrite qui
-// montre le geste, les taches de l'explosion (sous le formulaire) et l'étiquette « Merci ! ».
+// Scène du ballon (partie DOM), juste après le tunnel : au bout du tunnel, c'est rose. Le canvas
+// gonfle le ballon au défilement et le fait éclater contre la punaise ; le DOM porte le message et la
+// note manuscrite qui montre le geste. Les cartes prennent ensuite la relève (scène suivante).
 
 const smooth = (x: number, a: number, b: number) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
   return t * t * (3 - 2 * t);
 };
 
-export default function BalloonSection({ events, revealForm, reducedMotion, replayKey }: ContactVariantProps) {
+export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'reducedMotion'>) {
   const section = useRef<HTMLElement>(null);
   const texts = useRef<HTMLDivElement>(null);
   const pressure = useRef<HTMLSpanElement>(null);
   const shown = useRef<boolean | null>(null);
   const note = useRef<HTMLDivElement>(null);
   const noteArrows = useRef<SVGSVGElement>(null);
-  const tag = useRef<HTMLDivElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
   const webgl = useLab((s) => s.webgl);
@@ -40,10 +38,10 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
 
   const color = balloonColor(recipeColor);
 
-  useStageScroll(section, BALLOON_STAGE_VH, (universe) => {
+  useStageScroll(section, BALLOON_STAGE_VH, 'balloon', (universe) => {
     const element = section.current;
     if (!element) return;
-    const p = stageProgress.current;
+    const p = stageProgress.balloon.current;
     const next = universe > 0.9;
     if (next !== shown.current) {
       shown.current = next;
@@ -73,19 +71,8 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
         r: Math.min(window.innerWidth, window.innerHeight) * 0.3,
         instant: reducedMotion,
       });
-      window.setTimeout(revealForm, reducedMotion ? 0 : 600);
     }
   });
-
-  // « Rejouer » : le message réapparaît avec le ballon dégonflé
-  useEffect(() => {
-    const element = section.current;
-    if (!element || replayKey === 0 || shown.current !== true) return;
-    if (useLab.getState().webgl === false) resetBalloonState();
-    element.dataset.shown = 'false';
-    const timer = window.setTimeout(() => (element.dataset.shown = 'true'), 450);
-    return () => window.clearTimeout(timer);
-  }, [replayKey]);
 
   // Hook de dev (comme window.__lab) : positions écran du ballon, de sa ficelle et de la punaise
   useEffect(() => {
@@ -97,19 +84,17 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
     };
   }, []);
 
-  // Note manuscrite collée au ballon et étiquette « Merci ! » au bout de la ficelle du petit ballon
+  // Note manuscrite collée au ballon
   useEffect(() => {
     const noteEl = note.current;
     const arrows = noteArrows.current;
-    const tagEl = tag.current;
-    if (!noteEl || !arrows || !tagEl) return;
+    if (!noteEl || !arrows) return;
     const toBalloon = arrows.querySelector<SVGPathElement>('.balloon-note__arrow');
     const toPin = arrows.querySelector<SVGPathElement>('.balloon-note__dash');
     let on: boolean | null = null;
-    let tagOn: boolean | null = null;
     const tick = () => {
       const a = balloonRuntime.anchor;
-      const p = stageProgress.current;
+      const p = stageProgress.balloon.current;
       const ready = a.visible && revealFactor(scrollRuntime.universe) >= 1 && scrollRuntime.universe > 0.9;
       // Mouvement réduit : le ballon arrive gonflé, il n'y a pas de geste à montrer
       const next = ready && p < 0.14 && !useLab.getState().reducedMotion;
@@ -149,15 +134,6 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
           'd',
           `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${(Math.max(startX, endX) + 40).toFixed(1)} ${(endY + (startY - endY) * 0.25).toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`,
         );
-      }
-      const t = balloonRuntime.tag;
-      if (t.visible !== tagOn) {
-        tagOn = t.visible;
-        tagEl.dataset.on = String(t.visible);
-      }
-      if (t.visible) {
-        tagEl.style.translate = `${t.x.toFixed(1)}px ${t.y.toFixed(1)}px`;
-        tagEl.style.rotate = `${t.angle.toFixed(3)}rad`;
       }
     };
     gsap.ticker.add(tick);
@@ -236,7 +212,6 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
       </div>
 
       {/* Hors du conteneur épinglé : posés sur l'écran, au-dessus du canvas */}
-      <Splats events={events} reducedMotion={reducedMotion} />
       <div ref={note} className="balloon-note" data-on="false" aria-hidden="true">
         <p>gonflez-le en défilant</p>
         <p className="balloon-note__then">… jusqu’à la punaise !</p>
@@ -253,11 +228,6 @@ export default function BalloonSection({ events, revealForm, reducedMotion, repl
         <path className="balloon-note__arrow" markerEnd="url(#balloon-note-head)" />
         <path className="balloon-note__dash" markerEnd="url(#balloon-note-head-pink)" />
       </svg>
-      <div ref={tag} className="balloon-tag" data-on="false" aria-hidden="true">
-        <span>Merci !</span>
-      </div>
-
-      {webgl === false && popped && <div className="balloon-fallback-backdrop" aria-hidden="true" />}
     </section>
   );
 }

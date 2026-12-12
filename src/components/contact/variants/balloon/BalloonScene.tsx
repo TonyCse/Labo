@@ -3,31 +3,28 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { requestShockwave, shakeCamera } from '@/components/canvas/fxRuntime';
-import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
 import { stageProgress } from '../../stageScroll';
 import { viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { universeRuntime } from '@/components/universe/universeRuntime';
-import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
+import { QUALITY_PRESETS } from '@/config/experience';
 import { rgbToThree, towards } from '@/lib/colors';
 import { easeInOutCubic, mix, organicNoise, seededRandom } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import { useContactVariant } from '../../contactVariant';
-import { playPop, playPuff, playSqueak, playToc, playWhee } from '../../sound';
-import type { ContactVariantProps } from '../types';
+import { playPop, playPuff, playSqueak, playToc } from '../../sound';
 import { announcePop, balloonColor, balloonRuntime, resetBalloonState, SPLASH_RAYS, splashRays } from './balloonState';
 import { StringSim } from './BalloonString';
 import { BALLOON_KNOT_Y, createBalloonGeometry, createPushpinGeometries, createShredGeometry } from './geometry';
 import { PopBurst } from './PopBurst';
-import { BACKDROP_FS, BACKDROP_VS, LATEX_FRAGMENT, LATEX_VERTEX } from './shaders';
+import { LATEX_FRAGMENT, LATEX_VERTEX } from './shaders';
 
-// Variante « ballon » (partie 3D). Au bout du tunnel, la lumière vire au rose et devient un petit
+// Scène du ballon (partie 3D). Au bout du tunnel, la lumière vire au rose et devient un petit
 // ballon ; une punaise tombe et se plante en haut. Au défilement (scène épinglée, plage libre),
 // le ballon gonfle par paliers (jiggle), s'envole vers la punaise, s'y creuse, frémit… et éclate
-// une seule fois au seuil : gouttes, lambeaux, onde de choc, secousse, éclair, fond rose. Le DOM
-// pose la tache (Splats) et le formulaire apparaît en son centre.
+// une seule fois au seuil : gouttes, lambeaux, onde de choc, secousse, éclair. Les cartes prennent
+// ensuite la relève (scène suivante).
 
 type Phase = 'idle' | 'live' | 'popped';
 type Hover = 'none' | 'body' | 'string';
@@ -90,29 +87,21 @@ function createLatex(uniforms: LatexUniforms) {
   });
 }
 
-/** Couleurs dérivées du rose (ou de la formule) : latex, latex mince, fond clair et sombre, gouttes. */
+/** Couleurs dérivées du rose (ou de la formule) : latex, latex mince, gouttes, lambeaux. */
 function applyColors(
   color: string,
-  latex: LatexUniforms[],
-  backdrop: { light: THREE.Color; dark: THREE.Color },
+  latex: LatexUniforms,
   drops: THREE.MeshPhysicalMaterial,
   shreds: THREE.MeshStandardMaterial,
 ) {
-  latex.forEach((u) => {
-    u.uColor.value.set(color);
-    rgbToThree(towards(color, '#ffffff', 0.38), u.uThin.value);
-  });
-  // Fonds : mélange linéaire (en OKLCH, la teinte du blanc cassé tirerait le rose vers le beige)
-  backdrop.light.set(color).lerp(PAPER, 0.68);
-  backdrop.dark.set(color).lerp(NIGHT, 0.82);
+  latex.uColor.value.set(color);
+  rgbToThree(towards(color, '#ffffff', 0.38), latex.uThin.value);
   drops.color.set(color);
   drops.emissive.set(color).multiplyScalar(0.28);
   shreds.color.set(color);
   shreds.emissive.set(color).multiplyScalar(0.22);
 }
 
-const PAPER = new THREE.Color(PALETTE.paper);
-const NIGHT = new THREE.Color(PALETTE.night);
 const PIN_LIGHT = new THREE.Color('#1b2a55');
 const PIN_DARK = new THREE.Color('#5d7fe0');
 const STRING_LIGHT = new THREE.Color('#2a1720');
@@ -125,7 +114,7 @@ const hand = new THREE.Vector3();
 const ndc = new THREE.Vector3();
 const ray = new THREE.Ray();
 
-export default function BalloonScene({ events, revealForm, replayKey }: ContactVariantProps) {
+export default function BalloonScene() {
   const quality = useLab((s) => s.quality);
   const preset = QUALITY_PRESETS[quality];
   const camera = useThree((s) => s.camera);
@@ -141,14 +130,10 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
   const balloon = useRef<THREE.Mesh>(null);
   const pin = useRef<THREE.Group>(null);
   const stringMesh = useRef<THREE.Mesh>(null);
-  const thanks = useRef<THREE.Mesh>(null);
-  const thanksStringMesh = useRef<THREE.Mesh>(null);
-  const backdrop = useRef<THREE.Mesh>(null);
 
-  // Ressources three : créées une fois, libérées au démontage (changement de variante)
+  // Ressources three : créées une fois, libérées au démontage
   const assets = useMemo(() => {
     const latex = createLatexUniforms();
-    const thanksLatex = createLatexUniforms();
     const pinGeometries = createPushpinGeometries();
     return {
       balloonGeometry: createBalloonGeometry(),
@@ -156,9 +141,7 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
       pinBody: pinGeometries.body,
       pinNeedle: pinGeometries.needle,
       latex,
-      thanksLatex,
       balloonMaterial: createLatex(latex),
-      thanksMaterial: createLatex(thanksLatex),
       pinMaterial: new THREE.MeshPhysicalMaterial({
         color: '#1b2a55',
         roughness: 0.32,
@@ -169,8 +152,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
       stringMaterial: new THREE.MeshBasicMaterial({ color: '#2a1720', toneMapped: false }),
       dropMaterial: new THREE.MeshPhysicalMaterial({ roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05 }),
       shredMaterial: new THREE.MeshStandardMaterial({ roughness: 0.45, side: THREE.DoubleSide }),
-      backdropLight: new THREE.Color(),
-      backdropDark: new THREE.Color(),
     };
   }, []);
   useEffect(
@@ -180,7 +161,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
       assets.pinBody.dispose();
       assets.pinNeedle.dispose();
       assets.balloonMaterial.dispose();
-      assets.thanksMaterial.dispose();
       assets.pinMaterial.dispose();
       assets.needleMaterial.dispose();
       assets.stringMaterial.dispose();
@@ -193,8 +173,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
   const stringPoints = Math.round(useTuning((s) => s.balloon.stringPoints));
   const string = useMemo(() => new StringSim(Math.max(stringPoints, 4)), [stringPoints]);
   useEffect(() => () => string.dispose(), [string]);
-  const thanksString = useMemo(() => new StringSim(9), []);
-  useEffect(() => () => thanksString.dispose(), [thanksString]);
 
   const burst = useMemo(
     () => new PopBurst(preset.balloonDrops, preset.balloonShreds, assets.shredGeometry, assets.dropMaterial, assets.shredMaterial),
@@ -202,33 +180,9 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
   );
   useEffect(() => () => burst.dispose(), [burst]);
 
-  const { material: backdropMaterial, uniforms: backdropUniforms } = useShaderMaterial(() => ({
-    vertexShader: BACKDROP_VS,
-    fragmentShader: BACKDROP_FS,
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-    toneMapped: false,
-    uniforms: {
-      uColor: { value: new THREE.Color() },
-      uCenter: { value: new THREE.Vector2(0.5, 0.5) },
-      uAspect: { value: 1 },
-      uRadius: { value: 0 },
-      uAlpha: { value: 0 },
-      uTime: { value: 0 },
-    },
-  }));
-
   // Couleur : rose (ou formule de la recette, option `useRecipeColor`)
   useEffect(() => {
-    const apply = () =>
-      applyColors(
-        balloonColor(),
-        [assets.latex, assets.thanksLatex],
-        { light: assets.backdropLight, dark: assets.backdropDark },
-        assets.dropMaterial,
-        assets.shredMaterial,
-      );
+    const apply = () => applyColors(balloonColor(), assets.latex, assets.dropMaterial, assets.shredMaterial);
     apply();
     const offRecipe = useLab.subscribe((s) => s.recipeColor, apply);
     const offTuning = useTuning.subscribe((s, previous) => {
@@ -265,9 +219,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
     /** Point de la ficelle saisi (indice) ; la ficelle se tient là, pas forcément par le bout. */
     held: 0,
     hitIndex: 0,
-    thanksAt: -1,
-    thanksFresh: false,
-    revealTimer: 0,
     stringReady: false,
   });
 
@@ -282,7 +233,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
 
   const reset = () => {
     const s = sim.current;
-    window.clearTimeout(s.revealTimer);
     s.phase = 'idle';
     s.introAt = -1;
     s.tocDone = false;
@@ -295,41 +245,20 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
     s.stringReady = false;
     s.dragging = false;
     s.flash = 0;
-    s.thanksAt = -1;
     universeRuntime.flash = 0;
     burst.stop();
     resetBalloonState();
     setHover('none');
   };
 
-  // « Rejouer » : retour au ballon dégonflé, l'intro se rejoue (depuis le bas)
-  useEffect(() => {
-    if (replayKey > 0) reset();
-    // reset : fonction de la scène, stable dans les faits (refs)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replayKey]);
-
-  // Démontage : rien ne reste (minuteurs, attributs, éclair, tache)
+  // Démontage : rien ne reste (attributs, éclair)
   useEffect(
     () => () => {
-      window.clearTimeout(sim.current.revealTimer);
       universeRuntime.flash = 0;
       resetBalloonState();
       delete document.documentElement.dataset.balloon;
     },
     [],
-  );
-
-  // Formulaire envoyé : un petit ballon neuf s'envole avec « Merci ! »
-  useEffect(
-    () =>
-      events.subscribe((event) => {
-        if (event.type !== 'submitSuccess') return;
-        sim.current.thanksAt = sim.current.time;
-        sim.current.thanksFresh = true;
-        playWhee();
-      }),
-    [events],
   );
 
   /** Point du plan z = 0 sous le pointeur (px CSS). */
@@ -433,11 +362,12 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
     const reduced = useLab.getState().reducedMotion;
     const u = universeRuntime;
     const universe = scrollRuntime.universe;
-    const p = stageProgress.current;
+    const p = stageProgress.balloon.current;
 
     // Retour dans le tunnel : tout se réinitialise (ballon dégonflé)
     if (universe < 0.3 && s.phase !== 'idle') reset();
-    g.visible = u.reveal > 0.002;
+    // Les cartes prennent la relève (provisoire : elles jailliront de l'éclatement, transition T3)
+    g.visible = u.reveal > 0.002 && u.cards < 0.5;
     if (!g.visible) {
       balloonRuntime.anchor.visible = false;
       return;
@@ -466,7 +396,7 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
       s.level = -1;
       s.lastP = p;
       s.stringReady = false;
-      // Arrivée directe au formulaire (menu, focus clavier) : l'explosion est déjà passée
+      // Arrivée directe au-delà du seuil (lien, saut) : l'explosion est déjà passée
       if (p >= t.popAt) pop(true);
     }
 
@@ -578,11 +508,9 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
         const pressed = s.dragging && top > tipY - sizeR * 0.02 && Math.abs(bx) < sizeR * 0.45;
         // Mouvement réduit : ballon gonflé immobile, puis fondu vers l'état éclaté
         const settled = reduced && time - s.introAt > 1.6;
-        // Formulaire révélé d'avance (focus clavier) : l'explosion est sautée
-        const skipped = useContactVariant.getState().formRevealed;
-        if (p >= t.popAt || pressed || settled || skipped) {
-          // Saut (lien, clavier, mouvement réduit) : tache posée au centre, derrière le formulaire
-          const instant = reduced || skipped || (jumped && !pressed);
+        if (p >= t.popAt || pressed || settled) {
+          // Saut (lien, clavier, mouvement réduit) : état éclaté posé d'emblée
+          const instant = reduced || (jumped && !pressed);
           if (instant) pop(true);
           else pop(false, bx, by, sizeR);
         }
@@ -654,69 +582,10 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
     balloonRuntime.pin.x = (world.x * 0.5 + 0.5) * state.size.width;
     balloonRuntime.pin.y = (0.5 - world.y * 0.5) * state.size.height;
 
-    // Après l'explosion : fond rose qui se répand depuis le point d'impact, éclair qui retombe
-    const bu = backdropUniforms;
-    if (popped) {
-      const age = time - s.poppedAt;
-      const spread = s.popInstant ? 1 : easeOutCubic(THREE.MathUtils.clamp(age / 0.85, 0, 1));
-      bu.uRadius.value = spread * 2.4;
-      bu.uAlpha.value = s.popInstant ? Math.min(1, age / 0.6) * 0.92 : 0.92;
-    } else {
-      bu.uAlpha.value = 0;
-    }
-    bu.uAspect.value = aspect;
-    bu.uTime.value = time;
-    bu.uColor.value.copy(assets.backdropLight).lerp(assets.backdropDark, theme);
-    if (backdrop.current) backdrop.current.visible = bu.uAlpha.value > 0.001;
+    // Après l'explosion : l'éclair retombe
     s.flash = Math.max(0, s.flash - dt * 3.2);
     u.flash = s.flash;
     burst.update(dt, halfH * 2.2);
-
-    // Petit ballon de remerciement : s'envole sur le côté avec son étiquette « Merci ! »
-    const tb = thanks.current;
-    const tsMesh = thanksStringMesh.current;
-    if (tb && tsMesh) {
-      const age = s.thanksAt >= 0 ? time - s.thanksAt : -1;
-      const flying = age >= 0 && age < 7;
-      tb.visible = flying;
-      tsMesh.visible = flying;
-      balloonRuntime.tag.visible = flying;
-      if (flying) {
-        const small = Math.min(halfH * 0.13, halfW * 0.16);
-        const side = -halfW * (portrait > 0.5 ? 0.55 : 0.74);
-        const tx = side + organicNoise(age * 0.7, 21) * halfW * 0.06;
-        const ty = targetY - halfH * 1.35 + age * halfH * 0.62 + Math.sin(age * 2.1) * small * 0.1;
-        tb.position.set(tx, ty, 0.3);
-        tb.scale.setScalar(small);
-        tb.rotation.set(0, 0, Math.sin(age * 1.7) * 0.12);
-        tb.updateMatrixWorld();
-        knot.set(0, BALLOON_KNOT_Y, 0).applyMatrix4(tb.matrixWorld);
-        if (s.thanksFresh) {
-          s.thanksFresh = false;
-          thanksString.reset(knot.x, knot.y, knot.z, halfH * 0.42);
-        }
-        thanksString.step(dt, knot, null, { gravity: halfH * 1.4, damping: 0.98, iterations: 8, wind: halfH * 0.7, time });
-        thanksString.updateGeometry(Math.max(halfH * 0.0035, 0.0015));
-        const tu = assets.thanksLatex;
-        tu.uTime.value = time;
-        tu.uWobble.value = 0.15;
-        tu.uInflate.value = 1;
-        tu.uThinning.value = t.thinning;
-        tu.uTranslucency.value = t.translucency;
-        tu.uHighlight.value = t.highlight;
-        tu.uRim.value = t.rim;
-        tu.uSelfLight.value = t.selfLight + theme * 0.25;
-        tu.uAlpha.value = 1;
-        thanksString.end(world).project(state.camera);
-        balloonRuntime.tag.x = (world.x * 0.5 + 0.5) * state.size.width;
-        balloonRuntime.tag.y = (0.5 - world.y * 0.5) * state.size.height;
-        const k = (thanksString.count - 2) * 3;
-        balloonRuntime.tag.angle = Math.atan2(
-          thanksString.points[k + 3] - thanksString.points[k],
-          -(thanksString.points[k + 4] - thanksString.points[k + 1]),
-        );
-      }
-    }
 
     /** Explosion (une seule fois) ; `instant` : état final posé d'emblée (saut, mouvement réduit). */
     function pop(instant: boolean, cx = 0, cy = targetY, radius = R) {
@@ -732,7 +601,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
         r: radius * pxPerUnit,
         instant,
       });
-      backdropUniforms.uCenter.value.set(world.x * 0.5 + 0.5, world.y * 0.5 + 0.5);
       if (!instant) {
         burst.spawn(projected.set(cx, cy, 0), radius, splashRays(SPLASH_RAYS), t.dropSpeed, seededRandom(Math.floor(time * 1000)));
         requestShockwave(cx, cy, 0);
@@ -740,17 +608,11 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
         s.flash = t.flash;
         playPop();
       }
-      window.clearTimeout(s.revealTimer);
-      s.revealTimer = window.setTimeout(revealForm, instant ? 0 : t.formDelay * 1000);
     }
   }, -1);
 
   return (
     <group ref={root} visible={false} userData={{ precompile: true }}>
-      {/* Fond rose (après l'explosion) : derrière tout le reste de la scène */}
-      <mesh ref={backdrop} material={backdropMaterial} renderOrder={-950} frustumCulled={false} visible={false} userData={{ precompile: true }}>
-        <planeGeometry args={[2, 2]} />
-      </mesh>
       <mesh ref={balloon} geometry={assets.balloonGeometry} material={assets.balloonMaterial} renderOrder={-300} frustumCulled={false} />
       <mesh ref={stringMesh} geometry={string.geometry} material={assets.stringMaterial} renderOrder={-310} frustumCulled={false} />
       <group ref={pin}>
@@ -759,8 +621,6 @@ export default function BalloonScene({ events, revealForm, replayKey }: ContactV
       </group>
       <primitive object={burst.drops} />
       <primitive object={burst.shreds} />
-      <mesh ref={thanks} geometry={assets.balloonGeometry} material={assets.thanksMaterial} renderOrder={-300} frustumCulled={false} visible={false} userData={{ precompile: true }} />
-      <mesh ref={thanksStringMesh} geometry={thanksString.geometry} material={assets.stringMaterial} frustumCulled={false} visible={false} userData={{ precompile: true }} />
     </group>
   );
 }

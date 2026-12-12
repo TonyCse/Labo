@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
-// Sons des variantes du contact, synthétisés en WebAudio (aucun fichier). Coupés par défaut ;
-// le choix (bouton de la pilule du sélecteur) est mémorisé. Le contexte audio naît au premier
+// Sons de la fin du parcours (ballon, cartes), synthétisés en WebAudio (aucun fichier). Coupés par
+// défaut ; le choix (bouton « Son » du menu principal) est mémorisé. Le contexte audio naît au premier
 // clic sur ce bouton (geste de l'utilisateur, exigé par les navigateurs).
 
 const STORAGE_KEY = 'labo:sound';

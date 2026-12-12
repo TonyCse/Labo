@@ -29,6 +29,8 @@ export const scrollRuntime = {
    * 1 quand il atteint le haut. Négative avant.
    */
   universe: -1,
+  /** Arrivée de la scène des cartes (après le ballon), en écrans (même convention). */
+  cards: -1,
   /** Arrivée du contact, en écrans (même convention). */
   contact: -1,
 };

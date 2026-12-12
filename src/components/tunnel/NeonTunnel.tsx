@@ -2,8 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
-import { useContactVariant } from '@/components/contact/contactVariant';
-import { variantDef } from '@/components/contact/variants/registry';
+import { balloonColor } from '@/components/contact/variants/balloon/balloonColor';
 import { viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { universeRuntime } from '@/components/universe/universeRuntime';
@@ -436,21 +435,13 @@ export function NeonTunnel() {
     toneMapped: false,
   }));
 
-  // Sortie du tunnel : la lumière prend la teinte de la variante du contact (ballon : rose)
-  const exitTint = useRef(false);
+  // Sortie du tunnel : la lumière prend le rose du ballon (« au bout du tunnel, c'est rose »)
+  const exitTint = useRef(true);
   useEffect(() => {
-    const apply = () => {
-      const tint = variantDef(useContactVariant.getState().variant).tint?.();
-      exitTint.current = Boolean(tint);
-      if (tint) uniforms.uExitTint.value.set(tint);
-    };
+    const apply = () => uniforms.uExitTint.value.set(balloonColor());
     apply();
-    const offVariant = useContactVariant.subscribe((s) => s.variant, apply);
     const offRecipe = useLab.subscribe((s) => s.recipeColor, apply);
-    return () => {
-      offVariant();
-      offRecipe();
-    };
+    return () => offRecipe();
   }, [uniforms]);
 
   // Fil rouge : les néons prennent les teintes de la formule validée

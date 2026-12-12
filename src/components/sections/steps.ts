@@ -10,7 +10,7 @@ import { useTuning } from '@/store/useTuning';
 
 // Défilement cranté. Un geste (molette, pavé tactile, glissé, clavier) = un cran : la page glisse
 // jusqu'à la scène suivante et s'y pose. L'introduction (de l'accueil au dernier mot posé du
-// manifeste), le tunnel (de son entrée à sa sortie) et les scènes libres des variantes du contact
+// manifeste), le tunnel (de son entrée à sa sortie) et les scènes du ballon et des cartes
 // se parcourent librement ; dépasser leurs bornes mène au cran voisin.
 // Pendant une transition les gestes sont ignorés, et la traîne d'inertie d'un pavé tactile ne
 // compte pas comme un nouveau geste. Menu et liens : saut
@@ -70,6 +70,7 @@ const SECTION_STOP: Record<string, StopKind> = {
   recette: 'recipe',
   tunnel: 'tunnel',
   univers: 'universe',
+  cartes: 'universe',
   contact: 'contact',
 };
 
@@ -122,14 +123,18 @@ function buildStops(): Stop[] {
       easing: easeInOutSine,
     });
   }
-  // Scène de la variante du contact : cran fixe, ou plage libre (chorégraphie scrubée, `data-free`)
-  // dont le repère `univers` (liens, « Rejouer ») vise le début
+  // Ballon puis cartes : une seule plage libre (chorégraphies scrubées, `data-free`), du début du
+  // ballon à la fin des cartes ; repères `univers` (ballon) et `cartes`
   const universe = section('univers');
+  const cards = section('cartes');
   if (universe) {
-    const free = document.getElementById('univers')?.dataset.free === 'true';
-    add('universe', universe.top, free ? universe.top + universe.height - vh : universe.top, 'univers-title', tuning.universe, {
+    const last = cards ?? universe;
+    add('universe', universe.top, last.top + last.height - vh, 'univers-title', tuning.universe, {
       easing: easeInOutSine,
-      marks: { univers: { y: universe.top, title: 'univers-title' } },
+      marks: {
+        univers: { y: universe.top, title: 'univers-title' },
+        ...(cards ? { cartes: { y: cards.top, title: 'cartes-title' } } : {}),
+      },
     });
   }
   const contact = section('contact');

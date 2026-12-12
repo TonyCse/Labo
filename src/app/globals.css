@@ -899,19 +899,6 @@
       inset 0 1px 0 var(--glass-highlight);
   }
 
-  /* Variante « ballon » : panneau du contact teinté de rose (verre plus couvrant : contraste du texte) */
-  .contact-panel.contact-panel--tinted {
-    background: color-mix(in oklab, var(--panel-tint-soft) 52%, rgb(255 255 255 / 0.9));
-    border-color: color-mix(in oklab, var(--panel-tint) 38%, var(--glass-border));
-    box-shadow:
-      var(--glass-shadow),
-      0 24px 60px -28px var(--panel-tint);
-  }
-
-  :is([data-theme='dark'], :root[data-space]) .contact-panel.contact-panel--tinted {
-    background: color-mix(in oklab, var(--panel-tint) 14%, rgb(22 22 32 / 0.9));
-  }
-
   /* Ballon éclaté : le message de la scène laisse la place au formulaire */
   .balloon-stage[data-popped='true'] .universe-intro,
   .balloon-stage[data-popped='true'] .universe-status {
@@ -920,32 +907,6 @@
     transition:
       opacity 0.3s var(--ease-glass),
       visibility 0s 0.3s;
-  }
-
-  /* Taches de l'explosion : plein écran, au-dessus du canvas, sous le panneau du contact */
-  .balloon-splats {
-    position: fixed;
-    inset: 0;
-    width: 100vw;
-    height: 100vh;
-    pointer-events: none;
-    overflow: visible;
-    color: var(--fg);
-    transition: opacity 0.4s var(--ease-glass);
-  }
-
-  .balloon-splats[data-instant='true'] {
-    animation: balloon-splats-in 0.6s var(--ease-glass) both;
-  }
-
-  .balloon-splats[data-leaving='true'] {
-    opacity: 0;
-  }
-
-  @keyframes balloon-splats-in {
-    from {
-      opacity: 0;
-    }
   }
 
   /* Note manuscrite : le geste (défiler) et le but (la punaise) ; s'écrit à l'arrivée */
@@ -1016,34 +977,6 @@
     transition-delay: 1.9s;
   }
 
-  /* « Merci ! » : étiquette pendue au bout de la ficelle du petit ballon (envoi réussi) */
-  .balloon-tag {
-    position: fixed;
-    left: 0;
-    top: 0;
-    pointer-events: none;
-    transform-origin: 0 0;
-    opacity: 0;
-    transition: opacity 0.4s var(--ease-glass);
-  }
-
-  .balloon-tag[data-on='true'] {
-    opacity: 1;
-  }
-
-  .balloon-tag span {
-    display: block;
-    translate: -50% 0.2rem;
-    padding: 0.2rem 0.7rem 0.3rem;
-    border-radius: 0.4rem;
-    background: var(--bg);
-    box-shadow: 0 6px 18px -8px rgb(14 14 18 / 0.45);
-    font-family: var(--font-sans);
-    font-size: clamp(1.1rem, 1.6vw, 1.35rem);
-    color: var(--fg);
-    white-space: nowrap;
-  }
-
   /* Sans WebGL : ballon dessiné, fond rose après l'explosion */
   .balloon-fallback {
     position: absolute;
@@ -1052,14 +985,6 @@
     height: 62svh;
     translate: -50% 0;
     color: var(--fg);
-  }
-
-  .balloon-fallback-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    background: color-mix(in oklab, var(--balloon) 28%, var(--bg));
-    animation: balloon-splats-in 0.6s var(--ease-glass) both;
   }
 
   /* Pointeur sur le ballon ou sa ficelle (curseur natif, sans le curseur verre) */
@@ -1221,7 +1146,7 @@
     cursor: grabbing;
   }
 
-  /* Formulaire révélé ou caché par la variante : le panneau s'estompe au lieu d'apparaître d'un coup */
+  /* Formulaire révélé ou caché par les cartes : le panneau s'estompe au lieu d'apparaître d'un coup */
   .contact-panel.contact-panel--reveal {
     transition:
       opacity 0.6s var(--ease-glass),
@@ -1230,60 +1155,6 @@
       background-color 0.8s var(--ease-glass),
       border-color 0.8s var(--ease-glass),
       box-shadow 0.8s var(--ease-glass);
-  }
-
-  /* Yeux du storyboard en SVG (sans WebGL) : fixes, ils restent derrière le contact */
-  .universe-fallback {
-    position: fixed;
-    z-index: -1;
-    color: var(--fg);
-    opacity: 0;
-    transition: opacity 0.8s var(--ease-glass);
-  }
-
-  html[data-scene='universe'] .universe-fallback {
-    opacity: 1;
-  }
-
-  .universe-fallback__white {
-    fill: #fff;
-  }
-
-  [data-theme='dark'] .universe-fallback__white {
-    fill: #0b0b12;
-  }
-
-  .universe-fallback__eye {
-    position: absolute;
-    overflow: visible;
-  }
-
-  .universe-fallback__eye--a {
-    left: 50%;
-    top: 9%;
-    width: min(62vw, 22rem);
-    translate: -80% 0;
-  }
-
-  .universe-fallback__eye--b {
-    left: 50%;
-    top: 30%;
-    width: min(46vw, 15rem);
-    translate: 5% 0;
-  }
-
-  @media (min-width: 64rem) {
-    .universe-fallback__eye--a {
-      top: 12%;
-      width: 30vw;
-      translate: -115% 0;
-    }
-
-    .universe-fallback__eye--b {
-      top: 34%;
-      width: 21vw;
-      translate: 10% 0;
-    }
   }
 
   /* Contact : plaque de verre, champs en verre dépoli, texte en Geist Mono (titre en Unbounded).
@@ -1731,184 +1602,7 @@
   }
 }
 
-/* Choix de la fin du parcours (démo, previews) : burger à côté du logo, menu dessous */
-@layer components {
-  /* Trois traits (le menu principal en a deux), en croix une fois ouvert */
-  .variant-burger {
-    position: relative;
-    display: block;
-    width: 18px;
-    height: 13px;
-  }
-
-  .variant-burger span {
-    position: absolute;
-    left: 0;
-    width: 100%;
-    height: 1.6px;
-    border-radius: 999px;
-    background: currentColor;
-    transition:
-      transform 0.5s var(--ease-glass),
-      opacity 0.3s var(--ease-glass);
-  }
-
-  .variant-burger span:nth-child(1) {
-    top: 0.5px;
-  }
-
-  .variant-burger span:nth-child(2) {
-    top: 5.7px;
-  }
-
-  .variant-burger span:nth-child(3) {
-    top: 10.9px;
-  }
-
-  .variant-burger[data-open='true'] span:nth-child(1) {
-    transform: translateY(5.2px) rotate(45deg);
-  }
-
-  .variant-burger[data-open='true'] span:nth-child(2) {
-    opacity: 0;
-  }
-
-  .variant-burger[data-open='true'] span:nth-child(3) {
-    transform: translateY(-5.2px) rotate(-45deg);
-  }
-
-  .variant-menu {
-    position: absolute;
-    left: 0;
-    top: calc(100% + 0.75rem);
-    width: min(27rem, calc(100vw - 2rem));
-  }
-
-  .variant-menu__group {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .variant-menu__legend {
-    padding: 0.45rem 0.75rem 0.35rem;
-  }
-
-  .variant-menu__option {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.9rem;
-    padding: 0.6rem 0.75rem;
-    border-radius: 1rem;
-    cursor: pointer;
-    transition: background-color 0.3s var(--ease-glass);
-  }
-
-  .variant-menu__option:hover {
-    background: var(--fg-faint);
-  }
-
-  .variant-menu__option input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: inherit;
-  }
-
-  .variant-menu__option:has(input:focus-visible) {
-    outline: 2px solid var(--fg);
-    outline-offset: -2px;
-  }
-
-  /* Variante pas encore branchée (désactivée : hors exigence de contraste) */
-  .variant-menu__option:has(input:disabled) {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-
-  .variant-menu__text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    min-width: 0;
-  }
-
-  .variant-menu__hint {
-    font-size: 1rem;
-    line-height: 1.2;
-    color: var(--fg-muted);
-  }
-
-  @media (min-width: 64rem) {
-    .variant-menu__hint {
-      font-size: 1.125rem;
-    }
-  }
-
-  .variant-menu__check {
-    flex: none;
-    width: 1.1rem;
-    height: 1.1rem;
-    margin-left: auto;
-    border: 1.5px solid var(--fg-muted);
-    border-radius: 50%;
-    transition:
-      border-color 0.3s var(--ease-glass),
-      box-shadow 0.3s var(--ease-glass);
-  }
-
-  .variant-menu__option:has(input:checked) .variant-menu__check {
-    border-color: var(--fg);
-    box-shadow: inset 0 0 0 3.5px var(--bg), inset 0 0 0 9px var(--fg);
-  }
-
-  .variant-menu__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    margin-top: 0.35rem;
-    padding: 0.55rem 0.25rem 0.15rem;
-    border-top: 1px solid var(--fg-faint);
-  }
-
-  .variant-menu__action {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45em;
-    height: 2.2rem;
-    padding: 0 0.85rem;
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-weight: 400;
-    font-size: 1rem;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      background-color 0.3s var(--ease-glass),
-      color 0.3s var(--ease-glass);
-  }
-
-  .variant-menu__action:hover {
-    background: var(--fg-faint);
-  }
-
-  .variant-menu__action:focus-visible {
-    outline: 2px solid var(--fg);
-    outline-offset: 2px;
-  }
-
-  .variant-menu__action[aria-pressed='true'] {
-    background: var(--fg);
-    color: var(--bg);
-  }
-}
-
-/* Variante « cartes » : le mot se range au-dessus du panneau, qui descend d'autant (hors couches :
+/* Cartes : le mot se range au-dessus du panneau, qui descend d'autant (hors couches :
    passe devant les utilitaires du contact) */
 .contact[data-band='above'] {
   align-items: flex-start;

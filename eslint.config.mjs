@@ -22,6 +22,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Code archivé (variante « yeux ») : conservé, jamais importé
+    "src/components/contact/variants/_archive/**",
   ]),
 ]);
 

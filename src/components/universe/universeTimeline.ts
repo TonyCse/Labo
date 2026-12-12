@@ -1,10 +1,10 @@
 import { smoothstep, spaceFactor } from '@/components/tunnel/tunnelTimeline';
 
-// Chronologie de la fin du parcours (scène 5 : sortie du tunnel, scène de la variante de contact,
-// contact), partagée par le DOM et le canvas, sans three. Unité : la progression
-// `scrollRuntime.universe`, en écrans (0 = la scène entre par le bas, 1 = son haut atteint le haut
-// de l'écran). `scrollRuntime.contact` : arrivée du contact, idem. Le propre de chaque variante
-// vit dans son dossier (`components/contact/variants`).
+// Chronologie de la fin du parcours (sortie du tunnel, ballon, cartes, contact), partagée par le DOM
+// et le canvas, sans three. Unité : la progression `scrollRuntime.universe` (arrivée du ballon), en
+// écrans (0 = la scène entre par le bas, 1 = son haut atteint le haut de l'écran).
+// `scrollRuntime.cards` et `scrollRuntime.contact` : arrivée des cartes et du contact, idem. Le propre
+// de chaque scène vit dans son dossier (`components/contact/variants`).
 
 /** Bascule de scène, au plus blanc du passage de la lumière. */
 export const UNIVERSE_PHASE_AT = 0.56;
@@ -21,6 +21,12 @@ export const leaveSpaceFactor = (universe: number) => smoothstep(universe, 0.5, 
 
 /** Le nouvel univers apparaît sous le voile. */
 export const revealFactor = (universe: number) => smoothstep(universe, 0.5, 0.6);
+
+/**
+ * Relève du ballon par les cartes, en arrivée des cartes (provisoire : l'éclatement qui projette les
+ * cartes viendra avec la transition T3).
+ */
+export const cardsRevealFactor = (cards: number) => smoothstep(cards, 0.45, 0.6);
 
 // Passage au contact, en progression du contact (négative pendant la pause épinglée de la scène) :
 // la scène fait place (les yeux s'écartent), puis le panneau se matérialise presque sur place et son

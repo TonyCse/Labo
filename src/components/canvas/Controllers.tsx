@@ -8,6 +8,7 @@ import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { departFactor, smoothstep } from '@/components/tunnel/tunnelTimeline';
 import { universeRuntime } from '@/components/universe/universeRuntime';
 import {
+  cardsRevealFactor,
   contactFactor,
   revealFactor,
   rushFactor,
@@ -126,13 +127,14 @@ function ThemeController() {
  */
 function SpaceController() {
   useFrame(() => {
-    const { tunnel, universe, contact } = scrollRuntime;
+    const { tunnel, universe, cards, contact } = scrollRuntime;
     const space = spaceAmount(tunnel, universe);
     flaskRuntime.space = space;
     flaskRuntime.depart = departFactor(tunnel);
     universeRuntime.rush = rushFactor(universe);
     universeRuntime.whiteout = whiteoutFactor(universe);
     universeRuntime.reveal = revealFactor(universe);
+    universeRuntime.cards = cardsRevealFactor(cards);
     universeRuntime.contact = contactFactor(contact);
     flaskRuntime.theme = Math.max(flaskRuntime.userTheme, space);
     flaskRuntime.neon = Math.max(flaskRuntime.userNeon, smoothstep(space, 0.45, 1));

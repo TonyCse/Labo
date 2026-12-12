@@ -2,7 +2,6 @@ import { useFrame } from '@react-three/fiber';
 import { Bloom, EffectComposer, ShockWave } from '@react-three/postprocessing';
 import type { BloomEffect, ShockWaveEffect } from 'postprocessing';
 import { useRef } from 'react';
-import { useContactVariant } from '@/components/contact/contactVariant';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { QUALITY_PRESETS } from '@/config/experience';
 import { mix } from '@/lib/math';
@@ -25,7 +24,7 @@ export function Effects() {
   const bloom = useRef<BloomEffect>(null);
   const shock = useRef<ShockWaveEffect>(null);
   const shockId = useRef(fxRuntime.shock.id);
-  const withShock = useContactVariant((s) => s.variant === 'balloon') && QUALITY_PRESETS[quality].shockwave;
+  const withShock = QUALITY_PRESETS[quality].shockwave;
 
   useFrame(() => {
     const wave = shock.current;

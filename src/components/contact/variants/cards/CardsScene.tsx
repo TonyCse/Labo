@@ -9,10 +9,10 @@ import { easeInOutCubic, mix, organicNoise, seededRandom } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import { useContactVariant } from '../../contactVariant';
+import { useContactForm } from '../../formReveal';
 import { playFlick, playRiffle, playWhee } from '../../sound';
 import { stageProgress } from '../../stageScroll';
-import type { ContactVariantProps } from '../types';
+import type { StageProps } from '../types';
 import {
   ATLAS_COLUMNS,
   ATLAS_ROWS,
@@ -310,7 +310,7 @@ function separate(cards: Card[], stiffness: number, decay: number) {
 
 const CONFETTI_COLORS = ['#FBF7EE', '#FBF7EE', '#FBF7EE', '#D7263D', '#2443C9', '#C9B8FF', '#9FE6C8'];
 
-export default function CardsScene({ events, revealForm, replayKey }: ContactVariantProps) {
+export default function CardsScene({ events, revealForm }: Pick<StageProps, 'events' | 'revealForm'>) {
   const quality = useLab((s) => s.quality);
   const preset = QUALITY_PRESETS[quality];
   const gl = useThree((s) => s.gl);
@@ -555,13 +555,6 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     setCursor(null);
   };
 
-  // « Rejouer » : les cartes repartent de la lumière
-  useEffect(() => {
-    if (replayKey > 0) reset();
-    // reset : fonction de la scène, lit des refs
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replayKey]);
-
   useEffect(
     () => () => {
       resetCardsRuntime();
@@ -632,7 +625,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
       s.phase === 'live' &&
       !useLab.getState().reducedMotion &&
       s.cascadeAt < 0 &&
-      (stageProgress.current >= t.gatherEnd || s.restK > 0.5)
+      (stageProgress.cards.current >= t.gatherEnd || s.restK > 0.5)
     );
   };
 
@@ -720,12 +713,11 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     const t = useTuning.getState().cards;
     const reduced = useLab.getState().reducedMotion;
     const u = universeRuntime;
-    const universe = scrollRuntime.universe;
-    const p = stageProgress.current;
+    const p = stageProgress.cards.current;
 
-    // Retour dans le tunnel : tout se réinitialise
-    if (universe < 0.3 && s.phase !== 'idle') reset();
-    g.visible = u.reveal > 0.002;
+    // Retour vers le ballon : tout se réinitialise
+    if (scrollRuntime.cards < 0.3 && s.phase !== 'idle') reset();
+    g.visible = u.cards > 0.002;
     if (!g.visible) {
       cardsRuntime.cards.forEach((card) => (card.visible = false));
       return;
@@ -743,11 +735,11 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
     const pxPerUnit = state.size.height / (2 * halfH);
     const narrow = aspect < 0.95;
 
-    // Entrée : les cartes jaillissent de la lumière du tunnel (ou montent du bas)
-    if (s.phase === 'idle' && u.reveal > 0.5) {
+    // Entrée : les cartes jaillissent du centre, là où était le ballon (provisoire, T3 à venir)
+    if (s.phase === 'idle' && u.cards > 0.5) {
       s.phase = 'live';
       s.introAt = time;
-      s.viaTunnel = u.whiteout > 0.25 && !reduced;
+      s.viaTunnel = !reduced;
       s.lastP = p;
       cards.forEach((card) => (card.arrived = p >= t.gatherEnd));
     }
@@ -761,7 +753,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
 
     // Formulaire : sous le mot une fois l'alignement fini (mouvement réduit compris : le mot y est
     // déjà formé) ; en remontant, il se cache (sauf focus)
-    const contact = useContactVariant.getState();
+    const contact = useContactForm.getState();
     if (s.phase === 'live') {
       if (!contact.formRevealed && p >= t.formAt) {
         s.revealedByUs = true;
@@ -774,7 +766,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
         }
       }
     }
-    const restTarget = useContactVariant.getState().formRevealed ? 1 : 0;
+    const restTarget = useContactForm.getState().formRevealed ? 1 : 0;
     s.restK = reduced ? restTarget : s.restK + (restTarget - s.restK) * (1 - Math.exp(-dt * 3.2));
     const restE = easeInOutCubic(clamp01(s.restK));
 
@@ -843,7 +835,7 @@ export default function CardsScene({ events, revealForm, replayKey }: ContactVar
       card.turn.z += dt * spin * (seeds[5] - 0.5) * 0.8;
       quatFromEuler(tmpQuat, card.turn.x, card.turn.y, card.turn.z);
       let chaosWidth = cardW * (isLetter ? 0.9 : card.size);
-      // Arrivée : de la lumière (centre, au loin) ou du bas
+      // Arrivée : du centre, au loin (le ballon), ou du bas
       if (!reduced && introE < 1) {
         if (s.viaTunnel) {
           cx *= introE;

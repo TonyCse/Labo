@@ -4,14 +4,14 @@ import gsap from 'gsap';
 import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
 import { stageProgress, useStageScroll } from '@/components/contact/stageScroll';
 import { trackSheen } from '@/components/ui/GlassButton';
-import { revealFactor } from '@/components/universe/universeTimeline';
+import { cardsRevealFactor } from '@/components/universe/universeTimeline';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import { useContactVariant } from '../../contactVariant';
-import type { ContactVariantProps } from '../types';
+import { useContactForm } from '../../formReveal';
+import type { StageProps } from '../types';
 import { CARD_ASPECT, drawCardFace, loadCardFont } from './cardFaces';
 import { CARD_BREAK, CARD_LETTERS, CARDS_STAGE_VH } from './cards.config';
 import { cardsRuntime, type RestMode } from './cardsState';
@@ -61,7 +61,7 @@ function measureRest(panelHeight: number): { mode: RestMode; x: number; y: numbe
   return away;
 }
 
-export default function CardsSection({ revealForm, reducedMotion, replayKey }: ContactVariantProps) {
+export default function CardsSection({ revealForm, reducedMotion }: Pick<StageProps, 'revealForm' | 'reducedMotion'>) {
   const section = useRef<HTMLElement>(null);
   const texts = useRef<HTMLDivElement>(null);
   const shown = useRef<boolean | null>(null);
@@ -73,11 +73,11 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
   const webgl = useLab((s) => s.webgl);
   const code = recipe.map((item) => RECIPE_INGREDIENTS.findIndex((i) => i.id === item.id) + 1).join('');
 
-  useStageScroll(section, CARDS_STAGE_VH, (universe) => {
+  useStageScroll(section, CARDS_STAGE_VH, 'cards', (arrival) => {
     const element = section.current;
     if (!element) return;
-    const p = stageProgress.current;
-    const next = universe > 0.9;
+    const p = stageProgress.cards.current;
+    const next = arrival > 0.9;
     if (next !== shown.current) {
       shown.current = next;
       element.dataset.shown = String(next);
@@ -91,21 +91,12 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
     // Sans WebGL : le DOM décide seul du formulaire
     if (useLab.getState().webgl !== false) return;
     const { formAt } = useTuning.getState().cards;
-    const contact = useContactVariant.getState();
+    const contact = useContactForm.getState();
     if (p >= formAt && !contact.formRevealed) revealForm();
     else if (p < formAt - 0.06 && contact.formRevealed && !document.activeElement?.closest('.contact-panel')) {
       contact.hideForm();
     }
   });
-
-  // « Rejouer » : le message réapparaît
-  useEffect(() => {
-    const element = section.current;
-    if (!element || replayKey === 0 || shown.current !== true) return;
-    element.dataset.shown = 'false';
-    const timer = window.setTimeout(() => (element.dataset.shown = 'true'), 450);
-    return () => window.clearTimeout(timer);
-  }, [replayKey]);
 
   // Hook de dev : positions écran des cartes, place du mot rangé
   useEffect(() => {
@@ -212,8 +203,8 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
         cardsRuntime.aligned &&
         fine.matches &&
         !useLab.getState().reducedMotion &&
-        revealFactor(scrollRuntime.universe) >= 1 &&
-        stageProgress.current >= useTuning.getState().cards.alignEnd - 0.02;
+        cardsRevealFactor(scrollRuntime.cards) >= 1 &&
+        stageProgress.cards.current >= useTuning.getState().cards.alignEnd - 0.02;
       if (ready !== on) {
         on = ready;
         noteEl.dataset.on = String(ready);
@@ -261,9 +252,9 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
       let h = Math.min(vh * (narrow ? 0.2 : 0.3), (vw * (narrow ? 0.86 : 0.8)) / span);
       let x = vw / 2;
       let y = vh * 0.46;
-      let o = revealFactor(scrollRuntime.universe);
+      let o = cardsRevealFactor(scrollRuntime.cards);
       const rest = cardsRuntime.rest;
-      const rested = useContactVariant.getState().formRevealed;
+      const rested = useContactForm.getState().formRevealed;
       if (rested) {
         if (rest.mode === 'away' || rest.cardHeight === 0) o = 0;
         else {
@@ -291,9 +282,9 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
 
   return (
     <section
-      id="univers"
+      id="cartes"
       ref={section}
-      aria-labelledby="univers-title"
+      aria-labelledby="cartes-title"
       data-shown="false"
       data-free="true"
       className="universe cards-stage relative"
@@ -311,7 +302,7 @@ export default function CardsSection({ revealForm, reducedMotion, replayKey }: C
         >
           <div className="universe-intro max-w-[34rem]">
             <h2
-              id="univers-title"
+              id="cartes-title"
               tabIndex={-1}
               className="font-display text-[clamp(1.6rem,3.9vw,3.3rem)] font-semibold leading-[1.04] tracking-[-0.045em] text-balance"
             >

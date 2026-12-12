@@ -1,9 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { SWITCHER_ENABLED, useContactVariant } from '@/components/contact/contactVariant';
-import { VariantMenu } from '@/components/contact/VariantMenu';
-import { variantDef } from '@/components/contact/variants/registry';
+import { useEffect, useId, useRef, useState } from 'react';
+import { initSound, setSoundEnabled, useSound } from '@/components/contact/sound';
 import { GlassButton, trackSheen } from './GlassButton';
 import { GlassPanel } from './GlassPanel';
 import { ThemeToggle } from './ThemeToggle';
@@ -12,8 +10,7 @@ const LINKS = [
   { href: '#manifeste', label: 'Manifeste', index: '01' },
   { href: '#recette', label: 'La recette', index: '02' },
   { href: '#tunnel', label: 'La réaction', index: '03' },
-  // Libellé de la scène : celui de la variante de contact active
-  { href: '#univers', label: 'Le nouvel univers', index: '04' },
+  { href: '#univers', label: 'Le ballon', index: '04' },
   { href: '#contact', label: 'Contact', index: '05' },
 ] as const;
 
@@ -32,26 +29,21 @@ function FlaskGlyph() {
   );
 }
 
-/**
- * En-tête flottant (Spatial × Liquid Glass) : logo, choix de la fin du parcours (démo, previews),
- * thème, menu. Un seul des deux menus ouvert à la fois.
- */
+/** En-tête flottant (Spatial × Liquid Glass) : logo, thème, menu (sections et son). */
 export function Header() {
-  const [menu, setMenu] = useState<'main' | 'variant' | null>(null);
-  const open = menu === 'main';
-  const onVariantMenu = useCallback(
-    (value: boolean) => setMenu((current) => (value ? 'variant' : current === 'variant' ? null : current)),
-    [],
-  );
+  const [open, setOpen] = useState(false);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
-  const stageLabel = useContactVariant((s) => variantDef(s.variant).menuLabel);
+  const sound = useSound((s) => s.enabled);
+
+  // Préférence du son (sons du ballon et des cartes, coupés par défaut)
+  useEffect(() => initSound(), []);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      setMenu(null);
+      setOpen(false);
       button.current?.focus();
     };
     window.addEventListener('keydown', onKey);
@@ -61,7 +53,7 @@ export function Header() {
   return (
     <header className="fixed inset-x-0 top-0 z-50 px-4 pt-4 sm:px-6 sm:pt-5" data-ui>
       <div className="mx-auto flex max-w-[1440px] items-start justify-between">
-        {/* Groupe de gauche (mesuré par la variante « cartes » pour ranger son mot dans l'en-tête) */}
+        {/* Groupe de gauche (mesuré par la scène des cartes pour ranger son mot dans l'en-tête) */}
         <div className="relative flex items-center gap-2">
           <a
             href="#top"
@@ -72,7 +64,6 @@ export function Header() {
             <FlaskGlyph />
             <span className="font-display text-[1.02rem] font-bold tracking-[-0.03em]">Labo</span>
           </a>
-          {SWITCHER_ENABLED && <VariantMenu open={menu === 'variant'} onOpenChange={onVariantMenu} />}
         </div>
 
         <div className="flex items-center gap-2">
@@ -84,7 +75,7 @@ export function Header() {
             aria-expanded={open}
             aria-controls={menuId}
             aria-label={open ? 'Fermer le menu' : 'Ouvrir le menu'}
-            onClick={() => setMenu((current) => (current === 'main' ? null : 'main'))}
+            onClick={() => setOpen((current) => !current)}
           >
             <span className="relative block h-3 w-[18px]" aria-hidden="true">
               <span
@@ -109,17 +100,31 @@ export function Header() {
               <li key={link.label}>
                 <a
                   href={link.href}
-                  onClick={() => setMenu(null)}
+                  onClick={() => setOpen(false)}
                   className="group flex items-baseline gap-4 rounded-2xl px-3 py-3 transition-colors hover:bg-[var(--fg-faint)]"
                 >
                   <span className="micro">{link.index}</span>
-                  <span className="font-display text-lg tracking-[-0.02em]">
-                    {link.href === '#univers' ? stageLabel : link.label}
-                  </span>
+                  <span className="font-display text-lg tracking-[-0.02em]">{link.label}</span>
                 </a>
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            className="menu-sound micro mt-1 flex w-full items-center gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[var(--fg-faint)]"
+            aria-pressed={sound}
+            onClick={() => setSoundEnabled(!sound)}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor" />
+              {sound ? (
+                <path d="M10.6 5.4a3.6 3.6 0 0 1 0 5.2M12.4 3.6a6.1 6.1 0 0 1 0 8.8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+              ) : (
+                <path d="m10.5 6 3.5 4m0-4-3.5 4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+              )}
+            </svg>
+            {sound ? 'Son activé' : 'Son coupé'}
+          </button>
         </GlassPanel>
       </nav>
     </header>
