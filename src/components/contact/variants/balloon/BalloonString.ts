@@ -30,6 +30,8 @@ export class StringSim {
     const vertices = this.sampleCount * RADIAL;
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices * 3), 3));
+    // Normales radiales : la ficelle satinée accroche la lumière du studio
+    this.geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vertices * 3), 3));
     const index: number[] = [];
     for (let s = 0; s < this.sampleCount - 1; s++) {
       for (let r = 0; r < RADIAL; r++) {
@@ -158,7 +160,9 @@ export class StringSim {
     s[o + 2] = p[last * 3 + 2];
 
     const position = this.geometry.attributes.position as THREE.BufferAttribute;
+    const normal = this.geometry.attributes.normal as THREE.BufferAttribute;
     const out = position.array as Float32Array;
+    const normals = normal.array as Float32Array;
     for (let i = 0; i < this.sampleCount; i++) {
       const a = Math.max(i - 1, 0) * 3;
       const b = Math.min(i + 1, this.sampleCount - 1) * 3;
@@ -170,15 +174,19 @@ export class StringSim {
       const r = radius * (1 - (i / (this.sampleCount - 1)) * 0.35);
       for (let k = 0; k < RADIAL; k++) {
         const angle = (k / RADIAL) * Math.PI * 2;
-        const cx = Math.cos(angle) * r;
-        const cy = Math.sin(angle) * r;
+        const ca = Math.cos(angle);
+        const sa = Math.sin(angle);
         const v = (i * RADIAL + k) * 3;
-        out[v] = s[i * 3] + side.x * cx + up.x * cy;
-        out[v + 1] = s[i * 3 + 1] + side.y * cx + up.y * cy;
-        out[v + 2] = s[i * 3 + 2] + side.z * cx + up.z * cy;
+        out[v] = s[i * 3] + (side.x * ca + up.x * sa) * r;
+        out[v + 1] = s[i * 3 + 1] + (side.y * ca + up.y * sa) * r;
+        out[v + 2] = s[i * 3 + 2] + (side.z * ca + up.z * sa) * r;
+        normals[v] = side.x * ca + up.x * sa;
+        normals[v + 1] = side.y * ca + up.y * sa;
+        normals[v + 2] = side.z * ca + up.z * sa;
       }
     }
     position.needsUpdate = true;
+    normal.needsUpdate = true;
   }
 
   /** Bout libre de la ficelle et direction du dernier segment. */

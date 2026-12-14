@@ -41,14 +41,36 @@ export const BALLOON_DEFAULTS = {
   dent: 0.13,
   shiver: 0.012,
 
-  // Matériau
-  /** Le latex s'éclaircit et devient un peu translucide en gonflant. */
-  thinning: 0.5,
-  translucency: 0.2,
-  highlight: 1,
-  rim: 0.7,
+  // Matériau (latex physique : vernis net, rugosité bruitée, sheen, transmission rose)
+  /** Le latex s'éclaircit en gonflant. */
+  thinning: 0.95,
+  /** Part de lumière transmise (latex mince), épaisseur de paroi (unités du ballon), indice. */
+  transmission: 0.8,
+  thickness: 0.12,
+  ior: 1.18,
+  /** Distance d'atténuation (unités de la scène) : plus courte, le rose transmis est plus profond. */
+  attenuation: 0.6,
+  /** Rose de l'atténuation (teinte de la lumière qui traverse le latex). */
+  attenuationColor: '#F27BBE',
+  roughness: 0.16,
+  roughNoise: 0.14,
+  sheen: 0.55,
+  clearcoatRoughness: 0.03,
+  /** Fenêtre à carreaux reflétée en haut à gauche (vernis), intensité. */
+  window: 1.6,
+  rim: 0.45,
   /** Part de couleur propre (évite un rose terne sous l'éclairage studio). */
-  selfLight: 0.32,
+  selfLight: 0.04,
+  /** Nœud : latex épais, plus sombre. */
+  knotShade: 0.62,
+
+  // Punaise (métal poli, reflets roses du ballon) et ficelle satinée
+  pinRoughness: 0.15,
+  pinAnisotropy: 0.35,
+  pinSheen: 0.7,
+  pinShadow: 0.22,
+  stringColor: '#B9336F',
+  stringWidth: 0.003,
 
   // Ficelle (chaîne verlet)
   stringPoints: 16,

@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import CustomShaderMaterial from 'three-custom-shader-material/vanilla';
 import { viewRuntime } from '@/components/canvas/viewRuntime';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
 import { universeRuntime } from '@/components/universe/universeRuntime';
@@ -21,13 +22,20 @@ import {
   CARD_ASPECT,
   CARD_RADIUS,
   drawAtlas,
-  EXTRA_FACES,
+  EXTRA_COUNT,
   extraCell,
   loadCardFont,
 } from './cardFaces';
 import { CARD_BREAK, CARD_LETTERS } from './cards.config';
 import { cardsRuntime, resetCardsRuntime } from './cardsState';
-import { CARD_FRAGMENT, CARD_VERTEX, CONFETTI_FRAGMENT, CONFETTI_VERTEX } from './shaders';
+import {
+  CARD_FRAGMENT,
+  CARD_VERTEX,
+  CONFETTI_FRAGMENT,
+  CONFETTI_VERTEX,
+  SHADOW_FRAGMENT,
+  SHADOW_VERTEX,
+} from './shaders';
 
 // Variante « cartes » (partie 3D). Au bout du tunnel, des cartes jaillissent de la lumière et
 // tourbillonnent ; au défilement (scène épinglée, plage libre), chaque carte lettre rejoint sa place
@@ -140,6 +148,8 @@ interface Card {
   pose: Pose;
   history: HistorySlot[];
   hover: number;
+  /** Part de l'arc atteinte (0 → 1) : les ombres douces suivent. */
+  aligned: number;
   flipAt: number;
   arrived: boolean;
   dealt: boolean;
@@ -177,6 +187,113 @@ interface InstancedAttributes {
   flutter: THREE.InstancedBufferAttribute;
   alpha: THREE.InstancedBufferAttribute;
   phase: THREE.InstancedBufferAttribute;
+}
+
+/**
+ * Carte en carton épais : recto et verso (grilles subdivisées pour la flexion, coins découpés par le
+ * shader) et tranche le long du contour arrondi. Tout est à z = 0 : le shader écarte recto et verso
+ * de l'épaisseur (`aSide`), la tranche (`aEdge`) les relie.
+ */
+function createCardGeometry(segX: number, segY: number) {
+  const w = 1;
+  const h = 1 / CARD_ASPECT;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const sides: number[] = [];
+  const edges: number[] = [];
+  const index: number[] = [];
+  let count = 0;
+  const push = (x: number, y: number, nx: number, ny: number, nz: number, side: number, edge: number) => {
+    positions.push(x, y, 0);
+    normals.push(nx, ny, nz);
+    uvs.push(x / w + 0.5, y / h + 0.5);
+    sides.push(side);
+    edges.push(edge);
+    return count++;
+  };
+  for (const side of [1, -1]) {
+    const start = count;
+    for (let j = 0; j <= segY; j++) {
+      for (let i = 0; i <= segX; i++) push((i / segX - 0.5) * w, (j / segY - 0.5) * h, 0, 0, side, side, 0);
+    }
+    for (let j = 0; j < segY; j++) {
+      for (let i = 0; i < segX; i++) {
+        const a = start + j * (segX + 1) + i;
+        const b = a + 1;
+        const c = a + segX + 1;
+        const d = c + 1;
+        if (side > 0) index.push(a, b, d, a, d, c);
+        else index.push(a, d, b, a, c, d);
+      }
+    }
+  }
+  // Contour arrondi, sens trigonométrique : coins en arcs, côtés subdivisés (ils suivent la flexion)
+  const r = CARD_RADIUS * w;
+  const hw = w / 2 - r;
+  const hh = h / 2 - r;
+  const outline: [number, number, number, number][] = [];
+  const corner = (cx: number, cy: number, from: number) => {
+    for (let k = 0; k <= 6; k++) {
+      const a = from + (k / 6) * (Math.PI / 2);
+      outline.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r, Math.cos(a), Math.sin(a)]);
+    }
+  };
+  const straight = (x0: number, y0: number, x1: number, y1: number, nx: number, ny: number, steps: number) => {
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps;
+      outline.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, nx, ny]);
+    }
+  };
+  corner(hw, -hh, -Math.PI / 2);
+  straight(w / 2, -hh, w / 2, hh, 1, 0, Math.max(2, segY));
+  corner(hw, hh, 0);
+  straight(hw, h / 2, -hw, h / 2, 0, 1, Math.max(2, segX));
+  corner(-hw, hh, Math.PI / 2);
+  straight(-w / 2, hh, -w / 2, -hh, -1, 0, Math.max(2, segY));
+  corner(-hw, -hh, Math.PI);
+  straight(-hw, -h / 2, hw, -h / 2, 0, -1, Math.max(2, segX));
+  const start = count;
+  for (const [x, y, nx, ny] of outline) {
+    push(x, y, nx, ny, 0, 1, 1);
+    push(x, y, nx, ny, 0, -1, 1);
+  }
+  for (let k = 0; k < outline.length; k++) {
+    const front = start + k * 2;
+    const next = start + ((k + 1) % outline.length) * 2;
+    index.push(front, front + 1, next, next, front + 1, next + 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
+  geometry.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 1));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/**
+ * Carton laqué (CSM sur MeshPhysicalMaterial) : diffus et reflets du studio, vernis léger (clearcoat),
+ * rugosité du papier et de l'encre, grain toilé. Un seul côté par triangle : la géométrie a deux faces.
+ */
+function createCardMaterial(uniforms: Record<string, THREE.IUniform>, depthWrite: boolean, depthTest = true) {
+  return new CustomShaderMaterial({
+    baseMaterial: THREE.MeshPhysicalMaterial,
+    vertexShader: CARD_VERTEX,
+    fragmentShader: CARD_FRAGMENT,
+    uniforms,
+    transparent: true,
+    depthWrite,
+    depthTest,
+    side: THREE.FrontSide,
+    roughness: 0.42,
+    metalness: 0,
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.24,
+    specularIntensity: 0.6,
+    envMapIntensity: 1,
+  });
 }
 
 /** Maillage instancié de cartes : géométrie propre (attributs par instance), matériau partagé. */
@@ -333,38 +450,57 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
   // Atlas des faces : dessiné une fois la police display chargée
   const atlas = useMemo(() => {
     const canvas = document.createElement('canvas');
-    drawAtlas(canvas, preset.cardsCell);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.generateMipmaps = true;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.anisotropy = gl.capabilities.getMaxAnisotropy();
-    return { canvas, texture };
+    const inkCanvas = document.createElement('canvas');
+    drawAtlas(canvas, preset.cardsCell, inkCanvas);
+    const make = (source: HTMLCanvasElement, srgb: boolean) => {
+      const texture = new THREE.CanvasTexture(source);
+      if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.anisotropy = gl.capabilities.getMaxAnisotropy();
+      return texture;
+    };
+    return { canvas, inkCanvas, texture: make(canvas, true), ink: make(inkCanvas, false) };
   }, [preset.cardsCell, gl]);
   useEffect(() => {
     let cancelled = false;
     void loadCardFont().then(() => {
       if (cancelled) return;
-      drawAtlas(atlas.canvas, preset.cardsCell);
+      drawAtlas(atlas.canvas, preset.cardsCell, atlas.inkCanvas);
       atlas.texture.needsUpdate = true;
+      atlas.ink.needsUpdate = true;
+      // Envoi au GPU tout de suite (mipmaps compris), pas à l'éclatement du ballon : 50 ms d'image
+      gl.initTexture(atlas.texture);
+      gl.initTexture(atlas.ink);
     });
     return () => {
       cancelled = true;
       atlas.texture.dispose();
+      atlas.ink.dispose();
     };
-  }, [atlas, preset.cardsCell]);
+  }, [atlas, preset.cardsCell, gl]);
 
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uHalf: { value: new THREE.Vector2(HALF_W, HALF_H) },
+      uThick: { value: 0.006 },
       uAtlas: { value: atlas.texture as THREE.Texture },
+      uInk: { value: atlas.ink as THREE.Texture },
       uGrid: { value: new THREE.Vector2(ATLAS_COLUMNS, ATLAS_ROWS) },
+      uTexel: { value: new THREE.Vector2(1.5 / atlas.canvas.width, 1.5 / atlas.canvas.height) },
       uBackCell: { value: BACK_CELL },
       uRadius: { value: CARD_RADIUS },
       uAspect: { value: CARD_ASPECT },
       uTheme: { value: 0 },
-      uLight: { value: new THREE.Vector3(-0.35, 0.62, 0.7) },
+      uBlur: { value: 0 },
+      uLinen: { value: 0.12 },
+      uLinenScale: { value: 150 },
+      uPaperRough: { value: 0.42 },
+      uInkRough: { value: 0.82 },
+      uVarnish: { value: 0.35 },
+      uSelfLight: { value: 0.2 },
+      uEdgeColor: { value: new THREE.Color('#F3F1EA') },
     }),
     [atlas],
   );
@@ -375,18 +511,38 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
   const stampCapacity = quality === 'high' ? 420 : quality === 'medium' ? 300 : 180;
   const confettiCount = preset.cardsConfetti;
   const meshes = useMemo(() => {
-    const card = new THREE.PlaneGeometry(1, 1 / CARD_ASPECT, 10, 14);
-    const flat = new THREE.PlaneGeometry(1, 1 / CARD_ASPECT, 1, 1);
-    const shader = { vertexShader: CARD_VERTEX, fragmentShader: CARD_FRAGMENT, uniforms, side: THREE.DoubleSide };
-    const cardMaterial = new THREE.ShaderMaterial({ ...shader, transparent: true });
-    const ghostMaterial = new THREE.ShaderMaterial({ ...shader, transparent: true, depthWrite: false });
-    const stampMaterial = new THREE.ShaderMaterial({ ...shader, transparent: true, depthWrite: false, depthTest: false });
+    const card = createCardGeometry(10, 14);
+    const flat = createCardGeometry(1, 1);
+    // Échos (traînées) : faces lues plus floues (flou de bouge)
+    const cardMaterial = createCardMaterial(uniforms, true);
+    const ghostMaterial = createCardMaterial({ ...uniforms, uBlur: { value: 2.6 } }, false);
+    const stampMaterial = createCardMaterial(uniforms, false, false);
     const cards = createCardMesh(card, LETTERS + extras, cardMaterial);
     const ghosts = createCardMesh(card, (LETTERS + extras) * trails, ghostMaterial);
     const stamps = createCardMesh(flat, stampCapacity, stampMaterial);
     cards.mesh.renderOrder = -300;
     ghosts.mesh.renderOrder = -310;
     stamps.mesh.renderOrder = -320;
+    // Ombres douces des lettres : portée sur la carte voisine, et tache au sol sous le mot
+    const shadowGeometry = new THREE.PlaneGeometry(1, 1);
+    const shadowCount = LETTERS * 2;
+    const shadowOpacity = new THREE.InstancedBufferAttribute(new Float32Array(shadowCount), 1);
+    const shadowSoft = new THREE.InstancedBufferAttribute(new Float32Array(shadowCount), 1);
+    shadowOpacity.setUsage(THREE.DynamicDrawUsage);
+    shadowSoft.setUsage(THREE.DynamicDrawUsage);
+    shadowGeometry.setAttribute('aOpacity', shadowOpacity);
+    shadowGeometry.setAttribute('aSoft', shadowSoft);
+    const shadowMaterial = new THREE.ShaderMaterial({
+      vertexShader: SHADOW_VERTEX,
+      fragmentShader: SHADOW_FRAGMENT,
+      uniforms: { uColor: { value: new THREE.Color('#2a1838') } },
+      transparent: true,
+      depthWrite: false,
+    });
+    const shadows = new THREE.InstancedMesh(shadowGeometry, shadowMaterial, shadowCount);
+    shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shadows.frustumCulled = false;
+    shadows.renderOrder = -299;
     const diamond = new THREE.Shape();
     diamond.moveTo(0, 0.6);
     diamond.lineTo(0.36, 0);
@@ -418,12 +574,13 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       ghosts,
       stamps,
       confetti,
-      materials: [cardMaterial, ghostMaterial, stampMaterial, confettiMaterial],
+      shadows: { mesh: shadows, opacity: shadowOpacity, soft: shadowSoft },
+      materials: [cardMaterial, ghostMaterial, stampMaterial, confettiMaterial, shadowMaterial],
     };
   }, [uniforms, extras, trails, stampCapacity, confettiCount]);
   useEffect(
     () => () => {
-      [meshes.cards.mesh, meshes.ghosts.mesh, meshes.stamps.mesh].forEach((mesh) => {
+      [meshes.cards.mesh, meshes.ghosts.mesh, meshes.stamps.mesh, meshes.shadows.mesh].forEach((mesh) => {
         mesh.geometry.dispose();
         mesh.dispose();
       });
@@ -441,7 +598,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     for (let i = 0; i < LETTERS + extras; i++) {
       const letter = i < LETTERS ? i : -1;
       // Ordre des tirages inchangé (faces, graines, taille)
-      const cell = letter >= 0 ? letter : extraCell(EXTRA_FACES[Math.floor(random() * EXTRA_FACES.length)]);
+      const cell = letter >= 0 ? letter : extraCell(Math.floor(random() * EXTRA_COUNT));
       const seeds = Array.from({ length: 8 }, () => random());
       list.push({
         letter,
@@ -458,6 +615,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
           time: 0,
         })),
         hover: 0,
+        aligned: 0,
         flipAt: -1,
         arrived: false,
         dealt: false,
@@ -558,6 +716,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     stamps.born.fill(-100);
     cards.forEach((card) => {
       card.hover = 0;
+      card.aligned = 0;
       card.flipAt = -1;
       card.arrived = false;
       card.offset.set(0, 0, 0);
@@ -748,6 +907,13 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
 
     uniforms.uTime.value = reduced ? 0 : time;
     uniforms.uTheme.value = flaskRuntime.theme;
+    uniforms.uThick.value = t.thickness;
+    uniforms.uLinen.value = t.linen;
+    uniforms.uLinenScale.value = t.linenScale;
+    uniforms.uPaperRough.value = t.paperRough;
+    uniforms.uInkRough.value = t.inkRough;
+    uniforms.uVarnish.value = t.varnish;
+    uniforms.uSelfLight.value = t.selfLight;
 
     const { aspect, tanHalfFov, distance, targetY } = viewRuntime;
     const halfH = distance * tanHalfFov;
@@ -801,7 +967,8 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     // Mise en page du mot : une ligne (CON / TACT sur écran étroit), diagonale montante puis alignée
     const lines = narrow ? 2 : 1;
     const perLine = narrow ? 4 : LETTERS;
-    const maxWidth = (t.wordWidth * 2 * halfW) / (perLine + (perLine - 1) * t.gap);
+    // Largeur du mot formé (arc à cartes chevauchées, inclinées) : elle borne la taille des cartes
+    const maxWidth = (t.wordWidth * 2 * halfW) / ((perLine - 1) * (1 - t.overlap) + 1.1);
     const maxHeight = (t.wordHeight * (narrow ? 1.45 : 1) * 2 * halfH * CARD_ASPECT) / (lines === 2 ? 2.2 : 1);
     const cardW = Math.min(maxWidth, maxHeight);
     const cardH = cardW / CARD_ASPECT;
@@ -907,13 +1074,25 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
         const lineX = centered * pitch;
         const jitter = (seeds[5] - 0.5) * 0.06;
 
-        // 2. Diagonale montante (cartes inclinées), puis 3. ligne qui flotte en vague
+        // 2. Diagonale montante (cartes inclinées), puis 3. arc léger qui flotte en vague : il monte
+        // vers la droite et se bombe, chaque carte garde son inclinaison, la suivante chevauche un peu
+        // la précédente (posée devant elle)
         const diagX = lineX * 0.94;
         const diagY = wordY + lineOffset + centered * pitch * t.rise * (narrow ? 0.6 : 1) + jitter * cardH;
         const diagRot = t.tilt + jitter;
         const wave = reduced ? 0 : Math.sin(time * t.waveSpeed - index * 0.7);
-        const alignY = wordY + lineOffset + wave * cardH * t.wave;
-        const alignRot = reduced ? 0 : Math.sin(time * t.waveSpeed * 0.8 - index * 0.7 + 1) * 0.035;
+        const span = count > 1 ? centered / ((count - 1) / 2) : 0;
+        const arcPitch = cardW * (1 - t.overlap);
+        const alignX = centered * arcPitch;
+        const alignY =
+          wordY + lineOffset + (span * 0.5 * t.arcRise + (1 - span * span) * t.arcBow + wave * t.wave) * cardH;
+        // Pente de l'arc à cet endroit (inclinaison qui suit la courbe) + inclinaison propre à la carte
+        const slope = ((t.arcRise / Math.max(count - 1, 1) - (4 * span * t.arcBow) / Math.max(count - 1, 1)) * cardH) / arcPitch;
+        const alignRot =
+          Math.atan(slope) * 0.4 +
+          (seeds[6] - 0.5) * 2 * t.arcTilt +
+          (reduced ? 0 : Math.sin(time * t.waveSpeed * 0.8 - index * 0.7 + 1) * 0.02);
+        const alignZ = index * cardW * 0.014;
 
         const gStart = t.chaosEnd + (t.gatherEnd - t.chaosEnd - gatherSpan) * (index / (LETTERS - 1));
         const kg = reduced ? 1 : clamp01((ps - gStart) / gatherSpan);
@@ -941,10 +1120,12 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
         pose.flutter = 0.6 * (1 - sg);
 
         const ea = easeInOutCubic(ka);
-        pose.pos.x = mix(pose.pos.x, lineX, ea);
+        pose.pos.x = mix(pose.pos.x, alignX, ea);
         pose.pos.y = mix(pose.pos.y, alignY, ea);
+        pose.pos.z = mix(pose.pos.z, alignZ, ea);
         quatFromEuler(tmpQuat2, 0, 0, alignRot);
         pose.quat.slerp(tmpQuat2, ea);
+        card.aligned = ea;
 
         // 4. Rangé au-dessus du formulaire (ou dans l'en-tête), ou parti vers le haut
         if (restE > 0) {
@@ -1214,6 +1395,39 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       meshes.ghosts.mesh.instanceMatrix.needsUpdate = true;
       flagUpdate(ghostAttributes);
     }
+    // Ombres douces des lettres : portée sur la carte d'à côté (lumière en haut à gauche ; une carte
+    // soulevée au survol l'éloigne et l'étale), et tache au sol sous le mot formé
+    const shadowMesh = meshes.shadows;
+    const floorY = wordY + (narrow ? -0.6 * cardH * 1.08 : 0) - cardH * (0.8 + 0.5 * t.arcRise);
+    for (let i = 0; i < LETTERS; i++) {
+      const card = cards[i];
+      const pose = card.pose;
+      const lift = card.hover;
+      const k = card.aligned * pose.alpha * (1 - restE * 0.7) * (s.cascadeAt >= 0 ? 0 : 1);
+      const w = pose.width;
+      const soft = w * (0.05 + lift * 0.05);
+      tmpVec.set(w * (0.025 + lift * 0.03), -w * (0.045 + lift * 0.05), -w * 0.007 - lift * w * 0.2);
+      tmpVec.applyQuaternion(pose.quat).add(pose.pos);
+      tmpScale.set(w + soft * 2, w / CARD_ASPECT + soft * 2, 1);
+      tmpMatrix.compose(tmpVec, pose.quat, tmpScale);
+      shadowMesh.mesh.setMatrixAt(i, tmpMatrix);
+      shadowMesh.opacity.array[i] = t.shadow * k * (1 - lift * 0.35);
+      shadowMesh.soft.array[i] = soft;
+      // Tache au sol (rangée du bas seulement sur écran étroit)
+      const lower = !narrow || i >= CARD_BREAK;
+      const g = LETTERS + i;
+      const gs = w * 0.3;
+      tmpVec.set(pose.pos.x + w * 0.05, floorY, -0.6);
+      tmpScale.set(w * 0.85 + gs * 2, w * 0.22 + gs * 2, 1);
+      tmpMatrix.compose(tmpVec, IDENTITY, tmpScale);
+      shadowMesh.mesh.setMatrixAt(g, tmpMatrix);
+      shadowMesh.opacity.array[g] = lower ? t.groundShadow * k * (1 - restE) * (1 - lift * 0.3) : 0;
+      shadowMesh.soft.array[g] = gs;
+    }
+    shadowMesh.mesh.instanceMatrix.needsUpdate = true;
+    shadowMesh.opacity.needsUpdate = true;
+    shadowMesh.soft.needsUpdate = true;
+
     cardsRuntime.word.left = left;
     cardsRuntime.word.right = right;
     cardsRuntime.word.top = top;
@@ -1276,6 +1490,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       <primitive object={meshes.ghosts.mesh} visible={trails > 0} />
       <primitive object={meshes.confetti} />
       <primitive object={meshes.cards.mesh} />
+      <primitive object={meshes.shadows.mesh} />
     </group>
   );
 }

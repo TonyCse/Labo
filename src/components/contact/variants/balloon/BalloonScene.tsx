@@ -17,9 +17,16 @@ import { useTuning } from '@/store/useTuning';
 import { playPop, playPuff, playSqueak } from '../../sound';
 import { announcePop, balloonColor, balloonRuntime, resetBalloonState, SPLASH_RAYS, splashRays } from './balloonState';
 import { StringSim } from './BalloonString';
-import { BALLOON_KNOT_Y, createBalloonGeometry, createPushpinGeometries, createShredGeometry } from './geometry';
+import {
+  BALLOON_KNOT_Y,
+  createBalloonGeometry,
+  createKnotGeometry,
+  createPushpinGeometries,
+  createShadowGeometry,
+  createShredGeometry,
+} from './geometry';
 import { PopBurst } from './PopBurst';
-import { LATEX_FRAGMENT, LATEX_VERTEX } from './shaders';
+import { LATEX_FRAGMENT, LATEX_VERTEX, PIN_SHADOW_FS, PIN_SHADOW_VS } from './shaders';
 
 // Scène du ballon (partie 3D). T2 : au bout du tunnel, la lumière rose se condense en petit ballon
 // dégonflé ; la punaise est déjà plantée en haut. Au défilement (plage libre), le ballon gonfle par
@@ -48,6 +55,9 @@ function overInterface(target: EventTarget | null) {
   return target instanceof Element && target.closest('a, button, input, select, textarea, label, [data-ui]') !== null;
 }
 
+/** Fenêtre reflétée dans le vernis du latex : en haut à gauche, vers la caméra (repère vue). */
+const WINDOW_DIR = new THREE.Vector3(-0.62, 0.7, 0.36).normalize();
+
 function createLatexUniforms() {
   return {
     uTime: { value: 0 },
@@ -58,8 +68,12 @@ function createLatexUniforms() {
     uThin: { value: new THREE.Color() },
     uInflate: { value: 0 },
     uThinning: { value: 0.5 },
-    uTranslucency: { value: 0.2 },
-    uHighlight: { value: 1 },
+    uTransmission: { value: 0.7 },
+    uThickness: { value: 0.12 },
+    uRoughness: { value: 0.16 },
+    uRoughNoise: { value: 0.14 },
+    uWindow: { value: 1.5 },
+    uWindowDir: { value: WINDOW_DIR },
     uRim: { value: 0.7 },
     uSelfLight: { value: 0.3 },
     uGlow: { value: 0 },
@@ -74,6 +88,11 @@ function createLatexUniforms() {
 
 type LatexUniforms = ReturnType<typeof createLatexUniforms>;
 
+/**
+ * Latex physique : vernis net (clearcoat), rugosité bruitée, sheen, transmission rose (l'atténuation
+ * teinte la lumière qui traverse ; épaisseur et part transmise varient dans le shader). Double face :
+ * la paroi du fond, rendue dans l'image transmise, se devine à travers celle de devant.
+ */
 function createLatex(uniforms: LatexUniforms) {
   return new CustomShaderMaterial({
     baseMaterial: THREE.MeshPhysicalMaterial,
@@ -81,36 +100,47 @@ function createLatex(uniforms: LatexUniforms) {
     fragmentShader: LATEX_FRAGMENT,
     uniforms,
     transparent: true,
-    roughness: 0.3,
+    side: THREE.DoubleSide,
+    roughness: 0.16,
     metalness: 0,
     clearcoat: 1,
-    clearcoatRoughness: 0.06,
-    sheen: 0.6,
-    sheenRoughness: 0.45,
-    sheenColor: new THREE.Color('#ffd0e6'),
-    envMapIntensity: 0.9,
+    clearcoatRoughness: 0.03,
+    sheen: 0.55,
+    sheenRoughness: 0.4,
+    sheenColor: new THREE.Color('#ffd6ea'),
+    transmission: 1,
+    thickness: 0.12,
+    ior: 1.18,
+    attenuationColor: new THREE.Color('#FF3D96'),
+    attenuationDistance: 0.55,
+    specularIntensity: 1,
+    envMapIntensity: 1,
   });
 }
 
-/** Couleurs dérivées du rose (ou de la formule) : latex, latex mince, gouttes, lambeaux. */
+/** Couleurs dérivées du rose (ou de la formule) : latex, latex mince, nœud, gouttes, lambeaux. */
 function applyColors(
   color: string,
   latex: LatexUniforms,
+  knot: THREE.MeshPhysicalMaterial,
   drops: THREE.MeshPhysicalMaterial,
   shreds: THREE.MeshStandardMaterial,
 ) {
   latex.uColor.value.set(color);
-  rgbToThree(towards(color, '#ffffff', 0.38), latex.uThin.value);
+  // Latex aminci : rose très clair (il teinte aussi la lumière transmise, cf. three)
+  rgbToThree(towards(color, '#ffffff', 0.62), latex.uThin.value);
+  knot.color.set(color).multiplyScalar(useTuning.getState().balloon.knotShade);
+  knot.sheenColor.set(color).lerp(WHITE, 0.6);
   drops.color.set(color);
   drops.emissive.set(color).multiplyScalar(0.28);
   shreds.color.set(color);
   shreds.emissive.set(color).multiplyScalar(0.22);
 }
 
-const PIN_LIGHT = new THREE.Color('#1b2a55');
-const PIN_DARK = new THREE.Color('#5d7fe0');
-const STRING_LIGHT = new THREE.Color('#2a1720');
-const STRING_DARK = new THREE.Color('#f3dce8');
+const WHITE = new THREE.Color('#ffffff');
+/** Ficelle : satin rose en clair, plus pâle la nuit. */
+const STRING_DARK = new THREE.Color('#f6c3dc');
+const stringColor = new THREE.Color();
 
 const world = new THREE.Vector3();
 const projected = new THREE.Vector3();
@@ -134,27 +164,59 @@ export default function BalloonScene() {
   const root = useRef<THREE.Group>(null);
   const balloon = useRef<THREE.Mesh>(null);
   const pin = useRef<THREE.Group>(null);
+  const pinShadow = useRef<THREE.Mesh>(null);
   const stringMesh = useRef<THREE.Mesh>(null);
 
   // Ressources three : créées une fois, libérées au démontage
   const assets = useMemo(() => {
     const latex = createLatexUniforms();
     const pinGeometries = createPushpinGeometries();
+    // Métal poli, tourné (anisotropie le long des cercles du tour) ; le sheen rose figure le reflet du
+    // ballon juste dessous
+    const metal = new THREE.MeshPhysicalMaterial({
+      color: '#ece3e8',
+      metalness: 1,
+      roughness: 0.15,
+      anisotropy: 0.35,
+      sheen: 0.7,
+      sheenRoughness: 0.35,
+      sheenColor: new THREE.Color('#ff8cc4'),
+      envMapIntensity: 1.15,
+    });
     return {
       balloonGeometry: createBalloonGeometry(),
+      knotGeometry: createKnotGeometry(),
       shredGeometry: createShredGeometry(),
+      shadowGeometry: createShadowGeometry(),
       pinBody: pinGeometries.body,
       pinNeedle: pinGeometries.needle,
       latex,
       balloonMaterial: createLatex(latex),
-      pinMaterial: new THREE.MeshPhysicalMaterial({
-        color: '#1b2a55',
-        roughness: 0.32,
+      knotMaterial: new THREE.MeshPhysicalMaterial({
+        roughness: 0.22,
         clearcoat: 1,
-        clearcoatRoughness: 0.08,
+        clearcoatRoughness: 0.05,
+        sheen: 0.5,
+        sheenRoughness: 0.4,
       }),
-      needleMaterial: new THREE.MeshStandardMaterial({ color: '#a7aebb', metalness: 1, roughness: 0.25 }),
-      stringMaterial: new THREE.MeshBasicMaterial({ color: '#2a1720', toneMapped: false }),
+      pinMaterial: metal,
+      needleMaterial: metal,
+      shadowMaterial: new THREE.ShaderMaterial({
+        vertexShader: PIN_SHADOW_VS,
+        fragmentShader: PIN_SHADOW_FS,
+        uniforms: { uOpacity: { value: 0.22 }, uSoft: { value: 0.07 } },
+        transparent: true,
+        depthWrite: false,
+      }),
+      stringMaterial: new THREE.MeshPhysicalMaterial({
+        color: '#B9336F',
+        roughness: 0.34,
+        clearcoat: 0.4,
+        clearcoatRoughness: 0.2,
+        sheen: 1,
+        sheenRoughness: 0.3,
+        sheenColor: new THREE.Color('#ffd6ea'),
+      }),
       dropMaterial: new THREE.MeshPhysicalMaterial({ roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.05 }),
       shredMaterial: new THREE.MeshStandardMaterial({ roughness: 0.45, side: THREE.DoubleSide }),
     };
@@ -162,12 +224,15 @@ export default function BalloonScene() {
   useEffect(
     () => () => {
       assets.balloonGeometry.dispose();
+      assets.knotGeometry.dispose();
       assets.shredGeometry.dispose();
+      assets.shadowGeometry.dispose();
       assets.pinBody.dispose();
       assets.pinNeedle.dispose();
       assets.balloonMaterial.dispose();
+      assets.knotMaterial.dispose();
       assets.pinMaterial.dispose();
-      assets.needleMaterial.dispose();
+      assets.shadowMaterial.dispose();
       assets.stringMaterial.dispose();
       assets.dropMaterial.dispose();
       assets.shredMaterial.dispose();
@@ -187,11 +252,14 @@ export default function BalloonScene() {
 
   // Couleur : rose (ou formule de la recette, option `useRecipeColor`)
   useEffect(() => {
-    const apply = () => applyColors(balloonColor(), assets.latex, assets.dropMaterial, assets.shredMaterial);
+    const apply = () =>
+      applyColors(balloonColor(), assets.latex, assets.knotMaterial, assets.dropMaterial, assets.shredMaterial);
     apply();
     const offRecipe = useLab.subscribe((s) => s.recipeColor, apply);
     const offTuning = useTuning.subscribe((s, previous) => {
-      if (s.balloon.color !== previous.balloon.color || s.balloon.useRecipeColor !== previous.balloon.useRecipeColor) apply();
+      const a = s.balloon;
+      const b = previous.balloon;
+      if (a.color !== b.color || a.useRecipeColor !== b.useRecipeColor || a.knotShade !== b.knotShade) apply();
     });
     return () => {
       offRecipe();
@@ -527,9 +595,20 @@ export default function BalloonScene() {
       lu.uDeflate.value = deflate * 0.7;
       lu.uInflate.value = sizeK;
       lu.uThinning.value = t.thinning;
-      // En gonflant, le latex s'amincit : plus translucide, les cartes se devinent dedans
-      lu.uTranslucency.value = t.translucency * (1 + sizeK * 0.8);
-      lu.uSilhouette.value = reduced ? 0 : smoothstep(sizeK, 0.42, 0.95) * 0.85;
+      // En gonflant, le latex s'amincit : plus transparent (le shader dose transmission et épaisseur),
+      // les cartes se devinent dedans
+      lu.uTransmission.value = t.transmission;
+      lu.uThickness.value = t.thickness;
+      lu.uRoughness.value = t.roughness;
+      lu.uRoughNoise.value = t.roughNoise;
+      lu.uWindow.value = t.window;
+      const latexMaterial = assets.balloonMaterial as unknown as THREE.MeshPhysicalMaterial;
+      latexMaterial.ior = t.ior;
+      latexMaterial.attenuationDistance = t.attenuation;
+      latexMaterial.attenuationColor.set(t.attenuationColor);
+      latexMaterial.sheen = t.sheen;
+      latexMaterial.clearcoatRoughness = t.clearcoatRoughness;
+      lu.uSilhouette.value = reduced ? 0 : smoothstep(sizeK, 0.42, 0.95) * 0.7;
       const cardsInside = lu.uCards.value;
       for (let i = 0; i < SILHOUETTES; i++) {
         const seed = (i + 1) * 0.618;
@@ -542,7 +621,6 @@ export default function BalloonScene() {
           0.25 + 0.75 * Math.abs(Math.cos(time * 0.55 + seed * 6)),
         );
       }
-      lu.uHighlight.value = t.highlight;
       lu.uRim.value = t.rim;
       lu.uSelfLight.value = t.selfLight + theme * 0.25;
       lu.uGlow.value = glow;
@@ -575,7 +653,19 @@ export default function BalloonScene() {
       pinGroup.position.set(0, tipY, 0.02);
       pinGroup.scale.setScalar(pinLength * Math.max(fade, 0.0001));
       pinGroup.rotation.set(0, 0.6, pinTilt);
-      assets.pinMaterial.color.copy(PIN_LIGHT).lerp(PIN_DARK, theme * 0.7);
+      const metal = assets.pinMaterial;
+      metal.roughness = t.pinRoughness;
+      metal.anisotropy = t.pinAnisotropy;
+      metal.sheen = t.pinSheen;
+      // Ombre portée discrète sur le mur : décalée vers le bas à droite (lumière en haut à gauche)
+      const shadow = pinShadow.current;
+      if (shadow) {
+        const k = pinLength * Math.max(fade, 0.0001);
+        shadow.position.set(k * 0.09, tipY - k * 0.1 + k * 0.525, -0.35);
+        shadow.scale.set(k, k * 1.25, 1);
+        shadow.rotation.set(0, 0, pinTilt * 0.6 - 0.05);
+        assets.shadowMaterial.uniforms.uOpacity.value = t.pinShadow * fade * (1 - theme * 0.6);
+      }
     }
 
     // Ficelle : accrochée au nœud ; lâchée après l'explosion (elle tombe)
@@ -597,9 +687,9 @@ export default function BalloonScene() {
         time,
         held: Math.min(Math.max(s.held, 1), string.count - 1),
       });
-      string.updateGeometry(Math.max(halfH * 0.0045, 0.002));
+      string.updateGeometry(Math.max(halfH * t.stringWidth, 0.0015));
       strMesh.visible = !popped || (free && time - s.poppedAt < 1.6);
-      assets.stringMaterial.color.copy(STRING_LIGHT).lerp(STRING_DARK, theme);
+      assets.stringMaterial.color.copy(stringColor.set(t.stringColor)).lerp(STRING_DARK, theme);
       // Ficelle à l'écran (prise à la souris)
       const count = Math.min(string.count, 32);
       for (let i = 0; i < count; i++) {
@@ -657,8 +747,12 @@ export default function BalloonScene() {
 
   return (
     <group ref={root} visible={false} userData={{ precompile: true }}>
-      <mesh ref={balloon} geometry={assets.balloonGeometry} material={assets.balloonMaterial} renderOrder={-300} frustumCulled={false} />
+      <mesh ref={balloon} geometry={assets.balloonGeometry} material={assets.balloonMaterial} renderOrder={-300} frustumCulled={false}>
+        {/* Nœud et lèvre roulée : latex épais, opaque */}
+        <mesh geometry={assets.knotGeometry} material={assets.knotMaterial} frustumCulled={false} />
+      </mesh>
       <mesh ref={stringMesh} geometry={string.geometry} material={assets.stringMaterial} renderOrder={-310} frustumCulled={false} />
+      <mesh ref={pinShadow} geometry={assets.shadowGeometry} material={assets.shadowMaterial} renderOrder={-320} frustumCulled={false} />
       <group ref={pin}>
         <mesh geometry={assets.pinBody} material={assets.pinMaterial} />
         <mesh geometry={assets.pinNeedle} material={assets.needleMaterial} />

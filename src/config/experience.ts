@@ -211,6 +211,8 @@ export interface QualityPreset {
   balloonDrops: number;
   balloonShreds: number;
   shockwave: boolean;
+  /** Profondeur de champ des cartes (mise au point sur CONTACT) : jamais sur téléphone. */
+  dof: boolean;
   /** Cartes : figurantes, confettis, traînées par carte, largeur d'une case de l'atlas des faces (px). */
   cardsExtras: number;
   cardsConfetti: number;
@@ -244,6 +246,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     balloonDrops: 36,
     balloonShreds: 12,
     shockwave: true,
+    dof: true,
     cardsExtras: 22,
     cardsConfetti: 40,
     cardsTrails: 2,
@@ -274,6 +277,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     balloonDrops: 26,
     balloonShreds: 9,
     shockwave: true,
+    dof: false,
     cardsExtras: 17,
     cardsConfetti: 28,
     cardsTrails: 1,
@@ -304,6 +308,7 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     balloonDrops: 14,
     balloonShreds: 6,
     shockwave: false,
+    dof: false,
     cardsExtras: 11,
     cardsConfetti: 16,
     cardsTrails: 0,
@@ -754,6 +759,13 @@ export const TUNING_DEFAULTS = {
     aoFalloff: 0.55,
     /** T2 : surexposition à la sortie du tunnel (gain d'exposition au plus fort de la ruée). */
     overexpose: 2.2,
+    /**
+     * Profondeur de champ des cartes (qualité haute) : force, taille du bokeh et plage nette (unités de
+     * la scène) autour du plan du mot ; les cartes qui volent devant ou derrière sont floues.
+     */
+    dof: 1,
+    dofBokeh: 3.4,
+    dofRange: 0.7,
   },
   // Étalonnage par univers (mêlé selon le parcours, cf. lib/journey.ts). exposure, filmic (0 Neutral
   // → 1 AgX/ACES), contrast et saturation (autour de 1), temperature / tint (-1 → 1, froid → chaud,

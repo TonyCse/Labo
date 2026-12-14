@@ -44,8 +44,12 @@ uniform vec3 uColor;
 uniform vec3 uThin;
 uniform float uInflate;
 uniform float uThinning;
-uniform float uTranslucency;
-uniform float uHighlight;
+uniform float uTransmission;
+uniform float uThickness;
+uniform float uRoughness;
+uniform float uRoughNoise;
+uniform float uWindow;
+uniform vec3 uWindowDir;
 uniform float uRim;
 uniform float uSelfLight;
 uniform float uGlow;
@@ -70,25 +74,46 @@ float latexNoise(vec2 p) {
   return mix(mix(latexHash(i), latexHash(i + vec2(1.0, 0.0)), u.x), mix(latexHash(i + vec2(0.0, 1.0)), latexHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
+// Reflet net d'une fenetre a quatre carreaux (montants sombres) : direction du reflet r (repere vue)
+// projetee sur le plan de la fenetre, centree sur uWindowDir.
+float windowGlint(vec3 r) {
+  vec3 w = normalize(uWindowDir);
+  float toward = dot(r, w);
+  vec3 ax = normalize(cross(vec3(0.0, 1.0, 0.0), w));
+  vec3 ay = cross(w, ax);
+  vec2 q = vec2(dot(r, ax), dot(r, ay)) / max(toward, 0.05);
+  vec2 hs = vec2(0.3, 0.38);
+  vec2 d = abs(q) - hs;
+  float box = max(d.x, d.y);
+  float aa = fwidth(box) * 1.2 + 0.002;
+  float pane = 1.0 - smoothstep(-aa, aa, box);
+  float bar = min(abs(q.x), abs(q.y));
+  float ab = fwidth(bar) * 1.2 + 0.002;
+  pane *= smoothstep(0.024 - ab, 0.024 + ab, bar);
+  // Ciel plus clair en haut des carreaux
+  return pane * step(0.0, toward) * (0.7 + 0.3 * clamp(q.y / hs.y, -1.0, 1.0));
+}
+
 void main() {
-  vec3 n = normalize(vViewN);
+  bool outer = gl_FrontFacing;
+  vec3 latexN = normalize(vViewN) * (outer ? 1.0 : -1.0);
+  // vViewPosition (three) va de la surface vers la camera
+  vec3 latexV = normalize(vViewPosition);
+  float facing = clamp(dot(latexN, latexV), 0.0, 1.0);
+  float fres = pow(1.0 - facing, 5.0);
   // Le latex s'affine en gonflant : couleur plus claire
   vec3 base = mix(uColor, uThin, uInflate * uThinning);
-  float facing = clamp(n.z, 0.0, 1.0);
-  float fres = pow(1.0 - facing, 2.0);
-  // Reflets du dessin : grande tache blanche en haut a gauche, petit point voisin
-  float spot = smoothstep(0.9, 0.975, dot(n, normalize(vec3(-0.52, 0.6, 0.62))));
-  float dot2 = smoothstep(0.985, 0.995, dot(n, normalize(vec3(-0.18, 0.36, 0.92))));
-  // Lisere clair en bas a droite, juste a l'interieur du contour
+  // Lisere clair en bas a droite (lumiere qui traverse le bord), juste a l'interieur du contour
   float edge = 1.0 - facing;
   float rim = smoothstep(0.5, 0.78, edge) * (1.0 - smoothstep(0.9, 0.99, edge));
-  rim *= smoothstep(0.15, 0.75, dot(normalize(n.xy + 1e-4), normalize(vec2(0.72, -0.7))));
-  // Noeud et col : latex plus epais, plus sombre
-  float neck = 1.0 - smoothstep(-1.2, -0.95, vLocal.y);
-  base = mix(base, uColor * 0.82, neck);
+  rim *= smoothstep(0.15, 0.75, dot(normalize(latexN.xy + 1e-4), normalize(vec2(0.72, -0.7))));
+  rim *= outer ? 1.0 : 0.0;
+  // Col (pres du noeud) : latex plus epais, plus sombre, moins transparent
+  float neck = 1.0 - smoothstep(-1.2, -0.92, vLocal.y);
+  base = mix(base, uColor * 0.72, neck);
   // T3 : le ballon etait rempli de cartes ; le latex aminci laisse deviner leurs silhouettes
   float cards = 0.0;
-  if (uSilhouette > 0.0) {
+  if (uSilhouette > 0.0 && outer) {
     for (int i = 0; i < 7; i++) {
       vec4 c = uCards[i];
       vec2 d = vLocal.xy - c.xy;
@@ -97,26 +122,64 @@ void main() {
       d = vec2(cs * d.x + sn * d.y, cs * d.y - sn * d.x);
       d.x /= max(c.w, 0.05);
       vec2 q = abs(d) - uCardHalf;
-      cards = max(cards, 1.0 - smoothstep(-0.035, 0.035, max(q.x, q.y)));
+      float box = max(q.x, q.y);
+      float fill = 1.0 - smoothstep(-0.012, 0.012, box);
+      float outline = 1.0 - smoothstep(0.0, 0.016, abs(box + 0.012));
+      cards = max(cards, fill * 0.55 + outline * 0.45);
     }
     cards *= uSilhouette * smoothstep(0.15, 0.6, facing) * (1.0 - neck);
-    base = mix(base, base * 0.42 + vec3(0.03, 0.0, 0.04), cards * 0.6);
+    base = mix(base, base * 0.5 + vec3(0.03, 0.0, 0.04), cards * 0.45);
   }
-  // Dechirure : dissolution bruitee depuis la punaise, liseré clair de latex etire
+  // Dechirure : dissolution bruitee depuis la punaise, lisere clair de latex etire
   if (uTear > 0.0) {
-    float n = latexNoise(vLocal.xz * 7.0 + vLocal.y * 3.0) - 0.5;
-    float edgeT = vTop - uTear * 1.15 - n * 0.12;
+    float jag = latexNoise(vLocal.xz * 7.0 + vLocal.y * 3.0) - 0.5;
+    float edgeT = vTop - uTear * 1.15 - jag * 0.12;
     if (edgeT < 0.0) discard;
     base = mix(base, uThin * 1.2, (1.0 - smoothstep(0.0, 0.035, edgeT)) * 0.75);
   }
-  csm_DiffuseColor = vec4(base, 1.0);
+  csm_DiffuseColor = vec4(base, uAlpha);
+  // Transmission (rose de l'attenuation) : paroi mince au centre, trajet oblique plus long au bord,
+  // latex epais au col et tant que le ballon est peu gonfle ; les cartes dedans arretent la lumiere
+  float wall = mix(2.4, 1.0, clamp(uInflate, 0.0, 1.0)) * (1.0 + neck * 3.0);
+  csm_Thickness = uThickness * wall / max(facing, 0.4);
+  csm_Transmission = uTransmission * mix(0.45, 1.0, clamp(uInflate, 0.0, 1.0)) * (1.0 - neck * 0.85) * (1.0 - cards * 0.45);
+  // Rugosite bruitee (latex jamais parfaitement lisse) sous un vernis net
+  float grain = latexNoise(vLocal.xy * 7.0 + vLocal.z * 3.0) * 0.6 + latexNoise(vLocal.yz * 23.0) * 0.4;
+  csm_Roughness = clamp(uRoughness + (grain - 0.5) * uRoughNoise, 0.02, 1.0);
+  // Fenetre reflechie (vernis) : nette, plus vive en incidence rasante
+  vec3 latexR = reflect(-latexV, latexN);
+  float glint = windowGlint(latexR) * uWindow * mix(0.35, 1.0, fres) * (1.0 - neck * 0.7) * (outer ? 1.0 : 0.45);
   vec3 light = mix(base, vec3(1.0), 0.6);
-  csm_Emissive = vec3(1.0) * (spot * 0.95 + dot2 * 0.8) * uHighlight * (1.0 - neck)
-    + light * rim * uRim
-    + base * (uSelfLight * (1.0 - cards * 0.5) + uGlow * 1.6);
-  // Latex mince : un peu translucide au centre, opaque sur les bords (fresnel)
-  float alpha = mix(1.0, 0.8 + fres * 0.2, uInflate * uTranslucency * (1.0 - neck));
-  csm_DiffuseColor.a = alpha * uAlpha;
+  csm_Emissive = vec3(glint) + light * rim * uRim + base * (uSelfLight * (1.0 - cards * 0.5) + uGlow * 1.6);
+}`;
+
+/** Ombre portee discrete de la punaise sur le mur : capsule floue (aiguille fine, tete large). */
+export const PIN_SHADOW_VS = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+export const PIN_SHADOW_FS = /* glsl */ `
+uniform float uOpacity;
+uniform float uSoft;
+varying vec2 vUv;
+// Distance a un segment vertical (y de a a b, en x = 0), rayon qui grandit de ra a rb
+float capsule(vec2 p, float a, float b, float ra, float rb) {
+  float k = clamp((p.y - a) / (b - a), 0.0, 1.0);
+  return length(vec2(p.x, p.y - mix(a, b, k))) - mix(ra, rb, k);
+}
+void main() {
+  // Quad de 1 x 1.25 (unites de la punaise) : pointe en y = 0, tete vers y = 0.93
+  vec2 p = vec2(vUv.x - 0.5, mix(-0.1, 1.15, vUv.y));
+  float needle = capsule(p, 0.0, 0.46, 0.003, 0.011);
+  float body = capsule(p, 0.46, 0.74, 0.07, 0.065);
+  float head = capsule(p, 0.8, 0.86, 0.19, 0.19);
+  float d = min(needle, min(body, head));
+  float shade = 1.0 - smoothstep(-uSoft * 0.3, uSoft, d);
+  gl_FragColor = vec4(vec3(0.12, 0.06, 0.1), shade * uOpacity);
+  #include <colorspace_fragment>
 }`;
 
 export const BACKDROP_VS = /* glsl */ `
