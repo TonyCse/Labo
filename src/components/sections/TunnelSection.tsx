@@ -1,22 +1,60 @@
 'use client';
 
+import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
 import { tunnelRuntime } from '@/components/tunnel/tunnelRuntime';
-import { SHATTER_AT, travelScreens, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
+import { SHATTER_AT, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
 import { RECIPE_INGREDIENTS, TUNNEL_VH, TUNNEL_WORDS } from '@/config/experience';
-import { formulaName } from '@/lib/oklch';
+import { seededRandom } from '@/lib/math';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 
 // Tunnel (galaxie) : section haute dont le contenu est épinglé (sticky). Son début porte la
-// transition T1 (la fiole éclate, la fumée noircit puis s'ouvre : canvas) ; ensuite le canvas fait
-// défiler les arches néon et projette les pilules des mots sur les parois ; le DOM porte les textes.
+// transition T1 (la fiole éclate, la fumée noircit puis s'ouvre : canvas) ; ensuite la caméra du
+// canvas traverse les anneaux et place les grands mots au centre ; le DOM porte les textes. Chaque mot
+// naît en vapeur (graisse fine, flou) puis se condense lettre par lettre jusqu'à la graisse maximale :
+// chronologie GSAP en pause, scrubée par le canvas selon la distance du mot.
 // Mouvement réduit ou sans WebGL : décor immobile et liste statique des mots.
 
-/** Profondeur affichée (décor) : mètres parcourus par écran de défilement. */
-const METERS_PER_SCREEN = 12;
+/** Graisses extrêmes d'Unbounded (police variable) : vapeur → condensé. */
+const WEIGHT_VAPOR = 200;
+const WEIGHT_SOLID = 900;
+
+/**
+ * Condensation d'un mot : lettres dans un ordre tiré au sort, chacune passe de la vapeur (fine, floue,
+ * transparente) à la graisse maximale ; l'espacement se resserre comme une nébuleuse ; la légende suit.
+ */
+function condenseTimeline(word: HTMLElement, seed: number) {
+  const text = word.querySelector<HTMLElement>('.tunnel-word__text');
+  const note = word.querySelector<HTMLElement>('.tunnel-word__note');
+  const chars = Array.from(word.querySelectorAll<HTMLElement>('.tunnel-word__char'));
+  const random = seededRandom(seed);
+  const order = chars.map((char) => ({ char, key: random() })).sort((a, b) => a.key - b.key);
+  const timeline = gsap.timeline({ paused: true, defaults: { ease: 'none' } });
+  const span = 0.62;
+  const step = order.length > 1 ? span / (order.length - 1) : 0;
+  if (text) timeline.fromTo(text, { letterSpacing: '0.34em' }, { letterSpacing: '-0.035em', duration: 1, ease: 'power2.out' }, 0);
+  order.forEach(({ char }, i) => {
+    timeline.fromTo(
+      char,
+      { fontVariationSettings: `'wght' ${WEIGHT_VAPOR}`, opacity: 0.5, filter: 'blur(7px)', yPercent: 8 },
+      {
+        fontVariationSettings: `'wght' ${WEIGHT_SOLID}`,
+        opacity: 1,
+        filter: 'blur(0px)',
+        yPercent: 0,
+        duration: 1 - span,
+        ease: 'power1.inOut',
+      },
+      i * step,
+    );
+  });
+  if (note) timeline.fromTo(note, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.25, ease: 'power2.out' }, 0.75);
+  return timeline;
+}
+
 /** Fin de la fumée de T1 (écrans) : les textes du tunnel paraissent. */
 const SMOKE_STAGE_END = 1.75;
 
@@ -24,16 +62,12 @@ type Stage = 'smoke' | 'intro' | 'travel' | 'end';
 
 export function TunnelSection() {
   const section = useRef<HTMLElement>(null);
-  const depth = useRef<HTMLSpanElement>(null);
-  const texts = useRef<HTMLDivElement>(null);
-  const pills = useRef<(HTMLDivElement | null)[]>([]);
-  const recipe = useLab((s) => s.recipe);
+  const words = useRef<(HTMLDivElement | null)[]>([]);
   const recipeColor = useLab((s) => s.recipeColor);
   const burst = useLab((s) => s.recipeBurst);
   const reducedMotion = useLab((s) => s.reducedMotion);
   const webgl = useLab((s) => s.webgl);
   const staticWords = reducedMotion || webgl === false;
-  const code = recipe.map((item) => RECIPE_INGREDIENTS.findIndex((i) => i.id === item.id) + 1).join('');
 
   useEffect(() => {
     const element = section.current;
@@ -61,9 +95,6 @@ export function TunnelSection() {
         stage = next;
         element.dataset.stage = next;
       }
-      if (depth.current) {
-        depth.current.textContent = String(Math.round(travelScreens(progress) * METERS_PER_SCREEN)).padStart(3, '0');
-      }
     };
 
     const trigger = ScrollTrigger.create({
@@ -80,24 +111,16 @@ export function TunnelSection() {
     };
   }, []);
 
-  // Pilules : enregistrées pour le canvas, tailles relevées hors des frames
+  // Mots : enregistrés pour le canvas avec leur chronologie de condensation (en pause)
   useEffect(() => {
-    const elements = pills.current;
-    tunnelRuntime.pills = elements;
-    const measure = () => {
-      tunnelRuntime.sizes = elements.map((el) => ({ width: el?.offsetWidth ?? 0, height: el?.offsetHeight ?? 0 }));
-      // Position dans le conteneur épinglé (plein écran) : vaut aussi à l'écran pendant la traversée
-      if (texts.current) tunnelRuntime.textTop = texts.current.offsetTop;
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    elements.forEach((el) => el && observer.observe(el));
-    if (texts.current) observer.observe(texts.current);
-    window.addEventListener('resize', measure);
+    const elements = words.current;
+    const timelines = elements.map((el, i) => (el ? condenseTimeline(el, 17 + i * 31) : null));
+    tunnelRuntime.words = elements;
+    tunnelRuntime.timelines = timelines;
     return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', measure);
-      tunnelRuntime.pills = [];
+      timelines.forEach((timeline) => timeline?.kill());
+      tunnelRuntime.words = [];
+      tunnelRuntime.timelines = [];
     };
   }, []);
 
@@ -115,7 +138,7 @@ export function TunnelSection() {
         {/* Les mots en texte : liste statique (mouvement réduit, sans WebGL) ou réservée aux lecteurs d'écran */}
         <ul className="tunnel-list" aria-label="Nos métiers">
           {TUNNEL_WORDS.map((word) => (
-            <li key={word.text} className="tunnel-pill glass" data-revealed="true">
+            <li key={word.text} className="tunnel-pill glass">
               <span className="tunnel-pill__content">
                 <span className="micro">{word.note}</span>
                 <span className="tunnel-pill__word font-display">{word.text}</span>
@@ -125,7 +148,6 @@ export function TunnelSection() {
         </ul>
 
         <div
-          ref={texts}
           className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-5 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between"
         >
           <div className="grid max-w-[34rem]">
@@ -151,43 +173,35 @@ export function TunnelSection() {
               </p>
             </div>
           </div>
-
-          <div className="tunnel-status flex flex-col items-start gap-2 lg:items-end" aria-hidden="true">
-            <p className="micro flex items-center gap-2.5">
-              <span className="formula-swatch" />
-              <span>
-                {recipeColor ? (
-                  <>
-                    Formule n° {code} — <span className="text-[var(--fg)]">{formulaName(recipeColor)}</span>
-                  </>
-                ) : (
-                  'Formule en attente'
-                )}
-              </span>
-            </p>
-            <p className="micro">
-              Profondeur <span ref={depth} className="text-[var(--fg)]">000</span> m
-            </p>
-          </div>
         </div>
       </div>
 
-      {/* Pilules projetées sur les parois du tunnel (décor : la liste ci-dessus porte le texte) */}
-      <div className="tunnel-pills" aria-hidden="true" hidden={staticWords}>
+      {/* Grands mots au centre (décor : la liste ci-dessus porte le texte) ; une lettre par span pour la
+          condensation, un groupe insécable par mot pour les retours à la ligne */}
+      <div className="tunnel-words" aria-hidden="true" hidden={staticWords}>
         {TUNNEL_WORDS.map((word, index) => (
           <div
             key={word.text}
             ref={(el) => {
-              pills.current[index] = el;
+              words.current[index] = el;
             }}
-            className="tunnel-pill glass"
-            data-revealed="false"
+            className="tunnel-word"
           >
-            <span className="tunnel-pill__mystery font-display">?</span>
-            <span className="tunnel-pill__content">
-              <span className="micro">{word.note}</span>
-              <span className="tunnel-pill__word font-display">{word.text}</span>
+            <span className="tunnel-word__text font-display">
+              {word.text.split(' ').map((part, p) => (
+                <Fragment key={p}>
+                  {p > 0 && ' '}
+                  <span className="tunnel-word__part">
+                    {Array.from(part).map((char, c) => (
+                      <span key={c} className="tunnel-word__char">
+                        {char}
+                      </span>
+                    ))}
+                  </span>
+                </Fragment>
+              ))}
             </span>
+            <span className="tunnel-word__note micro">{word.note}</span>
           </div>
         ))}
       </div>

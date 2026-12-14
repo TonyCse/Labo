@@ -3,13 +3,15 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useShaderMaterial } from '@/components/canvas/useShaderMaterial';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
+import { galaxyView } from '@/components/tunnel/galaxyView';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
 import { seededRandom } from '@/lib/math';
 import { useLab } from '@/store/useLab';
 
 // Ciel étoilé du mode sombre : points lointains qui scintillent, quelques étoiles teintées
 // cyan / magenta. Réfractés par la fiole comme le reste du décor. Pendant T1, elles s'allument une à
-// une dans le noir de la fumée (seuil propre à chaque étoile, petit éclat à l'allumage).
+// une dans le noir de la fumée (seuil propre à chaque étoile, petit éclat à l'allumage). Dans la
+// galaxie, elles tournent avec le regard de la caméra virtuelle (`galaxyView.starsMatrix`).
 
 const VERTEX = /* glsl */ `
 uniform float uTime;
@@ -112,10 +114,22 @@ export function Stars() {
     uniforms.uOpacity.value = THREE.MathUtils.smoothstep(theme, 0.35, 1);
     uniforms.uTwinkle.value = useLab.getState().reducedMotion ? 0 : 1;
     uniforms.uReveal.value = flaskRuntime.starReveal;
-    if (points.current) points.current.visible = theme > 0.35;
+    const p = points.current;
+    if (!p) return;
+    p.visible = theme > 0.35;
+    p.matrix.copy(galaxyView.starsMatrix);
+    p.matrixWorldNeedsUpdate = true;
   });
 
   return (
-    <points ref={points} geometry={geometry} frustumCulled={false} renderOrder={-900} visible={false} material={material} />
+    <points
+      ref={points}
+      geometry={geometry}
+      frustumCulled={false}
+      renderOrder={-900}
+      visible={false}
+      matrixAutoUpdate={false}
+      material={material}
+    />
   );
 }

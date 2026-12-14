@@ -281,7 +281,7 @@ export function ShatterSmoke() {
 
     const cover = smokeCoverFactor(p);
     const hole = smokeHoleFactor(p);
-    // Les pilules des mots attendent que le trou les ait atteintes (près des bords)
+    // Les mots du tunnel attendent que le trou se soit ouvert
     tunnelRuntime.smokeCover = cover * (1 - smoothstep(hole, 0.55, 0.95));
     // L'occlusion ambiante lit la profondeur de la scène derrière la fumée : on l'éteint sous elle
     fxRuntime.smoke = Math.max(cover, smokeDarkFactor(p)) * (1 - hole);

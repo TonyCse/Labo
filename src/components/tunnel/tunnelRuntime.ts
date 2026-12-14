@@ -1,14 +1,12 @@
 /**
- * Pilules DOM des mots du tunnel (ordre de TUNNEL_WORDS), enregistrées par la section et
- * positionnées par le canvas à chaque frame (projection de leur point d'ancrage sur la paroi).
- * Sans module three : importable côté DOM.
+ * Mots DOM du tunnel (ordre de TUNNEL_WORDS), enregistrés par la section et placés par le canvas à
+ * chaque frame (projection de leur point sur la trajectoire). Chaque mot porte une chronologie GSAP
+ * (condensation lettre par lettre) que le canvas scrube. Sans module three : importable côté DOM.
  */
 export const tunnelRuntime = {
-  pills: [] as (HTMLElement | null)[],
-  /** Largeur et hauteur de chaque pilule à l'échelle 1 (px CSS), relevées par un ResizeObserver. */
-  sizes: [] as { width: number; height: number }[],
-  /** Haut du bloc de textes du bas (px depuis le haut de l'écran) : les pilules restent au-dessus. */
-  textTop: 0,
+  words: [] as (HTMLElement | null)[],
+  /** Chronologies en pause (0 = vapeur, 1 = condensé), créées par la section. */
+  timelines: [] as ({ progress(value: number): unknown } | null)[],
   /** Part de l'écran encore couverte par la fumée de T1 (0 à 1), écrite par ShatterSmoke. */
   smokeCover: 0,
 };

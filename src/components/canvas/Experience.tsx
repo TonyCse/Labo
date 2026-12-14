@@ -12,7 +12,8 @@ import { ManifestoWords } from '@/components/words/ManifestoWords';
 import { ContactStage } from '@/components/contact/ContactStage';
 import { Flask } from '@/components/flask/Flask';
 import { Shatter } from '@/components/flask/Shatter';
-import { NeonTunnel } from '@/components/tunnel/NeonTunnel';
+import { GalaxySky } from '@/components/tunnel/GalaxySky';
+import { GalaxyTunnel } from '@/components/tunnel/GalaxyTunnel';
 import { preloadFlaskModel } from '@/components/flask/FlaskModel';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
 import { lowerTier } from '@/lib/quality';
@@ -56,7 +57,8 @@ export default function Experience() {
         <Flask />
         <Shatter />
         <CausticShadow />
-        <NeonTunnel />
+        <GalaxySky />
+        <GalaxyTunnel />
         <ShatterSmoke />
         <ContactStage />
         <Controllers />

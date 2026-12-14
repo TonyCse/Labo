@@ -494,22 +494,69 @@
 }
 
 @layer components {
-  /* Tunnel : pilules de verre projetées sur les parois par le canvas (transform et opacité en ligne) */
-  .tunnel-pills {
+  /* Tunnel : grands mots au centre de la galaxie, placés par le canvas (transform, opacité et flou en
+     ligne) ; chaque lettre se condense (graisse variable, flou, opacité : chronologie GSAP) */
+  .tunnel-words {
     position: fixed;
     inset: 0;
     z-index: 10;
+    overflow: hidden;
     pointer-events: none;
+    perspective: 1100px;
   }
 
-  .tunnel-pills[hidden] {
+  .tunnel-words[hidden] {
     display: none;
   }
 
-  .tunnel-pill {
+  .tunnel-word {
     position: absolute;
     left: 0;
     top: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(0.75rem, 1.6vw, 1.4rem);
+    width: max-content;
+    max-width: 92vw;
+    color: #f4f6ff;
+    text-align: center;
+    visibility: hidden;
+    opacity: 0;
+    transform-origin: 50% 50%;
+    will-change: transform, opacity, filter;
+  }
+
+  .tunnel-word__text {
+    font-size: clamp(2.4rem, 6.4vw, 6.75rem);
+    font-variation-settings: 'wght' 900;
+    line-height: 0.95;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    /* Lueur de nébuleuse : le mot reste lisible sur la Voie lactée et la lumière du bout */
+    text-shadow:
+      0 0 0.45em rgb(120 150 255 / 0.32),
+      0 0 0.08em rgb(10 16 34 / 0.6);
+  }
+
+  .tunnel-word__part {
+    display: inline-block;
+    white-space: nowrap;
+  }
+
+  .tunnel-word__char {
+    display: inline-block;
+    will-change: font-variation-settings, filter, opacity;
+  }
+
+  .tunnel-word__note {
+    max-width: 22rem;
+    color: #c9d2ef;
+    text-shadow: 0 0 12px rgb(5 8 20 / 0.85);
+  }
+
+  /* Pilules de la liste statique (mouvement réduit, sans WebGL) */
+  .tunnel-pill {
     display: inline-flex;
     align-items: center;
     padding: 0.7rem 1.25rem 0.78rem;
@@ -522,13 +569,6 @@
       inset 0 0 0 1px color-mix(in oklab, var(--formula) 45%, transparent);
     color: var(--fg);
     white-space: nowrap;
-    visibility: hidden;
-    opacity: 0;
-    will-change: transform, opacity;
-    /* Position et échelle écrites à chaque frame : aucune transition sur transform */
-    transition:
-      background-color 0.8s var(--ease-glass),
-      border-color 0.8s var(--ease-glass);
   }
 
   .tunnel-pill__content {
@@ -536,12 +576,9 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 0.3rem;
-    transition:
-      opacity 0.6s var(--ease-glass),
-      filter 0.6s var(--ease-glass);
   }
 
-  /* Légende à 16 px : sur deux lignes au besoin, pour que la pilule tienne sans être réduite */
+  /* Légende à 16 px : sur deux lignes au besoin */
   .tunnel-pill__content .micro {
     max-width: 14rem;
     white-space: normal;
@@ -553,43 +590,11 @@
     }
   }
 
-  /* Téléphone : pilules mobiles réduites au mot (à 16 px, les légendes les feraient se chevaucher ;
-     elles restent dans la liste statique et sur grand écran) */
-  @media (max-width: 39.99rem) {
-    .tunnel-pills .tunnel-pill__content .micro {
-      display: none;
-    }
-  }
-
   .tunnel-pill__word {
     font-size: clamp(1.15rem, 2.1vw, 1.9rem);
     font-weight: 700;
     line-height: 1;
     letter-spacing: -0.045em;
-  }
-
-  /* De loin, un point d'interrogation ; de près, le mot */
-  .tunnel-pill__mystery {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: clamp(1.4rem, 2.4vw, 2.1rem);
-    font-weight: 700;
-    color: var(--formula);
-    transition:
-      opacity 0.45s var(--ease-glass),
-      transform 0.6s var(--ease-glass);
-  }
-
-  .tunnel-pill[data-revealed='false'] .tunnel-pill__content {
-    opacity: 0;
-    filter: blur(6px);
-  }
-
-  .tunnel-pill[data-revealed='true'] .tunnel-pill__mystery {
-    opacity: 0;
-    transform: scale(0.6);
   }
 
   /* Liste des mots : réservée aux lecteurs d'écran, ou affichée en nuage statique */
@@ -618,16 +623,9 @@
     padding-inline: 1.25rem;
   }
 
-  .tunnel-list .tunnel-pill {
-    position: relative;
-    visibility: visible;
-    opacity: 1;
-  }
-
   /* Sur la lumière du bout du tunnel, les textes clairs gardent un fond d'ombre */
   :root[data-space] .tunnel-intro,
-  :root[data-space] .tunnel-end,
-  :root[data-space] .tunnel-status {
+  :root[data-space] .tunnel-end {
     text-shadow:
       0 0 18px rgb(5 5 7 / 0.75),
       0 0 4px rgb(5 5 7 / 0.5);
@@ -641,21 +639,7 @@
       visibility 0s;
   }
 
-  .tunnel-status {
-    transition:
-      opacity 0.7s var(--ease-glass),
-      visibility 0s;
-  }
-
   /* T1 : rien par-dessus la fiole qui éclate ni la fumée ; les textes attendent le tunnel */
-  .tunnel[data-stage='smoke'] .tunnel-status {
-    opacity: 0;
-    visibility: hidden;
-    transition:
-      opacity 0.4s var(--ease-glass),
-      visibility 0s 0.4s;
-  }
-
   .tunnel[data-stage='smoke'] .tunnel-intro,
   .tunnel[data-stage='travel'] .tunnel-intro,
   .tunnel[data-stage='end'] .tunnel-intro,

@@ -98,18 +98,18 @@ export const RECIPE_INGREDIENTS = [
 export type RecipeIngredientId = (typeof RECIPE_INGREDIENTS)[number]['id'];
 
 /**
- * Mots du tunnel (scène 4, placeholders) : pilules de verre accrochées aux parois. `at` est la
- * progression du tunnel (en écrans) à laquelle la pilule passe à hauteur de la caméra, `y` sa
- * hauteur (unités scène, relative à l'axe du tunnel). Lettres latines uniquement.
+ * Mots du tunnel (scène 4, placeholders) : grands mots au centre de la galaxie, nés en vapeur puis
+ * condensés lettre par lettre, traversés par la caméra. `at` est la progression du tunnel (en écrans)
+ * à laquelle la caméra passe le mot, `note` sa légende. Lettres latines uniquement.
  */
 export const TUNNEL_WORDS = [
-  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', side: 'left', y: 0.85, at: 3.3 },
-  { text: 'Identité', note: 'Logo, typographie, couleurs', side: 'right', y: -0.8, at: 3.9 },
-  { text: 'Sites web', note: 'Expériences immersives', side: 'left', y: -0.75, at: 4.5 },
-  { text: 'Motion', note: 'Animation, vidéo, 3D', side: 'right', y: 0.9, at: 5.1 },
-  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', side: 'left', y: 0.75, at: 5.7 },
-  { text: 'Contenus', note: 'Photo, rédaction, podcasts', side: 'right', y: -0.7, at: 6.3 },
-  { text: 'Événements', note: 'Lancements, scénographie', side: 'left', y: -0.8, at: 6.9 },
+  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', at: 3.45 },
+  { text: 'Identité', note: 'Logo, typographie, couleurs', at: 4.0 },
+  { text: 'Sites web', note: 'Expériences immersives', at: 4.55 },
+  { text: 'Motion', note: 'Animation, vidéo, 3D', at: 5.1 },
+  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', at: 5.65 },
+  { text: 'Contenus', note: 'Photo, rédaction, podcasts', at: 6.2 },
+  { text: 'Événements', note: 'Lancements, scénographie', at: 6.75 },
 ] as const;
 
 /** Sujets proposés par le formulaire de contact (scène 5) : les métiers croisés dans le tunnel. */
@@ -201,8 +201,10 @@ export interface QualityPreset {
   /** Bris de la fiole (T1) : éclats de verre, gouttes de la gerbe de liquide. */
   shards: number;
   sprayDrops: number;
-  /** Points néon flottant dans le tunnel. */
-  tunnelSparks: number;
+  /** Galaxie : étoiles lointaines (sphère), étoiles proches (parallaxe), grains de poussière. */
+  galaxyStars: number;
+  tunnelStars: number;
+  tunnelDust: number;
   /** Points et étincelles du nouvel univers. */
   universeDust: number;
   /** Variante ballon : gouttes et lambeaux de l'explosion, ShockWave. */
@@ -235,7 +237,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidIterations: 20,
     shards: 56,
     sprayDrops: 260,
-    tunnelSparks: 520,
+    galaxyStars: 9000,
+    tunnelStars: 1600,
+    tunnelDust: 700,
     universeDust: 150,
     balloonDrops: 36,
     balloonShreds: 12,
@@ -263,7 +267,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidIterations: 16,
     shards: 44,
     sprayDrops: 170,
-    tunnelSparks: 360,
+    galaxyStars: 6000,
+    tunnelStars: 1100,
+    tunnelDust: 500,
     universeDust: 110,
     balloonDrops: 26,
     balloonShreds: 9,
@@ -291,7 +297,9 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidIterations: 12,
     shards: 30,
     sprayDrops: 90,
-    tunnelSparks: 200,
+    galaxyStars: 3000,
+    tunnelStars: 600,
+    tunnelDust: 280,
     universeDust: 70,
     balloonDrops: 14,
     balloonShreds: 6,
@@ -613,21 +621,71 @@ export const TUNING_DEFAULTS = {
     swipe: 48,
   },
   tunnel: {
-    /** Arches néon : nombre, espacement (unités scène), demi-largeur, sol et naissance de la voûte. */
-    rings: 26,
-    spacing: 1.65,
-    halfWidth: 2.45,
-    halfWidthPortrait: 1.35,
-    floorY: -1.45,
-    springY: 0.35,
-    tube: 0.016,
-    intensity: 2.2,
+    /**
+     * Trajectoire de la caméra (galaxie) : amplitude de l'hélice et sa torsion (rad par unité), phase de
+     * départ, regard porté en avant (unités), inertie (amorti du défilement), regard à la souris (rad),
+     * inclinaison dans les virages (rad).
+     */
+    helix: 0.9,
+    /** Part de l'amplitude gardée en portrait (champ horizontal étroit). */
+    helixPortrait: 0.35,
+    twist: 0.11,
+    twistPhase: 0.785,
+    lookAhead: 7,
+    inertia: 3.2,
+    mouseLook: 0.055,
+    bank: 0.035,
     /** Distance parcourue par écran de défilement, profondeur visible. */
     travel: 5.2,
-    depth: 46,
-    /** Lumière au bout du tunnel (rayon, intensité). */
+    depth: 64,
+    /**
+     * Anneaux : profondeur du premier, espacement, rayon (unités) ; épaisseur (unités) et minimale (px) ;
+     * éclat de la ligne discrète et des arcs ; longueur de la traîne d'un arc (rad), décalage d'un anneau
+     * à l'autre (rad), rotation (rad/s) ; part de la teinte de la formule.
+     */
+    firstRing: 4,
+    spacing: 4.4,
+    ringRadius: 1.95,
+    ringWidth: 0.0045,
+    ringPixels: 1.1,
+    ringBase: 0.09,
+    arcIntensity: 7,
+    arcLength: 1.0,
+    arcStep: 0.95,
+    arcSpeed: 0.05,
+    formulaTint: 0.25,
+    /** Lumière au bout du tunnel (profondeur sur la trajectoire, rayon, intensité). */
+    lightAt: 44,
     lightRadius: 2.6,
     lightIntensity: 2.2,
+    /**
+     * Ciel : bleu nuit, Voie lactée (éclat, demi-largeur en radians, inclinaison à l'écran en degrés,
+     * décalage du regard de départ, bulbe décalé le long de la bande), couleur, bandes de poussière.
+     */
+    sky: '#0A1022',
+    milkyWay: 1,
+    bandWidth: 0.085,
+    bandTilt: 28,
+    bandOffset: 0.04,
+    bulgeShift: 0.12,
+    bandColor: '#5a74c8',
+    dustLanes: 0.8,
+    /** Étoiles proches (éclat) et scintillement de toutes les étoiles. */
+    starsNear: 1,
+    twinkle: 0.35,
+    /** Poussière : traînée selon la vitesse (s d'exposition), épaisseur (px), éclat. */
+    dustExposure: 0.06,
+    dustWidth: 1.4,
+    dustIntensity: 2.4,
+    /**
+     * Mots (unités de profondeur devant la caméra) : naissance en vapeur, repos (condensés, échelle 1),
+     * début de la traversée (flou, fondu), disparition ; part du chemin vers le centre de l'écran.
+     */
+    wordsBorn: 3.4,
+    wordsRest: 1.9,
+    wordsFade: 1.05,
+    wordsGone: 0.4,
+    wordsCenter: 0.6,
   },
   universe: {
     /** Traits à l'encre (clair) ou au néon (sombre) : épaisseur en unités de l'œil (demi-largeur 1). */
