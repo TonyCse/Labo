@@ -4,6 +4,7 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { LOADER } from '@/config/experience';
 import { shadeHex } from '@/lib/oklch';
 import { useLab } from '@/store/useLab';
+import { createLoaderLiquid, LOADER_BUBBLES, LOADER_LOOK, type LoaderLiquid, loaderWave } from './loaderLiquid';
 
 /** Délai max avant de laisser la page lisible même si la scène tarde (ms). */
 const SAFETY_TIMEOUT = 12000;
@@ -15,10 +16,12 @@ const VIEW_PAD = 2;
 
 // Liquide du chargement, avec ses teintes profonde et claire (mêmes décalages que la fiole)
 const LIQUID = LOADER.liquid;
+const LIQUID_DEEP = shadeHex(LIQUID, -0.14, 0.02);
+const LIQUID_LIGHT = shadeHex(LIQUID, 0.07);
 const PALETTE = {
   '--liquid': LIQUID,
-  '--liquid-deep': shadeHex(LIQUID, -0.14, 0.02),
-  '--liquid-light': shadeHex(LIQUID, 0.07),
+  '--liquid-deep': LIQUID_DEEP,
+  '--liquid-light': LIQUID_LIGHT,
   '--loader-zoom': LOADER.zoom,
   '--loader-exit': `${LOADER.exit}s`,
 } as CSSProperties;
@@ -37,18 +40,27 @@ interface Bubble {
   wait: number;
 }
 
-const viewBox = (box: typeof FALLBACK_BOX) =>
-  `${box.left - VIEW_PAD} ${box.top - VIEW_PAD} ${box.right - box.left + VIEW_PAD * 2} ${box.bottom - box.top + VIEW_PAD * 2}`;
+const viewRect = (box: typeof FALLBACK_BOX): [number, number, number, number] => [
+  box.left - VIEW_PAD,
+  box.top - VIEW_PAD,
+  box.right - box.left + VIEW_PAD * 2,
+  box.bottom - box.top + VIEW_PAD * 2,
+];
+const viewBox = (box: typeof FALLBACK_BOX) => viewRect(box).join(' ');
 
 /**
- * Chargement : le mot « Labo » se remplit par le bas du liquide de la fiole (surface vue d'en haut, ménisque,
- * dégradé clair → profond, volutes, bulles), au rythme de la progression réelle (téléchargement puis
- * compilation). Plein, il plonge vers l'écran pendant que la scène apparaît. Tout est écrit dans le DOM
- * par une boucle rAF : aucun rendu React par image.
+ * Chargement : le mot « Labo » se remplit par le bas du liquide de la fiole, au rythme de la progression
+ * réelle (téléchargement puis compilation). Plein, il plonge vers l'écran pendant que la scène apparaît.
+ * Rendu WebGL (`loaderLiquid.ts`, même éclairage que le liquide de la fiole, lettres en verre) ; sans
+ * WebGL, repli SVG (dégradé, surface, ménisque, volutes, bulles). Une boucle rAF, aucun rendu React par image.
  */
 export function Loader() {
   const [phase, setPhase] = useState<Phase>('fill');
   const root = useRef<HTMLDivElement>(null);
+  const word = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const liquid = useRef<LoaderLiquid | null>(null);
+  const glFailed = useRef(false);
   const svg = useRef<SVGSVGElement>(null);
   const cap = useRef<SVGPathElement>(null);
   const body = useRef<SVGPathElement>(null);
@@ -67,6 +79,7 @@ export function Loader() {
     let cancelled = false;
     const family = getComputedStyle(document.documentElement).getPropertyValue('--font-display').trim() || 'sans-serif';
     const font = `800 100px ${family}`;
+    let glKey = '';
     const measure = () => {
       if (cancelled) return;
       const ctx = document.createElement('canvas').getContext('2d');
@@ -83,13 +96,55 @@ export function Loader() {
         }
       }
       svg.current?.setAttribute('viewBox', viewBox(box.current));
+      // Rendu WebGL une fois les glyphes connus ; refait si la mesure change (la vraie police arrive après
+      // le minuteur de secours). Sans WebGL, le SVG reste
+      const key = viewBox(box.current);
+      if (!glFailed.current && canvas.current && word.current && !(liquid.current && glKey === key)) {
+        glKey = key;
+        liquid.current?.dispose(true);
+        liquid.current = null;
+        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        try {
+          liquid.current = createLoaderLiquid(canvas.current, {
+            word: LOADER.word,
+            font,
+            view: viewRect(box.current),
+            top: box.current.top,
+            bottom: box.current.bottom,
+            color: LIQUID,
+            deep: LIQUID_DEEP,
+            light: LIQUID_LIGHT,
+            background: dark ? '#050507' : '#F8F8F6',
+            dark,
+          });
+        } catch {
+          liquid.current = null;
+        }
+        if (liquid.current) {
+          const rect = word.current.getBoundingClientRect();
+          liquid.current.resize(rect.width, rect.height);
+          if (root.current) root.current.dataset.gl = 'true';
+        } else {
+          glFailed.current = true;
+          if (root.current) delete root.current.dataset.gl;
+        }
+      }
       if (root.current) root.current.dataset.measured = 'true';
     };
     const timer = window.setTimeout(measure, 1500);
     document.fonts.load(font, LOADER.word).then(measure, measure);
+    // Taille du canvas : celle du mot (hors transformation de la plongée)
+    const observer = new ResizeObserver(() => {
+      const element = word.current;
+      if (element && liquid.current) liquid.current.resize(element.offsetWidth, element.offsetHeight);
+    });
+    if (word.current) observer.observe(word.current);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      observer.disconnect();
+      liquid.current?.dispose();
+      liquid.current = null;
     };
   }, []);
 
@@ -104,6 +159,7 @@ export function Loader() {
     let printed = -1;
     let fullAt = -1;
     let exiting = false;
+    const bubbleData = new Float32Array(LOADER_BUBBLES * 4);
     const bubbles: Bubble[] = Array.from({ length: LOADER.bubbles }, () => ({
       x: 0,
       y: 0,
@@ -156,40 +212,46 @@ export function Loader() {
       const height = b.bottom - b.top;
       const amp = height * (reduced ? LOADER.wave * 0.4 : LOADER.wave + LOADER.slosh * slosh);
       // 0 : surface sous les lettres, crêtes comprises ; 1 : au-dessus, creux compris
-      const low = b.bottom + amp + 1;
+      // En WebGL, la nappe (bord lointain) et le ménisque montent au-dessus du bord avant
+      const reach = liquid.current ? height * (LOADER_LOOK.band + LOADER_LOOK.meniscusRise + LOADER_LOOK.ripple * 2) : 0;
+      const low = b.bottom + amp + reach + 1;
       const high = b.top - amp - 1;
       const level = low + (high - low) * shown;
       const x0 = b.left - VIEW_PAD;
       const x1 = b.right + VIEW_PAD;
       const floor = Math.max(level, b.bottom) + amp + height * 0.2;
       const farLevel = level - height * 0.035 - amp * 0.35;
+      const gl = liquid.current;
+      // Bord avant de la surface (celui du shader en WebGL)
+      const frontAt = (x: number) =>
+        gl ? level + loaderWave(x, 1, time, amp, height, LOADER.waveSpeed) : surfaceAt(x, level, amp, height);
 
-      let front = '';
-      let far = '';
-      for (let i = 0; i <= SEGMENTS; i++) {
-        const x = x0 + ((x1 - x0) * i) / SEGMENTS;
-        const command = i === 0 ? 'M' : 'L';
-        front += `${command}${x.toFixed(2)} ${surfaceAt(x, level, amp, height).toFixed(2)}`;
-        far += `${command}${x.toFixed(2)} ${surfaceAt(x, farLevel, amp * 0.85, height, 0.9).toFixed(2)}`;
+      // Repli SVG : surface (bords avant et lointain), volume en dégradé, volutes
+      if (!gl) {
+        let front = '';
+        let far = '';
+        for (let i = 0; i <= SEGMENTS; i++) {
+          const x = x0 + ((x1 - x0) * i) / SEGMENTS;
+          const command = i === 0 ? 'M' : 'L';
+          front += `${command}${x.toFixed(2)} ${surfaceAt(x, level, amp, height).toFixed(2)}`;
+          far += `${command}${x.toFixed(2)} ${surfaceAt(x, farLevel, amp * 0.85, height, 0.9).toFixed(2)}`;
+        }
+        const close = `L${x1.toFixed(2)} ${floor.toFixed(2)}L${x0.toFixed(2)} ${floor.toFixed(2)}Z`;
+        cap.current?.setAttribute('d', far + close);
+        body.current?.setAttribute('d', front + close);
+        swirl.current?.setAttribute('d', front + close);
+        shade.current?.setAttribute('d', front + close);
+        rim.current?.setAttribute('d', front);
+        bodyGradient.current?.setAttribute('y1', (level - amp).toFixed(2));
+        bodyGradient.current?.setAttribute('y2', (level + height * 1.25).toFixed(2));
+        const span = x1 - x0;
+        swirlGradient.current?.setAttribute('cx', (x0 + span * (0.5 + 0.38 * Math.sin(time * 0.21))).toFixed(2));
+        swirlGradient.current?.setAttribute('cy', (level + height * (0.5 + 0.2 * Math.sin(time * 0.33 + 1))).toFixed(2));
+        swirlGradient.current?.setAttribute('r', (height * 0.75).toFixed(2));
+        shadeGradient.current?.setAttribute('cx', (x0 + span * (0.5 + 0.4 * Math.sin(time * 0.17 + 2.4))).toFixed(2));
+        shadeGradient.current?.setAttribute('cy', (level + height * (0.95 + 0.15 * Math.sin(time * 0.27))).toFixed(2));
+        shadeGradient.current?.setAttribute('r', (height * 0.9).toFixed(2));
       }
-      const close = `L${x1.toFixed(2)} ${floor.toFixed(2)}L${x0.toFixed(2)} ${floor.toFixed(2)}Z`;
-      cap.current?.setAttribute('d', far + close);
-      body.current?.setAttribute('d', front + close);
-      swirl.current?.setAttribute('d', front + close);
-      shade.current?.setAttribute('d', front + close);
-      rim.current?.setAttribute('d', front);
-
-      // Dégradé du volume : clair sous la surface, profond vers le fond (il suit la surface)
-      bodyGradient.current?.setAttribute('y1', (level - amp).toFixed(2));
-      bodyGradient.current?.setAttribute('y2', (level + height * 1.25).toFixed(2));
-      // Volutes : un reflet clair et une ombre profonde qui dérivent lentement dans le volume
-      const span = x1 - x0;
-      swirlGradient.current?.setAttribute('cx', (x0 + span * (0.5 + 0.38 * Math.sin(time * 0.21))).toFixed(2));
-      swirlGradient.current?.setAttribute('cy', (level + height * (0.5 + 0.2 * Math.sin(time * 0.33 + 1))).toFixed(2));
-      swirlGradient.current?.setAttribute('r', (height * 0.75).toFixed(2));
-      shadeGradient.current?.setAttribute('cx', (x0 + span * (0.5 + 0.4 * Math.sin(time * 0.17 + 2.4))).toFixed(2));
-      shadeGradient.current?.setAttribute('cy', (level + height * (0.95 + 0.15 * Math.sin(time * 0.27))).toFixed(2));
-      shadeGradient.current?.setAttribute('r', (height * 0.9).toFixed(2));
 
       // Bulles : naissent au fond, montent en ondulant, crèvent à la surface
       for (let i = 0; i < bubbles.length; i++) {
@@ -213,15 +275,22 @@ export function Loader() {
         if (bubble.alive) {
           bubble.y -= bubble.speed * dt;
           const x = bubble.x + Math.sin(time * 3 + bubble.phase) * bubble.r * 0.7;
-          if (bubble.y - bubble.r * 0.3 < surfaceAt(x, level, amp, height)) {
+          if (bubble.y - bubble.r * 0.3 < frontAt(x)) {
             bubble.alive = false;
             bubble.wait = Math.random() * 0.9;
           }
-          circle.setAttribute('cx', x.toFixed(2));
-          circle.setAttribute('cy', bubble.y.toFixed(2));
+          bubbleData[i * 4] = x;
+          bubbleData[i * 4 + 1] = bubble.y;
+          bubbleData[i * 4 + 2] = bubble.r;
+          if (!gl) {
+            circle.setAttribute('cx', x.toFixed(2));
+            circle.setAttribute('cy', bubble.y.toFixed(2));
+          }
         }
-        circle.setAttribute('r', bubble.alive ? bubble.r.toFixed(2) : '0');
+        bubbleData[i * 4 + 3] = bubble.alive ? 1 : 0;
+        if (!gl) circle.setAttribute('r', bubble.alive ? bubble.r.toFixed(2) : '0');
       }
+      gl?.render({ time, level, amp, speed: LOADER.waveSpeed, bubbles: bubbleData });
 
       // Plein : courte pause, puis la plongée ; démontage une fois la scène découverte
       if (finished && shown >= 1) {
@@ -231,6 +300,8 @@ export function Loader() {
           setPhase('exit');
         }
         if (exiting && now - fullAt > (LOADER.hold + LOADER.exit + 0.15) * 1000) {
+          liquid.current?.dispose();
+          liquid.current = null;
           setPhase('gone');
           return;
         }
@@ -253,7 +324,8 @@ export function Loader() {
     >
       <p className="sr-only">{phase === 'fill' ? 'Chargement de l’expérience…' : 'Expérience prête.'}</p>
       <div className="lab-loader__stage" aria-hidden="true">
-        <svg ref={svg} className="lab-loader__word" viewBox={viewBox(FALLBACK_BOX)}>
+        <div ref={word} className="lab-loader__word">
+        <svg ref={svg} className="lab-loader__svg" viewBox={viewBox(FALLBACK_BOX)}>
           <defs>
             <clipPath id="lab-loader-glyphs">
               <text className="lab-loader__glyphs" x={0} y={0}>
@@ -298,6 +370,8 @@ export function Loader() {
             <path ref={rim} className="lab-loader__rim" />
           </g>
         </svg>
+        <canvas ref={canvas} className="lab-loader__gl" />
+        </div>
         <p className="lab-loader__label micro">
           <span>Préparation de la formule…</span>{' '}
           <span className="lab-loader__percent">

@@ -1937,10 +1937,9 @@ html[data-grabbing] {
   }
 
   .lab-loader__word {
+    position: relative;
     display: block;
     width: 100%;
-    height: auto;
-    overflow: visible;
     opacity: 0;
     transform-origin: 50% 55%;
     transition:
@@ -1963,6 +1962,26 @@ html[data-grabbing] {
   /* Sombre : le liquide luit, comme dans la fiole */
   [data-theme='dark'] .lab-loader__word {
     filter: drop-shadow(0 0 0.7rem color-mix(in srgb, var(--liquid) 45%, transparent));
+  }
+
+  .lab-loader__svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  /* Rendu WebGL du liquide (ui/loaderLiquid.ts) par-dessus le mot ; le SVG ne sert plus qu'au repli */
+  .lab-loader__gl {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .lab-loader[data-gl] .lab-loader__svg {
+    visibility: hidden;
   }
 
   .lab-loader__glyphs {
