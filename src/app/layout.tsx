@@ -3,6 +3,7 @@ import '@fontsource-variable/unbounded';
 import type { Metadata, Viewport } from 'next';
 import { ExperienceClient } from '@/components/canvas/ExperienceClient';
 import { Cursor } from '@/components/ui/Cursor';
+import { CursorGhost } from '@/components/ui/CursorGhost';
 import { GlassFilters } from '@/components/ui/GlassFilters';
 import { Header } from '@/components/ui/Header';
 import { Loader } from '@/components/ui/Loader';
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
           <Header />
           {children}
           <Cursor />
+          <CursorGhost />
           <Loader />
         </Providers>
       </body>

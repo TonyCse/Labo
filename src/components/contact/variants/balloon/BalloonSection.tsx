@@ -8,6 +8,7 @@ import { revealFactor } from '@/components/universe/universeTimeline';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
 import { scrollRuntime } from '@/lib/scroll';
+import { cursorRuntime, requestGhost } from '@/store/useCursor';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import type { StageProps } from '../types';
@@ -15,8 +16,9 @@ import { BALLOON_STAGE_VH } from './balloon.config';
 import { announcePop, balloonColor, balloonRuntime, resetBalloonState, useBalloon } from './balloonState';
 
 // Scène du ballon (partie DOM), juste après le tunnel : au bout du tunnel, c'est rose. Le canvas
-// gonfle le ballon au défilement et le fait éclater contre la punaise ; le DOM porte le message et la
-// note manuscrite qui montre le geste. Les cartes prennent ensuite la relève (scène suivante).
+// gonfle le ballon au défilement et le fait éclater contre la punaise ; le DOM porte le message. Le
+// geste n'est pas écrit dans la page : le curseur porte la note manuscrite et l'anneau de pression,
+// `#univers-aide` le dit aux lecteurs d'écran. Les cartes prennent ensuite la relève (scène suivante).
 
 const smooth = (x: number, a: number, b: number) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -28,8 +30,6 @@ export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'redu
   const texts = useRef<HTMLDivElement>(null);
   const pressure = useRef<HTMLSpanElement>(null);
   const shown = useRef<boolean | null>(null);
-  const note = useRef<HTMLDivElement>(null);
-  const noteArrows = useRef<SVGSVGElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
   const webgl = useLab((s) => s.webgl);
@@ -84,60 +84,33 @@ export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'redu
     };
   }, []);
 
-  // Note manuscrite collée au ballon
+  // Curseur : il porte la note « Gonflez-le en défilant… jusqu'à la punaise ! » et l'anneau de pression
+  // (jusqu'à l'éclatement) ; toucher : pastille fantôme à côté du ballon, une fois
   useEffect(() => {
-    const noteEl = note.current;
-    const arrows = noteArrows.current;
-    if (!noteEl || !arrows) return;
-    const toBalloon = arrows.querySelector<SVGPathElement>('.balloon-note__arrow');
-    const toPin = arrows.querySelector<SVGPathElement>('.balloon-note__dash');
-    let on: boolean | null = null;
+    let owned = false;
     const tick = () => {
       const a = balloonRuntime.anchor;
       const p = stageProgress.balloon.current;
-      const ready = a.visible && revealFactor(scrollRuntime.universe) >= 1 && scrollRuntime.universe > 0.9;
+      const ready =
+        a.visible && revealFactor(scrollRuntime.universe) >= 1 && scrollRuntime.universe > 0.9 && !useBalloon.getState().popped;
       // Mouvement réduit : le ballon arrive gonflé, il n'y a pas de geste à montrer
-      const next = ready && p < 0.14 && !useLab.getState().reducedMotion;
-      if (next !== on) {
-        on = next;
-        noteEl.dataset.on = String(next);
-        arrows.dataset.on = String(next);
-      }
-      if (ready) {
-        const width = window.innerWidth;
-        const narrow = width < 640;
-        const r = Math.max(a.r, 24);
-        const box = noteEl.getBoundingClientRect();
-        // Grand écran : en haut à droite du ballon ; petit écran : au-dessus, à gauche
-        const x = narrow ? Math.max(16, a.x - box.width * 0.75) : a.x + r + 36;
-        const y = narrow ? a.y - r - box.height - 46 : a.y - r - box.height * 0.35;
-        noteEl.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
-        const fade = 1 - smooth(p, 0.05, 0.13);
-        noteEl.style.opacity = fade.toFixed(3);
-        arrows.style.opacity = fade.toFixed(3);
-        // Flèche vers le ballon (sous la première ligne), tirets vers la pointe de la punaise
-        const fromX = narrow ? x + box.width * 0.5 : x - 6;
-        const fromY = narrow ? y + box.height + 6 : y + box.height * 0.32;
-        const toX = narrow ? a.x - r * 0.25 : a.x + r * 0.78;
-        const toY = narrow ? a.y - r - 8 : a.y - r * 0.5;
-        const bend = narrow ? -28 : 34;
-        toBalloon?.setAttribute(
-          'd',
-          `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} Q ${((fromX + toX) / 2 - bend).toFixed(1)} ${((fromY + toY) / 2 - bend * 0.4).toFixed(1)} ${toX.toFixed(1)} ${toY.toFixed(1)}`,
-        );
-        const pin = balloonRuntime.pin;
-        const startX = narrow ? x + box.width - 8 : x + box.width * 0.4;
-        const startY = y - 8;
-        const endX = pin.x + (narrow ? 10 : 18);
-        const endY = pin.y + 14;
-        toPin?.setAttribute(
-          'd',
-          `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${(Math.max(startX, endX) + 40).toFixed(1)} ${(endY + (startY - endY) * 0.25).toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`,
-        );
+      const reduced = useLab.getState().reducedMotion;
+      cursorRuntime.notes.balloon = ready && !reduced && p < 0.45;
+      if (ready && !reduced) {
+        owned = true;
+        cursorRuntime.progress = Math.min(p / useTuning.getState().balloon.popAt, 1);
+        requestGhost('balloon', 'gonfler', a.x + Math.max(a.r, 24) + 70, a.y, 'balloon');
+      } else if (owned) {
+        owned = false;
+        cursorRuntime.progress = -1;
       }
     };
     gsap.ticker.add(tick);
-    return () => gsap.ticker.remove(tick);
+    return () => {
+      gsap.ticker.remove(tick);
+      cursorRuntime.notes.balloon = false;
+      if (owned) cursorRuntime.progress = -1;
+    };
   }, []);
 
   return (
@@ -145,6 +118,7 @@ export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'redu
       id="univers"
       ref={section}
       aria-labelledby="univers-title"
+      aria-describedby="univers-aide"
       data-shown="false"
       data-free="true"
       data-popped={popped}
@@ -157,6 +131,10 @@ export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'redu
         } as CSSProperties
       }
     >
+      <p id="univers-aide" className="sr-only">
+        Faites défiler pour gonfler le ballon jusqu’à la punaise (un clic sur le ballon l’aide) : il éclate et libère
+        sept cartes.
+      </p>
       <div className="sticky top-0 h-svh min-h-[560px] overflow-hidden">
         {webgl === false && !popped && <BalloonFallback />}
 
@@ -173,8 +151,7 @@ export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'redu
               Au bout du tunnel, c’est rose.
             </h2>
             <p className="mt-4 hidden max-w-[28rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
-              Votre formule est sous pression. Faites défiler pour gonfler le ballon jusqu’à la punaise, ou
-              cliquez dessus pour l’aider.
+              Votre formule est sous pression : ce ballon ne demande qu’à grossir.
             </p>
             <a
               href="#contact"
@@ -211,23 +188,6 @@ export default function BalloonSection({ reducedMotion }: Pick<StageProps, 'redu
         </div>
       </div>
 
-      {/* Hors du conteneur épinglé : posés sur l'écran, au-dessus du canvas */}
-      <div ref={note} className="balloon-note" data-on="false" aria-hidden="true">
-        <p>gonflez-le en défilant</p>
-        <p className="balloon-note__then">… jusqu’à la punaise !</p>
-      </div>
-      <svg ref={noteArrows} className="balloon-note-arrows" data-on="false" aria-hidden="true">
-        <defs>
-          <marker id="balloon-note-head" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-            <path d="M1 1.5 7.5 5 1 8.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-          </marker>
-          <marker id="balloon-note-head-pink" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
-            <path d="M1 1.5 7.5 5 1 8.5" fill="none" stroke="var(--balloon)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </marker>
-        </defs>
-        <path className="balloon-note__arrow" markerEnd="url(#balloon-note-head)" />
-        <path className="balloon-note__dash" markerEnd="url(#balloon-note-head-pink)" />
-      </svg>
     </section>
   );
 }

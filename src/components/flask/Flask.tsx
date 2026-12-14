@@ -3,17 +3,17 @@ import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { flaskScreen } from '@/components/canvas/viewRuntime';
-import { goToSection } from '@/components/sections/steps';
-import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { mix, organicNoise } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
-import { useLab } from '@/store/useLab';
+import { useCursor } from '@/store/useCursor';
+import { isOverheating, useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { Bubbles } from './Bubbles';
 import { FLASK } from './flask.constants';
 import { createOuterShellGeometry } from './flask.geometry';
 import { FlaskGlass } from './FlaskGlass';
 import { IngredientDrops } from './IngredientDrops';
+import { pressFlask } from './flaskActions';
 import { flaskRuntime } from './flaskRuntime';
 import { GlassTraces } from './GlassTraces';
 import { Graduations } from './Graduations';
@@ -38,12 +38,6 @@ function toScreen(point: THREE.Vector3, camera: THREE.Camera, width: number, hei
 function targetsInterface(event: ThreeEvent<MouseEvent>) {
   const target = event.nativeEvent.target;
   return target instanceof Element && target.closest('a, button, input, select, textarea, [data-ui]') !== null;
-}
-
-/** Recette complète, pas encore lancée : la fiole surchauffe en attendant T1 (défilement ou clic). */
-export function isOverheating() {
-  const { phase, mixed, recipeColor } = useLab.getState();
-  return phase === 'recipe' && recipeColor === null && mixed >= RECIPE_INGREDIENTS.length;
 }
 
 /** Entrée en scène, une fois le modèle chargé et les shaders compilés. */
@@ -257,18 +251,22 @@ export function Flask() {
     flaskRuntime.swell = w.swell * (1 + flaskRuntime.boil * 0.6 + flaskRuntime.splash * 0.8);
   }, -5);
 
+  // Survol (raycast) : ébullition, et le curseur annonce le geste (« Secouer », « Activer »)
   const onPointerOver = (event: ThreeEvent<PointerEvent>) => {
     if (event.pointerType === 'touch') return;
     event.stopPropagation();
     useLab.getState().setHovered(true);
+    useCursor.getState().setTarget('flask');
   };
-  const onPointerOut = () => useLab.getState().setHovered(false);
+  const onPointerOut = () => {
+    useLab.getState().setHovered(false);
+    if (useCursor.getState().target === 'flask') useCursor.getState().setTarget(null);
+  };
   const onClick = (event: ThreeEvent<MouseEvent>) => {
     if (targetsInterface(event)) return;
     event.stopPropagation();
     // Fiole en surchauffe : le clic déclenche T1 (comme le défilement)
-    if (isOverheating()) goToSection('tunnel');
-    else useLab.getState().shakeFlask();
+    pressFlask();
   };
 
   return (

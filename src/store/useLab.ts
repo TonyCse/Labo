@@ -220,3 +220,9 @@ export const useLab = create<Lab>()(
     },
   })),
 );
+
+/** Recette complète, pas encore lancée : la fiole surchauffe en attendant T1 (défilement ou clic). */
+export function isOverheating() {
+  const { phase, mixed, recipeColor } = useLab.getState();
+  return phase === 'recipe' && recipeColor === null && mixed >= RECIPE_INGREDIENTS.length;
+}

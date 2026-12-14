@@ -3,13 +3,15 @@ import { Manifesto } from '@/components/sections/Manifesto';
 import { Recipe } from '@/components/sections/Recipe';
 import { TunnelSection } from '@/components/sections/TunnelSection';
 import { Footer } from '@/components/ui/Footer';
-import { FormulaLabel, ShakeButton } from '@/components/ui/HeroControls';
+import { FlaskKey } from '@/components/ui/FlaskKey';
+import { FormulaLabel } from '@/components/ui/HeroControls';
 
 export default function Home() {
   return (
     <>
       <main id="contenu">
         <section id="top" aria-labelledby="hero-title" className="relative h-svh min-h-[600px] overflow-hidden">
+          <FlaskKey scene="hero" />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-6 px-5 pb-7 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-[36rem]">
               <h1
@@ -26,7 +28,6 @@ export default function Home() {
 
             <div className="pointer-events-auto flex flex-col items-start gap-3 lg:items-end" data-ui>
               <FormulaLabel />
-              <ShakeButton />
             </div>
           </div>
         </section>

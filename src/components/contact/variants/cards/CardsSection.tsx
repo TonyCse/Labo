@@ -9,6 +9,7 @@ import { cardsRevealFactor } from '@/components/universe/universeTimeline';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
 import { scrollRuntime } from '@/lib/scroll';
+import { cursorRuntime, requestGhost } from '@/store/useCursor';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { useContactForm } from '../../formReveal';
@@ -18,8 +19,8 @@ import { CARD_BREAK, CARD_LETTERS, CARDS_STAGE_VH } from './cards.config';
 import { cardsRuntime, type RestMode } from './cardsState';
 
 // Variante « cartes » (partie DOM) : message de la scène, traits d'impact quand une carte se pose,
-// note manuscrite (« double-cliquez »), place du mot quand le formulaire paraît (au-dessus du panneau,
-// dans l'en-tête ou hors de l'écran, selon la place) et, sans WebGL, le mot en cartes dessinées.
+// note « double-cliquez » demandée au curseur, place du mot quand le formulaire paraît (au-dessus du
+// panneau, dans l'en-tête ou hors de l'écran, selon la place) et, sans WebGL, le mot en cartes dessinées.
 
 const smooth = (x: number, a: number, b: number) => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -67,7 +68,6 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
   const texts = useRef<HTMLDivElement>(null);
   const shown = useRef<boolean | null>(null);
   const impacts = useRef<SVGSVGElement>(null);
-  const note = useRef<HTMLDivElement>(null);
   const fallback = useRef<HTMLDivElement>(null);
   const recipe = useLab((s) => s.recipe);
   const recipeColor = useLab((s) => s.recipeColor);
@@ -154,14 +154,12 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
     };
   }, []);
 
-  // Traits d'impact (arrivée d'une carte dans la diagonale) et note « double-cliquez »
+  // Traits d'impact (arrivée d'une carte dans la diagonale) ; le curseur porte la note « double-cliquez »
+  // (pastille fantôme au toucher)
   useEffect(() => {
     const svg = impacts.current;
-    const noteEl = note.current;
-    if (!svg || !noteEl) return;
+    if (!svg) return;
     const seen = [...cardsRuntime.arrivals];
-    const fine = window.matchMedia('(pointer: fine)');
-    let on: boolean | null = null;
     const burst = (index: number) => {
       const card = cardsRuntime.cards[index];
       if (!card.visible) return;
@@ -199,29 +197,22 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
           if (!useLab.getState().reducedMotion) burst(index);
         }
       });
-      // Note : le mot est aligné et attend (pointeur fin : le double-clic a un sens)
+      // Le mot est aligné et attend : le double-clic a un sens (note du curseur au survol d'une carte)
       const ready =
         cardsRuntime.aligned &&
-        fine.matches &&
         !useLab.getState().reducedMotion &&
         universeRuntime.cards >= 0.99 &&
         stageProgress.cards.current >= useTuning.getState().cards.alignEnd - 0.02;
-      if (ready !== on) {
-        on = ready;
-        noteEl.dataset.on = String(ready);
-      }
+      cursorRuntime.notes.cards = ready;
       if (ready) {
-        const word = cardsRuntime.word;
-        const box = noteEl.getBoundingClientRect();
-        // Sous le mot, la flèche (à gauche de la note) pointe vers son milieu
-        const x = Math.min((word.left + word.right) / 2 - box.width * 0.12, window.innerWidth - box.width - 16);
-        const y = Math.min(word.bottom + 6, window.innerHeight - box.height - 90);
-        noteEl.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+        const card = cardsRuntime.cards[3];
+        if (card.visible) requestGhost('cards', 'retourner', card.x, card.y + card.hh + 34, 'cards');
       }
     };
     gsap.ticker.add(tick);
     return () => {
       gsap.ticker.remove(tick);
+      cursorRuntime.notes.cards = false;
       svg.replaceChildren();
     };
   }, []);
@@ -286,6 +277,7 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
       id="cartes"
       ref={section}
       aria-labelledby="cartes-title"
+      aria-describedby="cartes-aide"
       data-shown="false"
       data-free="true"
       className="universe cards-stage relative"
@@ -296,6 +288,10 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
         } as CSSProperties
       }
     >
+      <p id="cartes-aide" className="sr-only">
+        Faites défiler : les cartes forment le mot CONTACT, puis le formulaire apparaît. Un clic retourne une carte, un
+        double-clic bat les cartes.
+      </p>
       <div className="sticky top-0 h-svh min-h-[560px] overflow-hidden">
         <div
           ref={texts}
@@ -310,8 +306,7 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
               Cartes sur table.
             </h2>
             <p className="mt-4 hidden max-w-[28rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
-              Votre formule a tiré sept cartes. Faites défiler : elles se rangent d’elles-mêmes, et il ne
-              reste plus qu’à jouer la vôtre.
+              Votre formule a tiré sept cartes. Il ne reste plus qu’à jouer la vôtre.
             </p>
             <a
               href="#contact"
@@ -350,13 +345,6 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
 
       {/* Hors du conteneur épinglé : posés sur l'écran, au-dessus du canvas */}
       <svg ref={impacts} className="cards-impacts" aria-hidden="true" />
-      <div ref={note} className="cards-note" data-on="false" aria-hidden="true">
-        <svg viewBox="0 0 60 40" className="cards-note__arrow" aria-hidden="true">
-          <path d="M52 34C40 30 22 26 10 8" pathLength={1} />
-          <path d="M6 17 9.5 7.5 19 10" pathLength={1} />
-        </svg>
-        <p>double-cliquez pour battre les cartes</p>
-      </div>
       {webgl === false && (
         <div ref={fallback} className="cards-fallback" aria-hidden="true" data-lines="false">
           {CARD_LETTERS.map((_, index) => (

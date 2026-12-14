@@ -11,6 +11,7 @@ import { QUALITY_PRESETS } from '@/config/experience';
 import { rgbToThree, towards } from '@/lib/colors';
 import { easeInOutCubic, mix, organicNoise, seededRandom } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
+import { useCursor } from '@/store/useCursor';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { playPop, playPuff, playSqueak } from '../../sound';
@@ -232,9 +233,11 @@ export default function BalloonScene() {
     const s = sim.current;
     if (s.hover === hover) return;
     s.hover = hover;
-    const html = document.documentElement;
-    if (hover === 'none') delete html.dataset.balloon;
-    else html.dataset.balloon = hover;
+    // Le curseur annonce le geste : « Gonfler » sur le ballon, « Attraper » sur la ficelle
+    const cursor = useCursor.getState();
+    if (hover === 'none') {
+      if (cursor.target === 'balloon' || cursor.target === 'string') cursor.setTarget(null);
+    } else cursor.setTarget(hover === 'body' ? 'balloon' : 'string');
   };
 
   const reset = () => {
@@ -278,7 +281,9 @@ export default function BalloonScene() {
       universeRuntime.flash = 0;
       universeRuntime.popped = false;
       resetBalloonState();
-      delete document.documentElement.dataset.balloon;
+      const cursor = useCursor.getState();
+      if (cursor.target === 'balloon' || cursor.target === 'string') cursor.setTarget(null);
+      if (cursor.grip === 'string') cursor.setGrip(null);
     },
     [],
   );
@@ -344,13 +349,14 @@ export default function BalloonScene() {
       s.held = s.hitIndex;
       pointerToWorld(event.clientX, event.clientY, hand);
       s.drag.set(hand.x, hand.y);
-      document.documentElement.dataset.balloon = 'drag';
+      useCursor.getState().setGrip('string');
     };
     const onUp = () => {
       if (!s.dragging) return;
       s.dragging = false;
       s.hover = 'none';
-      delete document.documentElement.dataset.balloon;
+      useCursor.getState().setGrip(null);
+      useCursor.getState().setTarget(null);
     };
     const onClick = (event: MouseEvent) => {
       if (overInterface(event.target) || hitTest(event.clientX, event.clientY) !== 'body') return;

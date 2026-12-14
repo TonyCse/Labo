@@ -7,6 +7,7 @@ import { universeRuntime } from '@/components/universe/universeRuntime';
 import { QUALITY_PRESETS } from '@/config/experience';
 import { easeInOutCubic, mix, organicNoise, seededRandom } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
+import { useCursor } from '@/store/useCursor';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { useContactForm } from '../../formReveal';
@@ -531,10 +532,12 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     historyIndex: 0,
   });
 
+  // Le curseur annonce le geste : « Retourner » au survol d'une carte lettre, main fermée en la tirant
   const setCursor = (value: 'hover' | 'drag' | null) => {
-    const html = document.documentElement;
-    if (value) html.dataset.card = value;
-    else delete html.dataset.card;
+    const cursor = useCursor.getState();
+    cursor.setGrip(value === 'drag' ? 'card' : cursor.grip === 'card' ? null : cursor.grip);
+    if (value === 'hover') cursor.setTarget('card');
+    else if (cursor.target === 'card') cursor.setTarget(null);
   };
 
   const reset = () => {
@@ -568,7 +571,9 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
   useEffect(
     () => () => {
       resetCardsRuntime();
-      delete document.documentElement.dataset.card;
+      const cursor = useCursor.getState();
+      if (cursor.target === 'card') cursor.setTarget(null);
+      if (cursor.grip === 'card') cursor.setGrip(null);
     },
     [],
   );

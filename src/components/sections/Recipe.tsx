@@ -5,16 +5,20 @@ import { Draggable } from 'gsap/Draggable';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { flaskScreen, isOverFlask } from '@/components/canvas/viewRuntime';
+import { FlaskKey } from '@/components/ui/FlaskKey';
 import { GlassButton, trackSheen } from '@/components/ui/GlassButton';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName, mixOklch, readableInk } from '@/lib/oklch';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
+import { cursorRuntime, requestGhost, useCursor } from '@/store/useCursor';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 
 // Recette (scène 3) : ingrédients DOM en verre, déplaçables (GSAP Draggable) ou activables
 // (clic, tap, Entrée). Déposé sur la fiole, l'ingrédient est aspiré par le col ; le canvas
-// prend le relais (goutte, éclaboussure) puis le store mélange les couleurs en OKLCH.
+// prend le relais (goutte, éclaboussure) puis le store mélange les couleurs en OKLCH. Aucune consigne
+// écrite : le curseur porte le geste (« Glisser », « Verser », note manuscrite tant que la fiole est
+// vide), la pastille fantôme au toucher, `#recette-aide` pour les lecteurs d'écran.
 
 type RecipeIngredient = (typeof RECIPE_INGREDIENTS)[number];
 
@@ -79,35 +83,6 @@ export function Recipe() {
     const placeShelf = () => {
       if (flaskScreen.valid) element.style.setProperty('--flask-bottom', `${Math.round(flaskScreen.y + flaskScreen.radius)}px`);
     };
-    // Ballon dans le repère de la section : la note du chimiste reste collée à la fiole
-    const flask = { x: NaN, y: NaN, r: NaN };
-    const placeNote = () => {
-      if (!flaskScreen.valid) return;
-      const x = Math.round(flaskScreen.x);
-      const y = Math.round(flaskScreen.y - element.getBoundingClientRect().top);
-      const r = Math.round(flaskScreen.radius);
-      if (x === flask.x && y === flask.y && r === flask.r) return;
-      Object.assign(flask, { x, y, r });
-      element.style.setProperty('--fx', `${x}px`);
-      element.style.setProperty('--fy', `${y}px`);
-      element.style.setProperty('--fr', `${r}px`);
-      // Échelle de la flèche sur petit écran (rayon de référence : 113px, un téléphone de 390×844)
-      element.style.setProperty('--fk', Math.min(Math.max(r / 113, 0.7), 1.3).toFixed(3));
-    };
-    let frame = 0;
-    const follow = () => {
-      placeNote();
-      frame = requestAnimationFrame(follow);
-    };
-    // Suivi à chaque image, seulement pendant la recette
-    const offPhase = useLab.subscribe(
-      (s) => s.phase === 'recipe',
-      (on) => {
-        cancelAnimationFrame(frame);
-        if (on) follow();
-      },
-      { fireImmediately: true },
-    );
     const update = (self: ScrollTrigger) => {
       scrollRuntime.recipe = (self.scroll() - self.start) / window.innerHeight;
       syncPhase();
@@ -136,13 +111,43 @@ export function Recipe() {
       trigger.kill();
       leave.kill();
       offIntro();
-      offPhase();
-      cancelAnimationFrame(frame);
       scrollRuntime.recipe = -1;
     };
   }, []);
 
-  /** Après un versement au clavier, le focus passe à l'ingrédient suivant (ou au bouton final). */
+  // Curseur : note manuscrite tant que la fiole est vide ; toucher : pastille fantôme à l'arrivée sur la
+  // recette (près du premier ingrédient), puis sur la fiole quand elle surchauffe
+  useEffect(() => {
+    cursorRuntime.notes.recipe = active && recipe.length === 0 && !done;
+    return () => {
+      cursorRuntime.notes.recipe = false;
+    };
+  }, [active, recipe.length, done]);
+  useEffect(() => {
+    if (!active || done) return;
+    const timer = window.setTimeout(() => {
+      if (complete) {
+        if (flaskScreen.valid) requestGhost('recipe-complete', 'activer', flaskScreen.x, flaskScreen.y + flaskScreen.radius * 0.2);
+        return;
+      }
+      if (recipe.length > 0) return;
+      // Sous le premier ingrédient ; en rangées sous la fiole (téléphone), au-dessus d'elles, note vers la
+      // fiole : dessous, le titre suit de près
+      const list = shelf.current;
+      const pill = list?.querySelector<HTMLElement>('li[data-poured="false"] button');
+      const rect = pill?.getBoundingClientRect();
+      if (!list || !rect) return;
+      if (getComputedStyle(list).display === 'flex') {
+        const rows = list.getBoundingClientRect();
+        requestGhost('recipe', 'glisser', rect.left + rect.width / 2, rows.top - 30, 'recipe', true);
+      } else {
+        requestGhost('recipe', 'glisser', rect.left + rect.width / 2, rect.bottom + 34, 'recipe');
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [active, done, complete, recipe.length]);
+
+  /** Après un versement au clavier, le focus passe à l'ingrédient suivant (ou à la fiole, prête à éclater). */
   const onPoured = (ingredient: RecipeIngredient, hadFocus: boolean) => {
     setAnnouncement(`${ingredient.label} versé dans la fiole.`);
     if (!hadFocus) return;
@@ -150,7 +155,7 @@ export function Recipe() {
     requestAnimationFrame(() => {
       const remaining = Array.from(shelf.current?.querySelectorAll<HTMLLIElement>('li[data-poured="false"]') ?? []);
       const next = remaining.find((li) => Number(li.dataset.index) > from) ?? remaining[0];
-      const target = next?.querySelector('button') ?? section.current?.querySelector<HTMLElement>('.recipe-go');
+      const target = next?.querySelector('button') ?? section.current?.querySelector<HTMLElement>('.flask-key');
       target?.focus();
     });
   };
@@ -171,9 +176,11 @@ export function Recipe() {
       className="recipe relative h-svh min-h-[620px]"
       style={{ '--mix': mix ?? 'transparent', '--mix-ink': mix ? readableInk(mix) : 'var(--fg)' } as CSSProperties}
     >
+      <FlaskKey scene="recipe" />
       <p id="recette-aide" className="sr-only">
         Activez un ingrédient pour le verser dans la fiole, ou glissez-le jusqu’à elle (au toucher : appui long, puis
-        glisser). Chaque ingrédient change la couleur du mélange.
+        glisser). Chaque ingrédient change la couleur du mélange ; avec les cinq, la fiole surchauffe : continuez à
+        défiler, ou activez-la, pour la faire éclater.
       </p>
       <ul ref={shelf} className="recipe-shelf" aria-label="Ingrédients" aria-describedby="recette-aide">
         {RECIPE_INGREDIENTS.map((ingredient, index) => {
@@ -199,8 +206,6 @@ export function Recipe() {
         })}
       </ul>
 
-      <ChemistNote />
-
       <div className="recipe-copy pointer-events-none absolute inset-x-0 bottom-0 mx-auto flex max-w-[1440px] flex-col gap-3 px-5 pb-7 sm:gap-5 sm:px-8 sm:pb-9 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-[34rem]">
           <h2
@@ -216,7 +221,7 @@ export function Recipe() {
               ? 'Sa couleur teinte désormais toute l’expérience. Attention : ça réagit.'
               : complete
                 ? 'Ça chauffe. Le verre ne tiendra plus longtemps.'
-                : 'Glissez les ingrédients dans la fiole : chaque dose change la réaction.'}
+                : 'Cinq ingrédients, une seule réaction : chaque dose change la couleur.'}
           </p>
         </div>
 
@@ -235,21 +240,6 @@ export function Recipe() {
             <GlassButton refract onClick={reset} disabled={recipe.length === 0}>
               {done ? 'Recommencer' : 'Vider'}
             </GlassButton>
-            {(done || complete) && (
-              // Alternative au défilement et au clic sur la fiole : lance T1 (la fiole éclate)
-              <a href="#tunnel" className="recipe-go glass glass--pill glass-button" onPointerMove={trackSheen}>
-                Entrer dans le tunnel
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                  <path
-                    d="M6 2v8M2.5 6.5 6 10l3.5-3.5"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </a>
-            )}
           </div>
         </div>
       </div>
@@ -258,43 +248,6 @@ export function Recipe() {
         {announcement}
       </p>
     </section>
-  );
-}
-
-/**
- * Note manuscrite du chimiste, penchée, avec sa flèche de carnet vers la fiole. Décorative : la
- * consigne est lue par `#recette-aide`. Elle s'écrit (texte puis flèche) à l'arrivée sur la recette.
- */
-function ChemistNote() {
-  const stroke = {
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-  } as const;
-  return (
-    <div className="recipe-note" aria-hidden="true">
-      <div className="recipe-note__body">
-        {/* Grand écran : la note à droite du ballon, la flèche part vers la gauche */}
-        <svg className="recipe-note__arrow recipe-note__arrow--side" viewBox="0 0 120 72" {...stroke}>
-          <path className="recipe-note__stroke" pathLength={1} d="M114 58C96 67 71 66 65 51C60 37 81 31 81 45C81 59 47 59 11 17" />
-          <path className="recipe-note__head" pathLength={1} d="M23 18.5 11 16.5 13.5 28.5" />
-        </svg>
-        {/* Petit écran : la note au-dessus, à gauche du col, la flèche descend vers l'épaule */}
-        <svg className="recipe-note__arrow recipe-note__arrow--down" viewBox="0 0 70 100" {...stroke}>
-          <path className="recipe-note__stroke" pathLength={1} d="M12 5C5 30 16 50 34 56C50 61 50 44 38 46C24 49 34 78 60 92" />
-          <path className="recipe-note__head" pathLength={1} d="M48.5 93 60 92 54 82.5" />
-        </svg>
-        <p className="recipe-note__text">
-          <span className="recipe-note__line">Glissez les éléments</span>
-          <span className="recipe-note__line">
-            dans{' '}
-            <span className="recipe-note__mark">la fiole !</span>
-          </span>
-          <span className="recipe-note__line recipe-note__touch">(appui long)</span>
-        </p>
-      </div>
-    </div>
   );
 }
 
@@ -371,11 +324,13 @@ function IngredientPill({
         dragged.current = true;
         el.dataset.dragging = 'true';
         html.dataset.pouring = 'true';
+        useCursor.getState().setGrip('ingredient');
       },
       onDrag: (event: Event) => {
         const { x, y } = clientPoint(event);
         const over = isOverFlask(x, y);
         el.dataset.over = String(over);
+        useCursor.getState().setDropOver(over);
         // Au toucher, pas de survol R3F : l'ébullition signale la zone de dépôt
         if (touch) useLab.getState().setHovered(over);
       },
@@ -384,6 +339,7 @@ function IngredientPill({
         el.dataset.dragging = 'false';
         el.dataset.over = 'false';
         delete html.dataset.pouring;
+        useCursor.getState().setGrip(null);
         if (touch) useLab.getState().setHovered(false);
         const { x, y } = clientPoint(event);
         if (isOverFlask(x, y)) pourRef.current();
@@ -460,6 +416,7 @@ function IngredientPill({
       ref={button}
       type="button"
       className="recipe-ingredient glass"
+      data-cursor="glisser"
       style={{ '--dose': ingredient.color } as CSSProperties}
       disabled={disabled}
       aria-label={`Verser ${ingredient.label} dans la fiole`}

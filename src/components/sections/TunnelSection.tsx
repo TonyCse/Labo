@@ -138,8 +138,8 @@ export function TunnelSection() {
                 Entrez dans la réaction.
               </h2>
               <p className="mt-4 hidden max-w-[27rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
-                {burst ? 'Votre formule a tout fait exploser.' : 'La fiole n’a pas tenu.'} Suivez la lumière : nos
-                métiers apparaissent en chemin.
+                {burst ? 'Votre formule a tout fait exploser.' : 'La fiole n’a pas tenu.'} Nos métiers apparaissent en
+                chemin, jusqu’à la lumière.
               </p>
             </div>
             <div className="tunnel-end [grid-area:1/1]">
@@ -147,7 +147,7 @@ export function TunnelSection() {
                 La lumière s’ouvre.
               </h3>
               <p className="mt-3 hidden max-w-[27rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
-                Continuez : un nouvel univers vous attend de l’autre côté.
+                Un nouvel univers vous attend de l’autre côté.
               </p>
             </div>
           </div>
