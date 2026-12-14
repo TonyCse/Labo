@@ -68,6 +68,7 @@ function createLatexUniforms() {
     uThin: { value: new THREE.Color() },
     uInflate: { value: 0 },
     uThinning: { value: 0.5 },
+    uPale: { value: 0 },
     uTransmission: { value: 0.7 },
     uThickness: { value: 0.12 },
     uRoughness: { value: 0.16 },
@@ -595,6 +596,7 @@ export default function BalloonScene() {
       lu.uDeflate.value = deflate * 0.7;
       lu.uInflate.value = sizeK;
       lu.uThinning.value = t.thinning;
+      lu.uPale.value = t.pale;
       // En gonflant, le latex s'amincit : plus transparent (le shader dose transmission et épaisseur),
       // les cartes se devinent dedans
       lu.uTransmission.value = t.transmission;

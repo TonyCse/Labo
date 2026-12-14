@@ -44,12 +44,14 @@ export const BALLOON_DEFAULTS = {
   // Matériau (latex physique : vernis net, rugosité bruitée, sheen, transmission rose)
   /** Le latex s'éclaircit en gonflant. */
   thinning: 0.95,
+  /** Paroi vue de face : latex presque incolore (la lumière transmise prend la couleur diffuse), rose au bord. */
+  pale: 0.9,
   /** Part de lumière transmise (latex mince), épaisseur de paroi (unités du ballon), indice. */
-  transmission: 0.8,
+  transmission: 1,
   thickness: 0.12,
   ior: 1.18,
   /** Distance d'atténuation (unités de la scène) : plus courte, le rose transmis est plus profond. */
-  attenuation: 0.6,
+  attenuation: 4,
   /** Rose de l'atténuation (teinte de la lumière qui traverse le latex). */
   attenuationColor: '#F27BBE',
   roughness: 0.16,

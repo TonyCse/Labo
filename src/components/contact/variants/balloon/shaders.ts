@@ -44,6 +44,7 @@ uniform vec3 uColor;
 uniform vec3 uThin;
 uniform float uInflate;
 uniform float uThinning;
+uniform float uPale;
 uniform float uTransmission;
 uniform float uThickness;
 uniform float uRoughness;
@@ -103,6 +104,9 @@ void main() {
   float fres = pow(1.0 - facing, 5.0);
   // Le latex s'affine en gonflant : couleur plus claire
   vec3 base = mix(uColor, uThin, uInflate * uThinning);
+  // De face, la paroi mince teinte peu (three multiplie la lumiere transmise par cette couleur) ;
+  // en incidence rasante, le trajet dans le latex la sature
+  base = mix(base, vec3(1.0), uPale * smoothstep(0.2, 0.85, facing) * mix(0.6, 1.0, clamp(uInflate, 0.0, 1.0)));
   // Lisere clair en bas a droite (lumiere qui traverse le bord), juste a l'interieur du contour
   float edge = 1.0 - facing;
   float rim = smoothstep(0.5, 0.78, edge) * (1.0 - smoothstep(0.9, 0.99, edge));
@@ -142,7 +146,7 @@ void main() {
   // latex epais au col et tant que le ballon est peu gonfle ; les cartes dedans arretent la lumiere
   float wall = mix(2.4, 1.0, clamp(uInflate, 0.0, 1.0)) * (1.0 + neck * 3.0);
   csm_Thickness = uThickness * wall / max(facing, 0.4);
-  csm_Transmission = uTransmission * mix(0.45, 1.0, clamp(uInflate, 0.0, 1.0)) * (1.0 - neck * 0.85) * (1.0 - cards * 0.45);
+  csm_Transmission = uTransmission * mix(0.7, 1.0, clamp(uInflate, 0.0, 1.0)) * (1.0 - neck * 0.85) * (1.0 - cards * 0.45);
   // Rugosite bruitee (latex jamais parfaitement lisse) sous un vernis net
   float grain = latexNoise(vLocal.xy * 7.0 + vLocal.z * 3.0) * 0.6 + latexNoise(vLocal.yz * 23.0) * 0.4;
   csm_Roughness = clamp(uRoughness + (grain - 0.5) * uRoughNoise, 0.02, 1.0);
