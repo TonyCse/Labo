@@ -1167,7 +1167,6 @@
   .contact-panel.contact-panel--reveal {
     transition:
       opacity 0.6s var(--ease-glass),
-      filter 0.6s var(--ease-glass),
       scale 0.6s var(--ease-glass),
       background-color 0.8s var(--ease-glass),
       border-color 0.8s var(--ease-glass),

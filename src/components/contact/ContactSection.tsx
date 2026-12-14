@@ -59,8 +59,9 @@ export function ContactSection() {
       const revealed = useContactForm.getState().formRevealed && progress > 0.99 - lead;
       html.toggleAttribute('data-contact-form', progress > 0.05 || revealed);
       // Le panneau ne monte pas avec la page : on compense le défilement (il reste à sa place à
-      // l'écran) et il se matérialise (fondu, net, léger envol), puis son contenu en cascade (CSS,
-      // --content).
+      // l'écran) et il se matérialise (fondu, échelle, léger envol), puis son contenu en cascade (CSS,
+      // --content). Pas de `filter: blur()` : sur ce verre (backdrop-filter SVG), chaque image du
+      // flou coûtait jusqu'à 180 ms au GPU.
       const el = panel.current;
       if (el) {
         const arrive = revealed ? 1 : contactArriveFactor(progress);
@@ -68,7 +69,6 @@ export function ContactSection() {
         el.style.opacity = arrive.toFixed(3);
         el.style.translate = `0 ${((1 - arrive) * 56 - hold).toFixed(1)}px`;
         el.style.scale = (0.96 + 0.04 * arrive).toFixed(4);
-        el.style.filter = arrive < 0.999 ? `blur(${((1 - arrive) * 12).toFixed(2)}px)` : '';
         // Invisible : ne capte pas le pointeur (la scène reste manipulable), mais reste atteignable
         // au clavier (un focus le révèle)
         el.style.pointerEvents = arrive < 0.05 ? 'none' : '';
