@@ -9,6 +9,6 @@ export const tunnelRuntime = {
   sizes: [] as { width: number; height: number }[],
   /** Haut du bloc de textes du bas (px depuis le haut de l'écran) : les pilules restent au-dessus. */
   textTop: 0,
-  /** Part de l'écran encore couverte par la peinture de l'explosion (0 à 1), écrite par ColorExplosion. */
-  paintCover: 0,
+  /** Part de l'écran encore couverte par la fumée de T1 (0 à 1), écrite par ShatterSmoke. */
+  smokeCover: 0,
 };

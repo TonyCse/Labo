@@ -48,7 +48,6 @@ const isTouch = (event: Event) =>
 export function Recipe() {
   const section = useRef<HTMLElement>(null);
   const shelf = useRef<HTMLUListElement>(null);
-  const finishButton = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const recipe = useLab((s) => s.recipe);
   const mixed = useLab((s) => s.mixed);
@@ -57,6 +56,8 @@ export function Recipe() {
   const [announcement, setAnnouncement] = useState('');
 
   const done = recipeColor !== null;
+  // Recette complète, pas encore partie : la fiole surchauffe (le défilement ou un clic la fait éclater)
+  const complete = !done && mixed >= TOTAL;
   const mix = useMemo(() => {
     if (recipeColor) return recipeColor;
     const colors = recipe.slice(0, mixed).map((item) => item.color);
@@ -119,7 +120,7 @@ export function Recipe() {
       onUpdate: update,
       onRefresh: update,
     });
-    // Sortie vers le tunnel : les textes s'effacent avant que la trouée de l'explosion ne s'ouvre
+    // Sortie vers le tunnel : les textes s'effacent pendant que la fiole éclate et que la fumée monte
     const leave = ScrollTrigger.create({
       trigger: element,
       start: 'top top',
@@ -149,19 +150,9 @@ export function Recipe() {
     requestAnimationFrame(() => {
       const remaining = Array.from(shelf.current?.querySelectorAll<HTMLLIElement>('li[data-poured="false"]') ?? []);
       const next = remaining.find((li) => Number(li.dataset.index) > from) ?? remaining[0];
-      (next?.querySelector('button') ?? finishButton.current)?.focus();
+      const target = next?.querySelector('button') ?? section.current?.querySelector<HTMLElement>('.recipe-go');
+      target?.focus();
     });
-  };
-
-  const finish = () => {
-    const lab = useLab.getState();
-    lab.finishRecipe();
-    const color = useLab.getState().recipeColor;
-    if (!color) return;
-    setAnnouncement(`Formule validée : ${formulaName(color)}. Réaction en chaîne : le tunnel est ouvert.`);
-    // Le bouton disparaît : le focus passe au titre du résultat. L'explosion joue sur place ;
-    // le geste suivant (ou « Entrer dans le tunnel ») plonge dans le tunnel.
-    requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
   };
 
   const reset = () => {
@@ -176,6 +167,7 @@ export function Recipe() {
       aria-labelledby="recette-title"
       data-active={active}
       data-done={done}
+      data-complete={complete}
       className="recipe relative h-svh min-h-[620px]"
       style={{ '--mix': mix ?? 'transparent', '--mix-ink': mix ? readableInk(mix) : 'var(--fg)' } as CSSProperties}
     >
@@ -217,12 +209,14 @@ export function Recipe() {
             tabIndex={-1}
             className="font-display text-[clamp(1.55rem,3.6vw,3rem)] font-semibold leading-[1.04] tracking-[-0.045em] text-balance"
           >
-            {done ? 'Formule validée.' : 'Composez votre formule.'}
+            {done ? 'Formule validée.' : complete ? 'Formule complète.' : 'Composez votre formule.'}
           </h2>
           <p className="mt-4 hidden max-w-[27rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
             {done
               ? 'Sa couleur teinte désormais toute l’expérience. Attention : ça réagit.'
-              : 'Glissez les ingrédients dans la fiole : chaque dose change la réaction.'}
+              : complete
+                ? 'Ça chauffe. Le verre ne tiendra plus longtemps.'
+                : 'Glissez les ingrédients dans la fiole : chaque dose change la réaction.'}
           </p>
         </div>
 
@@ -238,41 +232,23 @@ export function Recipe() {
             {ingredientsLabel ? `${ingredientsLabel} · ${mix?.toUpperCase()}` : 'Aucun ingrédient · pH 7,0'}
           </p>
           <div className="flex flex-wrap gap-2">
-            {done ? (
-              <>
-                <GlassButton refract onClick={reset}>
-                  Recommencer
-                </GlassButton>
-                <a href="#tunnel" className="glass glass--pill glass-button" onPointerMove={trackSheen}>
-                  Entrer dans le tunnel
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                    <path
-                      d="M6 2v8M2.5 6.5 6 10l3.5-3.5"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </a>
-              </>
-            ) : (
-              <>
-                <GlassButton refract onClick={reset} disabled={recipe.length === 0}>
-                  Vider
-                </GlassButton>
-                <button
-                  ref={finishButton}
-                  type="button"
-                  className="recipe-finish glass glass--pill glass-button"
-                  data-ready={mixed > 0}
-                  disabled={mixed === 0}
-                  onClick={finish}
-                >
-                  {/* Téléphone : libellé court, pour garder les deux boutons sur une ligne (16 px) */}
-                  J’ai fini<span className="max-sm:hidden"> mon expérience</span>
-                </button>
-              </>
+            <GlassButton refract onClick={reset} disabled={recipe.length === 0}>
+              {done ? 'Recommencer' : 'Vider'}
+            </GlassButton>
+            {(done || complete) && (
+              // Alternative au défilement et au clic sur la fiole : lance T1 (la fiole éclate)
+              <a href="#tunnel" className="recipe-go glass glass--pill glass-button" onPointerMove={trackSheen}>
+                Entrer dans le tunnel
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                  <path
+                    d="M6 2v8M2.5 6.5 6 10l3.5-3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </a>
             )}
           </div>
         </div>

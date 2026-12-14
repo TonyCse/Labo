@@ -41,8 +41,17 @@ export const flaskRuntime = {
   userNeon: 0,
   /** Passage dans l'espace (0 → 1) à l'entrée du tunnel, d'après le défilement. */
   space: 0,
-  /** Départ de la fiole vers la lumière au bout du tunnel (0 → 1). */
-  depart: 0,
+  /**
+   * Transition T1 : la fiole a éclaté (au défilement, réversible). Tant qu'elle est brisée, elle ne
+   * paraît plus (tunnel, ballon, cartes) : éclats, gerbe et fumée prennent le relais.
+   */
+  broken: false,
+  /** Surchauffe (0 → 1, lissée) : recette complète, ou approche de l'éclatement. */
+  overheat: 0,
+  /** Approche de l'éclatement au défilement (0 → 1), écrite par SpaceController. */
+  heat: 0,
+  /** Étoiles allumées (0 → 1) : une à une dans le noir de la fumée, toutes hors de T1. */
+  starReveal: 1,
   /** Éclair de l'explosion (1 → 0) : bloom renforcé. */
   flash: 0,
   /** Recouvrement mot ↔ ballon (0–1), pour l'effet loupe du manifeste. */

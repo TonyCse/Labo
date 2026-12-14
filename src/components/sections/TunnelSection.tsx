@@ -3,21 +3,24 @@
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { tunnelRuntime } from '@/components/tunnel/tunnelRuntime';
-import { AUTO_FINISH_AT, travelScreens, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
+import { SHATTER_AT, travelScreens, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
 import { RECIPE_INGREDIENTS, TUNNEL_VH, TUNNEL_WORDS } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { syncPhase } from './phase';
 
-// Tunnel (scène 4) : section haute dont le contenu est épinglé (sticky). Le canvas fait défiler
-// les arches néon et projette les pilules des mots sur les parois ; le DOM porte les textes.
+// Tunnel (galaxie) : section haute dont le contenu est épinglé (sticky). Son début porte la
+// transition T1 (la fiole éclate, la fumée noircit puis s'ouvre : canvas) ; ensuite le canvas fait
+// défiler les arches néon et projette les pilules des mots sur les parois ; le DOM porte les textes.
 // Mouvement réduit ou sans WebGL : décor immobile et liste statique des mots.
 
 /** Profondeur affichée (décor) : mètres parcourus par écran de défilement. */
 const METERS_PER_SCREEN = 12;
+/** Fin de la fumée de T1 (écrans) : les textes du tunnel paraissent. */
+const SMOKE_STAGE_END = 1.75;
 
-type Stage = 'intro' | 'travel' | 'end';
+type Stage = 'smoke' | 'intro' | 'travel' | 'end';
 
 export function TunnelSection() {
   const section = useRef<HTMLElement>(null);
@@ -43,10 +46,17 @@ export function TunnelSection() {
       scrollRuntime.tunnel = progress;
       syncPhase();
       const lab = useLab.getState();
-      // Entrée sans validation : la formule se compose d'elle-même, sans explosion ni secousse
-      if (progress > AUTO_FINISH_AT && !lab.recipeColor) lab.finishRecipe(true);
+      // T1 : la fiole éclate, sa formule se fige (composée d'elle-même si la recette est incomplète)
+      if (progress >= SHATTER_AT && !lab.recipeColor) lab.finishRecipe(lab.recipe.length < RECIPE_INGREDIENTS.length);
       // Écritures DOM directes : aucun rendu React pendant le défilement
-      const next: Stage = progress >= TUNNEL_END - 0.75 ? 'end' : progress > 1.5 ? 'travel' : 'intro';
+      const next: Stage =
+        progress >= TUNNEL_END - 0.75
+          ? 'end'
+          : progress > SMOKE_STAGE_END + 1
+            ? 'travel'
+            : progress > SMOKE_STAGE_END
+              ? 'intro'
+              : 'smoke';
       if (next !== stage) {
         stage = next;
         element.dataset.stage = next;
@@ -96,7 +106,7 @@ export function TunnelSection() {
       id="tunnel"
       ref={section}
       aria-labelledby="tunnel-title"
-      data-stage="intro"
+      data-stage="smoke"
       data-static={staticWords}
       className="tunnel relative"
       style={{ height: `${TUNNEL_VH}vh`, '--formula': recipeColor ?? 'var(--color-neon-cyan)' } as CSSProperties}
@@ -128,8 +138,8 @@ export function TunnelSection() {
                 Entrez dans la réaction.
               </h2>
               <p className="mt-4 hidden max-w-[27rem] text-base lg:text-lg leading-relaxed text-[var(--fg-muted)] sm:block">
-                {burst ? 'Votre formule a tout fait exploser.' : 'Votre formule s’est composée d’elle-même.'} Suivez la
-                lumière : nos métiers apparaissent en chemin.
+                {burst ? 'Votre formule a tout fait exploser.' : 'La fiole n’a pas tenu.'} Suivez la lumière : nos
+                métiers apparaissent en chemin.
               </p>
             </div>
             <div className="tunnel-end [grid-area:1/1]">

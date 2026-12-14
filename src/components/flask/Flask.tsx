@@ -3,6 +3,8 @@ import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { flaskScreen } from '@/components/canvas/viewRuntime';
+import { goToSection } from '@/components/sections/steps';
+import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { mix, organicNoise } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
@@ -36,6 +38,12 @@ function toScreen(point: THREE.Vector3, camera: THREE.Camera, width: number, hei
 function targetsInterface(event: ThreeEvent<MouseEvent>) {
   const target = event.nativeEvent.target;
   return target instanceof Element && target.closest('a, button, input, select, textarea, [data-ui]') !== null;
+}
+
+/** Recette complète, pas encore lancée : la fiole surchauffe en attendant T1 (défilement ou clic). */
+export function isOverheating() {
+  const { phase, mixed, recipeColor } = useLab.getState();
+  return phase === 'recipe' && recipeColor === null && mixed >= RECIPE_INGREDIENTS.length;
 }
 
 /** Entrée en scène, une fois le modèle chargé et les shaders compilés. */
@@ -138,9 +146,14 @@ export function Flask() {
     const moving = lab.reducedMotion ? 0 : 1;
     s.time += dt;
 
-    // Ébullition (survol ou réaction de fin de recette) lissée, gerbe de bulles qui retombe
+    // Surchauffe : recette complète (en attente de T1), ou approche de l'éclatement au défilement
+    const heat = Math.max(isOverheating() ? 1 : 0, flaskRuntime.heat) * moving;
+    flaskRuntime.overheat = THREE.MathUtils.damp(flaskRuntime.overheat, heat, heat > flaskRuntime.overheat ? 1.6 : 2.5, dt);
+    const overheat = flaskRuntime.overheat;
+
+    // Ébullition (survol, réaction de fin de recette, surchauffe) lissée, gerbe de bulles qui retombe
     flaskRuntime.reaction = Math.max(0, flaskRuntime.reaction - dt * 0.28);
-    const boilTarget = Math.max(lab.hovered ? 1 : 0, Math.min(flaskRuntime.reaction * 1.6, 1));
+    const boilTarget = Math.max(lab.hovered ? 1 : 0, Math.min(flaskRuntime.reaction * 1.6, 1), overheat);
     flaskRuntime.boil = THREE.MathUtils.damp(flaskRuntime.boil, boilTarget, boilTarget > flaskRuntime.boil ? 2.4 : 1.3, dt);
     flaskRuntime.burst = Math.max(0, flaskRuntime.burst - dt * 0.8);
     flaskRuntime.splash = Math.max(0, flaskRuntime.splash - dt * 1.6);
@@ -168,14 +181,17 @@ export function Flask() {
     flaskRuntime.tiltVelocity.y += (s.scroll - previousScroll) * 1.6;
 
     const intro = easeOutCubic(flaskRuntime.intro);
-    // Tunnel : la fiole part devant nous vers la lumière du fond, puis disparaît
-    const depart = flaskRuntime.depart;
-    group.visible = depart < 0.985;
-    group.position.set(drift, bob - (1 - intro) * 0.6, -Math.pow(depart, 1.6) * tuning.tunnel.flaskDistance);
+    // Brisée (T1) : éclats et gerbe prennent le relais ; elle se reconstitue en remontant
+    group.visible = !flaskRuntime.broken;
+    // Surchauffe : tremblement nerveux, de plus en plus fort
+    const tremble = tuning.shatter.tremble * overheat * overheat;
+    const shiverX = (Math.sin(t * 83) + Math.sin(t * 131 + 1.7) * 0.6) * tremble;
+    const shiverY = (Math.sin(t * 97 + 0.4) + Math.sin(t * 149 + 2.3) * 0.5) * tremble;
+    group.position.set(drift + shiverX, bob - (1 - intro) * 0.6 + shiverY, 0);
     group.rotation.set(
       -s.look.y * look * 0.45 + (1 - intro) * 0.2 + s.scroll * 0.14,
       s.look.x * look,
-      sway - s.look.x * look * 0.4 + s.kick * 0.32 + (1 - intro) * -0.12,
+      sway - s.look.x * look * 0.4 + s.kick * 0.32 + (1 - intro) * -0.12 + Math.sin(t * 71 + 0.9) * tremble * 1.6,
     );
     group.updateMatrixWorld();
     flaskRuntime.matrix.copy(group.matrixWorld);
@@ -250,7 +266,9 @@ export function Flask() {
   const onClick = (event: ThreeEvent<MouseEvent>) => {
     if (targetsInterface(event)) return;
     event.stopPropagation();
-    useLab.getState().shakeFlask();
+    // Fiole en surchauffe : le clic déclenche T1 (comme le défilement)
+    if (isOverheating()) goToSection('tunnel');
+    else useLab.getState().shakeFlask();
   };
 
   return (

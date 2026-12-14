@@ -13,18 +13,19 @@ import { easeInOutCubic, mix, organicNoise, seededRandom } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
-import { playPop, playPuff, playSqueak, playToc } from '../../sound';
+import { playPop, playPuff, playSqueak } from '../../sound';
 import { announcePop, balloonColor, balloonRuntime, resetBalloonState, SPLASH_RAYS, splashRays } from './balloonState';
 import { StringSim } from './BalloonString';
 import { BALLOON_KNOT_Y, createBalloonGeometry, createPushpinGeometries, createShredGeometry } from './geometry';
 import { PopBurst } from './PopBurst';
 import { LATEX_FRAGMENT, LATEX_VERTEX } from './shaders';
 
-// Scène du ballon (partie 3D). Au bout du tunnel, la lumière vire au rose et devient un petit
-// ballon ; une punaise tombe et se plante en haut. Au défilement (scène épinglée, plage libre),
-// le ballon gonfle par paliers (jiggle), s'envole vers la punaise, s'y creuse, frémit… et éclate
-// une seule fois au seuil : gouttes, lambeaux, onde de choc, secousse, éclair. Les cartes prennent
-// ensuite la relève (scène suivante).
+// Scène du ballon (partie 3D). T2 : au bout du tunnel, la lumière rose se condense en petit ballon
+// dégonflé ; la punaise est déjà plantée en haut. Au défilement (plage libre), le ballon gonfle par
+// paliers (jiggle) ; le latex s'amincit et laisse deviner les cartes dont il est rempli. Il s'envole
+// vers la punaise, s'y creuse, frémit… et éclate au seuil (T3) : déchirure partie de la pointe
+// (~120 ms), lambeaux, gouttes, onde de choc, secousse, éclair, et les cartes jaillissent
+// (`universeRuntime.popped`). En remontant avant le seuil, il se reforme et les cartes y retournent.
 
 type Phase = 'idle' | 'live' | 'popped';
 type Hover = 'none' | 'body' | 'string';
@@ -32,15 +33,14 @@ type Hover = 'none' | 'body' | 'string';
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const smoothstep = (x: number, a: number, b: number) => smooth(THREE.MathUtils.clamp((x - a) / (b - a), 0, 1));
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeOutBack = (t: number) => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
 
-function bounceOut(t: number) {
-  const n = 7.5625;
-  const d = 2.75;
-  if (t < 1 / d) return n * t * t;
-  if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
-  if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
-  return n * (t -= 2.625 / d) * t + 0.984375;
-}
+/** Déchirure du latex (s) : elle part de la punaise et fait le tour du ballon. */
+const TEAR_DURATION = 0.12;
+/** Après l'explosion, la scène (punaise, lambeaux) s'efface derrière les cartes (s). */
+const AFTER_POP = 2.6;
+/** Cartes devinées dans le ballon (le mot CONTACT). */
+const SILHOUETTES = 7;
 
 /** Clic ou survol sur un élément d'interface posé par-dessus le canvas : la scène l'ignore. */
 function overInterface(target: EventTarget | null) {
@@ -64,6 +64,10 @@ function createLatexUniforms() {
     uGlow: { value: 0 },
     uAlpha: { value: 1 },
     uTheme: { value: 0 },
+    uTear: { value: 0 },
+    uSilhouette: { value: 0 },
+    uCards: { value: Array.from({ length: SILHOUETTES }, () => new THREE.Vector4()) },
+    uCardHalf: { value: new THREE.Vector2(0.16, 0.23) },
   };
 }
 
@@ -200,7 +204,6 @@ export default function BalloonScene() {
     phase: 'idle' as Phase,
     introAt: -1,
     viaTunnel: false,
-    tocDone: false,
     pos: new THREE.Vector2(0, -10),
     vel: new THREE.Vector2(),
     jiggle: 0,
@@ -210,6 +213,9 @@ export default function BalloonScene() {
     lastP: 0,
     sizeR: 0,
     poppedAt: -1,
+    /** Progression au moment de l'explosion : en remontant en deçà, le ballon se reforme. */
+    popP: 1,
+    reviveAt: -1,
     popInstant: false,
     stringFree: false,
     flash: 0,
@@ -235,26 +241,42 @@ export default function BalloonScene() {
     const s = sim.current;
     s.phase = 'idle';
     s.introAt = -1;
-    s.tocDone = false;
     s.level = -1;
     s.puff = 0;
     s.jiggle = 0;
     s.jiggleVel = 0;
     s.poppedAt = -1;
+    s.reviveAt = -1;
     s.stringFree = false;
     s.stringReady = false;
     s.dragging = false;
     s.flash = 0;
     universeRuntime.flash = 0;
+    universeRuntime.popped = false;
     burst.stop();
     resetBalloonState();
     setHover('none');
+  };
+
+  /** On remonte avant l'explosion : le ballon se reforme (gonflé), les cartes y retournent. */
+  const revive = (time: number) => {
+    const s = sim.current;
+    s.phase = 'live';
+    s.poppedAt = -1;
+    s.reviveAt = time;
+    s.stringReady = false;
+    s.flash = 0;
+    universeRuntime.flash = 0;
+    universeRuntime.popped = false;
+    burst.stop();
+    resetBalloonState();
   };
 
   // Démontage : rien ne reste (attributs, éclair)
   useEffect(
     () => () => {
       universeRuntime.flash = 0;
+      universeRuntime.popped = false;
       resetBalloonState();
       delete document.documentElement.dataset.balloon;
     },
@@ -364,18 +386,20 @@ export default function BalloonScene() {
     const universe = scrollRuntime.universe;
     const p = stageProgress.balloon.current;
 
+    const dt = Math.min(delta, 1 / 30);
+    s.time += dt;
+    const time = s.time;
     // Retour dans le tunnel : tout se réinitialise (ballon dégonflé)
     if (universe < 0.3 && s.phase !== 'idle') reset();
-    // Les cartes prennent la relève (provisoire : elles jailliront de l'éclatement, transition T3)
-    g.visible = u.reveal > 0.002 && u.cards < 0.5;
+    // En remontant avant l'explosion : le ballon se reforme
+    if (s.phase === 'popped' && universe >= 0.3 && p < Math.min(s.popP, t.popAt) - 0.06) revive(time);
+    // Après l'explosion, les cartes prennent la relève : la scène s'efface derrière elles
+    g.visible = u.reveal > 0.002 && !(s.phase === 'popped' && time - s.poppedAt > AFTER_POP);
     if (!g.visible) {
       balloonRuntime.anchor.visible = false;
       return;
     }
 
-    const dt = Math.min(delta, 1 / 30);
-    s.time += dt;
-    const time = s.time;
     const { aspect, portrait, tanHalfFov, distance, targetY } = viewRuntime;
     const halfH = distance * tanHalfFov;
     const halfW = halfH * aspect;
@@ -387,12 +411,11 @@ export default function BalloonScene() {
     const theme = flaskRuntime.theme;
     const pxPerUnit = state.size.height / (2 * halfH);
 
-    // Entrée : la punaise tombe, le ballon arrive (de la lumière du tunnel, ou du bas)
+    // Entrée : le ballon arrive (condensé de la lumière du tunnel, ou du bas) ; la punaise est déjà là
     if (s.phase === 'idle' && u.reveal > 0.5) {
       s.phase = 'live';
       s.introAt = time;
       s.viaTunnel = u.whiteout > 0.25 && !reduced;
-      s.tocDone = reduced;
       s.level = -1;
       s.lastP = p;
       s.stringReady = false;
@@ -457,12 +480,13 @@ export default function BalloonScene() {
     if (s.introAt >= 0 && !reduced) {
       const k = easeOutCubic(THREE.MathUtils.clamp((time - s.introAt - 0.12) / 1.15, 0, 1));
       if (k < 1) {
-        const fromY = s.viaTunnel ? targetY + halfH * 0.18 : yLow - halfH * 1.05;
+        const fromY = s.viaTunnel ? targetY + halfH * 0.05 : yLow - halfH * 1.05;
         bx = mix(0, bx, k);
         by = mix(fromY, by, k);
         if (s.viaTunnel) {
-          glow = 1 - k;
-          introScale = mix(0.25, 1, k);
+          // T2 : la lumière rose se condense (grande et lumineuse, elle se resserre en ballon)
+          glow = (1 - k) * 1.4;
+          introScale = mix(1.9, 1, k);
         }
         s.pos.set(bx, by);
         s.vel.set(0, 0);
@@ -475,8 +499,12 @@ export default function BalloonScene() {
     bx += Math.sin(time * 71) * shiver;
     by += Math.cos(time * 53) * shiver * 0.5;
 
+    // Reformé en remontant : il réapparaît d'un coup élastique
+    if (s.reviveAt >= 0 && !reduced) introScale *= easeOutBack(THREE.MathUtils.clamp((time - s.reviveAt) / 0.4, 0, 1));
     const popped = s.phase === 'popped';
-    mesh.visible = !popped;
+    const tear = popped && !s.popInstant ? (time - s.poppedAt) / TEAR_DURATION : 2;
+    mesh.visible = !popped || tear < 1;
+    assets.latex.uTear.value = popped ? THREE.MathUtils.clamp(tear, 0.001, 1) : 0;
     if (!popped) {
       const deflate = reduced ? 0 : 1 - smoothstep(level + fly, 0, 0.55);
       const j = s.jiggle;
@@ -493,7 +521,21 @@ export default function BalloonScene() {
       lu.uDeflate.value = deflate * 0.7;
       lu.uInflate.value = sizeK;
       lu.uThinning.value = t.thinning;
-      lu.uTranslucency.value = t.translucency;
+      // En gonflant, le latex s'amincit : plus translucide, les cartes se devinent dedans
+      lu.uTranslucency.value = t.translucency * (1 + sizeK * 0.8);
+      lu.uSilhouette.value = reduced ? 0 : smoothstep(sizeK, 0.42, 0.95) * 0.85;
+      const cardsInside = lu.uCards.value;
+      for (let i = 0; i < SILHOUETTES; i++) {
+        const seed = (i + 1) * 0.618;
+        const angle = seed * 6.283 + time * 0.22 * (i % 2 === 0 ? 1 : -1);
+        const radius = 0.12 + ((seed * 7.3) % 1) * 0.36;
+        cardsInside[i].set(
+          Math.cos(angle) * radius,
+          0.06 + Math.sin(angle) * radius * 0.85,
+          seed * 3.1 + time * 0.3 * (i % 3 === 0 ? -1 : 1),
+          0.25 + 0.75 * Math.abs(Math.cos(time * 0.55 + seed * 6)),
+        );
+      }
       lu.uHighlight.value = t.highlight;
       lu.uRim.value = t.rim;
       lu.uSelfLight.value = t.selfLight + theme * 0.25;
@@ -518,23 +560,14 @@ export default function BalloonScene() {
     }
     s.lastP = p;
 
-    // Punaise : chute, rebond (« toc »), vibration ; plantée en haut au centre
+    // Punaise : déjà plantée en haut au centre (T2) ; vibre à l'explosion, puis s'efface derrière les cartes
     const pinGroup = pin.current;
     if (pinGroup) {
-      let pinY = tipY;
-      let pinTilt = 0;
-      if (s.introAt >= 0 && !reduced) {
-        const k = THREE.MathUtils.clamp((time - s.introAt) / 0.62, 0, 1);
-        pinY = tipY + (1 - bounceOut(k)) * halfH * 0.75;
-        if (k >= 0.36 && !s.tocDone) {
-          s.tocDone = true;
-          playToc();
-        }
-        const after = time - s.introAt - 0.62;
-        if (after > 0) pinTilt = 0.16 * Math.exp(-after * 6) * Math.sin(after * 34);
-      }
-      pinGroup.position.set(0, pinY, 0.02);
-      pinGroup.scale.setScalar(pinLength);
+      const after = popped ? time - s.poppedAt : -1;
+      const pinTilt = after > 0 && !s.popInstant ? 0.2 * Math.exp(-after * 5) * Math.sin(after * 38) : 0;
+      const fade = after > 0 ? 1 - smoothstep(after, 1.2, 1.7) : 1;
+      pinGroup.position.set(0, tipY, 0.02);
+      pinGroup.scale.setScalar(pinLength * Math.max(fade, 0.0001));
       pinGroup.rotation.set(0, 0.6, pinTilt);
       assets.pinMaterial.color.copy(PIN_LIGHT).lerp(PIN_DARK, theme * 0.7);
     }
@@ -591,7 +624,12 @@ export default function BalloonScene() {
     function pop(instant: boolean, cx = 0, cy = targetY, radius = R) {
       s.phase = 'popped';
       s.poppedAt = time;
+      s.popP = p;
+      s.reviveAt = -1;
       s.popInstant = instant;
+      // T3 : les cartes jaillissent du ballon
+      universeRuntime.popped = true;
+      Object.assign(universeRuntime.burst, { x: cx, y: cy, z: 0, radius, instant });
       s.dragging = false;
       setHover('none');
       world.set(cx, cy, 0).project(state.camera);
@@ -603,7 +641,7 @@ export default function BalloonScene() {
       });
       if (!instant) {
         burst.spawn(projected.set(cx, cy, 0), radius, splashRays(SPLASH_RAYS), t.dropSpeed, seededRandom(Math.floor(time * 1000)));
-        requestShockwave(cx, cy, 0);
+        requestShockwave(cx, cy, 0, t.shockAmplitude);
         shakeCamera(t.shake * halfH * 0.1);
         s.flash = t.flash;
         playPop();

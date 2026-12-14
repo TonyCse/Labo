@@ -1,5 +1,6 @@
 import { Effect } from 'postprocessing';
 import * as THREE from 'three';
+import { universeRuntime } from '@/components/universe/universeRuntime';
 import { journeyRuntime, UNIVERSES, type UniverseKey } from '@/lib/journey';
 import type { Tuning } from '@/config/experience';
 
@@ -124,7 +125,8 @@ export function applyGrade(effect: GradeEffect, tuning: Tuning) {
     shadow.add(scratch.copy(gradeColor(grade.shadows)).multiplyScalar(w));
     highlight.add(scratch.copy(gradeColor(grade.highlights)).multiplyScalar(w));
   }
-  u.get('exposure')!.value = mixed.exposure;
+  // T2 : surexposition rose à la sortie du tunnel (l'œil s'adapte ensuite à l'aurora du ballon)
+  u.get('exposure')!.value = mixed.exposure * (1 + universeRuntime.exposure * tuning.post.overexpose);
   u.get('filmic')!.value = mixed.filmic;
   u.get('contrast')!.value = mixed.contrast;
   u.get('saturation')!.value = mixed.saturation;

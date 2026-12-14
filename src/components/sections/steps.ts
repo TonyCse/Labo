@@ -1,6 +1,6 @@
 import gsap from 'gsap';
 import type Lenis from 'lenis';
-import { TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
+import { T1_LAND } from '@/components/tunnel/tunnelTimeline';
 import { WORD_HOLD_END, WORD_POP } from '@/components/words/wordTimeline';
 import { MANIFESTO_VH_PER_WORD, MANIFESTO_WORDS } from '@/config/experience';
 import { easeInOutCubic } from '@/lib/math';
@@ -10,14 +10,15 @@ import { useTuning } from '@/store/useTuning';
 
 // Défilement cranté. Un geste (molette, pavé tactile, glissé, clavier) = un cran : la page glisse
 // jusqu'à la scène suivante et s'y pose. L'introduction (de l'accueil au dernier mot posé du
-// manifeste), le tunnel (de son entrée à sa sortie) et les scènes du ballon et des cartes
-// se parcourent librement ; dépasser leurs bornes mène au cran voisin.
+// manifeste) et le voyage (de la fumée noire de T1, en passant par le tunnel et le ballon, jusqu'à la
+// fin des cartes) se parcourent librement ; dépasser leurs bornes mène au cran voisin. Le geste qui
+// quitte la recette joue T1 (la fiole éclate) pendant la transition, jusqu'à la fumée noire.
 // Pendant une transition les gestes sont ignorés, et la traîne d'inertie d'un pavé tactile ne
 // compte pas comme un nouveau geste. Menu et liens : saut
 // direct (fondu au-delà d'un cran). Champ de saisie actif : défilement natif (clavier virtuel).
 // Lenis verrouillé (`lock`) bloque molette et toucher sans gêner le défilement programmé.
 
-type StopKind = 'intro' | 'recipe' | 'tunnel' | 'universe' | 'contact' | 'footer';
+type StopKind = 'intro' | 'recipe' | 'journey' | 'contact' | 'footer';
 type Cause = 'gesture' | 'key' | 'link' | 'focus' | 'align';
 
 interface Stop {
@@ -43,9 +44,6 @@ interface Mark {
 
 /** Mot posé au-dessus de la fiole : milieu de sa pause (progression locale du mot). */
 const WORD_REST = (WORD_POP + WORD_HOLD_END) / 2;
-/** Tunnel, en écrans : entrée (trouée ouverte, titre) et sortie (« La lumière s'ouvre »). */
-const TUNNEL_ENTRY = 1;
-const TUNNEL_EXIT = TUNNEL_END - 0.1;
 /** Dépassement toléré (écrans) hors d'une plage libre avant de passer au cran voisin (toucher). */
 const FREE_MARGIN = 0.12;
 /** Au-delà de ce trajet (écrans), un saut passe par le fondu plutôt que par le défilement. */
@@ -68,9 +66,9 @@ const SECTION_STOP: Record<string, StopKind> = {
   top: 'intro',
   manifeste: 'intro',
   recette: 'recipe',
-  tunnel: 'tunnel',
-  univers: 'universe',
-  cartes: 'universe',
+  tunnel: 'journey',
+  univers: 'journey',
+  cartes: 'journey',
   contact: 'contact',
 };
 
@@ -116,23 +114,19 @@ function buildStops(): Stop[] {
   // Recette et contact plus hauts que l'écran (petits écrans) : défilement libre dans la section
   const recipe = section('recette');
   if (recipe) add('recipe', recipe.top, recipe.top + recipe.height - vh, 'recette-title', tuning.recipe);
+  // Voyage libre : de la fumée noire de T1 (le cran y arrive depuis la recette, le bris joué pendant la
+  // transition) jusqu'à la fin des cartes ; repères `tunnel`, `univers` (ballon) et `cartes`
   const tunnel = section('tunnel');
-  if (tunnel) {
-    const origin = tunnel.top - vh;
-    add('tunnel', origin + TUNNEL_ENTRY * vh, origin + TUNNEL_EXIT * vh, 'tunnel-title', tuning.tunnel, {
-      easing: easeInOutSine,
-    });
-  }
-  // Ballon puis cartes : une seule plage libre (chorégraphies scrubées, `data-free`), du début du
-  // ballon à la fin des cartes ; repères `univers` (ballon) et `cartes`
   const universe = section('univers');
   const cards = section('cartes');
-  if (universe) {
-    const last = cards ?? universe;
-    add('universe', universe.top, last.top + last.height - vh, 'univers-title', tuning.universe, {
+  if (tunnel) {
+    const start = tunnel.top - vh + T1_LAND * vh;
+    const last = cards ?? universe ?? tunnel;
+    add('journey', start, last.top + last.height - vh, 'tunnel-title', tuning.journey, {
       easing: easeInOutSine,
       marks: {
-        univers: { y: universe.top, title: 'univers-title' },
+        tunnel: { y: start, title: 'tunnel-title' },
+        ...(universe ? { univers: { y: universe.top, title: 'univers-title' } } : {}),
         ...(cards ? { cartes: { y: cards.top, title: 'cartes-title' } } : {}),
       },
     });

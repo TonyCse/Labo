@@ -5,11 +5,11 @@ import { useEffect, useRef } from 'react';
 import type { Rgb } from 'culori/fn';
 import * as THREE from 'three';
 import { flaskRuntime } from '@/components/flask/flaskRuntime';
-import { departFactor, smoothstep } from '@/components/tunnel/tunnelTimeline';
+import { heatFactor, REDUCED_BREAK_AT, SHATTER_AT, smoothstep, starsFactor, T1_END } from '@/components/tunnel/tunnelTimeline';
 import { universeRuntime } from '@/components/universe/universeRuntime';
 import {
-  cardsRevealFactor,
   contactFactor,
+  overexposeFactor,
   revealFactor,
   rushFactor,
   spaceAmount,
@@ -124,19 +124,30 @@ function ThemeController() {
 /**
  * Thème effectif : choix de l'utilisateur, forcé vers le sombre dans l'espace du tunnel
  * (ciel nocturne, étoiles, néon et bloom même en mode clair) jusqu'au passage de la lumière.
- * Écrit aussi les facteurs de la fin du parcours et les poids des univers (lib/journey.ts). Avant
- * tout lecteur du thème.
+ * Écrit aussi l'état de T1 (fiole brisée, surchauffe, étoiles), les facteurs de la fin du parcours
+ * et les poids des univers (lib/journey.ts). Avant tout lecteur du thème.
  */
 function SpaceController() {
-  useFrame(() => {
-    const { tunnel, universe, cards, contact } = scrollRuntime;
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 1 / 30);
+    const { tunnel, universe, contact } = scrollRuntime;
+    const reduced = useLab.getState().reducedMotion;
     const space = spaceAmount(tunnel, universe);
     flaskRuntime.space = space;
-    flaskRuntime.depart = departFactor(tunnel);
+    // T1 : la fiole éclate au défilement (mouvement réduit : elle disparaît sous le voile noir)
+    flaskRuntime.heat = reduced ? 0 : heatFactor(tunnel);
+    flaskRuntime.broken = tunnel >= (reduced ? REDUCED_BREAK_AT : SHATTER_AT);
+    const t1 = tunnel > SHATTER_AT && tunnel < T1_END;
+    flaskRuntime.starReveal = Math.max(flaskRuntime.userTheme, t1 ? starsFactor(tunnel) : 1);
+    flaskRuntime.flash = Math.max(0, flaskRuntime.flash - dt / 0.9);
     universeRuntime.rush = rushFactor(universe);
     universeRuntime.whiteout = whiteoutFactor(universe);
     universeRuntime.reveal = revealFactor(universe);
-    universeRuntime.cards = cardsRevealFactor(cards);
+    universeRuntime.exposure = reduced ? 0 : overexposeFactor(universe);
+    // T3 : les cartes prennent la relève à l'explosion du ballon ; la palette glisse du rose au lilas
+    const popped = universeRuntime.popped ? 1 : 0;
+    universeRuntime.cards = reduced ? popped : THREE.MathUtils.damp(universeRuntime.cards, popped, 1.8, dt);
+    if (Math.abs(universeRuntime.cards - popped) < 0.001) universeRuntime.cards = popped;
     universeRuntime.contact = contactFactor(contact);
     setJourneyWeights(space, universeRuntime.reveal, universeRuntime.cards);
     flaskRuntime.theme = Math.max(flaskRuntime.userTheme, space);
@@ -156,7 +167,7 @@ export function LoadingBridge() {
 
 /** Monté une fois tout chargé : précompile les shaders puis signale que la scène est prête. */
 /**
- * Précompile les shaders de la scène. Contenus cachés au départ (explosion, tunnel, variante du
+ * Précompile les shaders de la scène. Contenus cachés au départ (bris, fumée, tunnel, variante du
  * contact) : rendus visibles le temps de collecter leurs matériaux, sinon compileAsync les ignore
  * et ils compileraient en pleine transition.
  */

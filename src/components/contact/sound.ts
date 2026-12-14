@@ -184,3 +184,30 @@ export function playRiffle(duration = 0.7) {
     noiseBurst(ctx, filter, envelope(ctx, 0.16, 0.001, 0.02, t), 0.03, t);
   }
 }
+
+/** Bris de verre (T1) : claquement sourd, fracas aigu, puis éclats qui tintent en retombant. */
+export function playShatter() {
+  const ctx = audio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const thump = ctx.createOscillator();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(120, now);
+  thump.frequency.exponentialRampToValueAtTime(38, now + 0.2);
+  thump.connect(envelope(ctx, 0.6, 0.003, 0.22));
+  thump.start(now);
+  thump.stop(now + 0.3);
+  const crash = ctx.createBiquadFilter();
+  crash.type = 'highpass';
+  crash.frequency.setValueAtTime(1800, now);
+  noiseBurst(ctx, crash, envelope(ctx, 0.55, 0.002, 0.42), 0.5);
+  for (let i = 0; i < 14; i++) {
+    const t = now + 0.05 + Math.pow(Math.random(), 1.6) * 1.4;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 3200 + Math.random() * 4200;
+    osc.connect(envelope(ctx, 0.05 + Math.random() * 0.06, 0.001, 0.05 + Math.random() * 0.12, t));
+    osc.start(t);
+    osc.stop(t + 0.25);
+  }
+}

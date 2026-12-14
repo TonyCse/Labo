@@ -23,10 +23,17 @@ export const leaveSpaceFactor = (universe: number) => smoothstep(universe, 0.5, 
 export const revealFactor = (universe: number) => smoothstep(universe, 0.5, 0.6);
 
 /**
- * Relève du ballon par les cartes, en arrivée des cartes (provisoire : l'éclatement qui projette les
- * cartes viendra avec la transition T3).
+ * Sans WebGL (cartes dessinées en 2D) : les cartes paraissent à l'arrivée de leur scène. Avec WebGL,
+ * elles jaillissent de l'explosion du ballon (T3, `universeRuntime.cards`).
  */
 export const cardsRevealFactor = (cards: number) => smoothstep(cards, 0.45, 0.6);
+
+/**
+ * T2 : surexposition rose (adaptation de l'œil) : l'exposition monte avec la ruée vers la lumière, puis
+ * redescend sur l'aurora du ballon.
+ */
+export const overexposeFactor = (universe: number) =>
+  smoothstep(universe, 0.16, 0.5) * (1 - smoothstep(universe, 0.56, 1.05));
 
 // Passage au contact, en progression du contact (négative pendant la pause épinglée de la scène) :
 // la scène fait place (les yeux s'écartent), puis le panneau se matérialise presque sur place et son

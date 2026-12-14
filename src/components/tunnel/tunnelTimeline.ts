@@ -1,31 +1,62 @@
 import { TUNNEL_VH } from '@/config/experience';
 
-// Chronologie du tunnel (scène 4), partagée par le DOM et le canvas, sans three.
-// Unité : la progression `scrollRuntime.tunnel`, en écrans (0 = la section entre par le bas,
-// 1 = son haut atteint le haut de l'écran, TUNNEL_END = fin de la traversée épinglée).
+// Chronologie du tunnel, transition T1 comprise, partagée par le DOM et le canvas, sans three.
+// Unité : la progression `scrollRuntime.tunnel`, en écrans (0 = la section entre par le bas : la
+// recette remplit l'écran ; 1 = son haut atteint le haut de l'écran ; TUNNEL_END = fin de la
+// traversée épinglée).
+//
+// T1 (la fiole éclate) occupe le début de la section : surchauffe, bris (éclats et gerbe de liquide
+// rejoués au défilement), fumée blanc-gris qui noircit et gonfle jusqu'à couvrir l'écran, nuit posée
+// sous la fumée, étoiles qui s'allument une à une, puis trou tourbillonnant qui s'ouvre sur le tunnel.
 
 export const TUNNEL_END = TUNNEL_VH / 100;
-/** La traversée commence un peu avant l'épinglage : le mouvement est déjà lancé à l'arrivée. */
-export const TRAVEL_START = 0.7;
-/** Sans validation, la recette se termine d'elle-même à ce point de l'entrée. */
-export const AUTO_FINISH_AT = 0.3;
+
+/** La fiole éclate (en descendant) ; au-dessus, elle est entière (elle se reconstitue en remontant). */
+export const SHATTER_AT = 0.05;
+/** Rejeu des éclats et de la gerbe : de l'éclatement à cette distance (écrans). */
+const SHARD_SPAN = 1.05;
+/** Mouvement réduit : la fiole disparaît sous le voile noir (couvrant) au lieu d'éclater. */
+export const REDUCED_BREAK_AT = 0.95;
+/** Arrivée du cran depuis la recette : fumée noire, les étoiles percent, le trou s'amorce au centre. */
+export const T1_LAND = 1.5;
+/** Fin de T1 : la fumée s'est retirée, on est à l'entrée du tunnel. */
+export const T1_END = 2.35;
+/** La traversée commence pendant que la fumée s'ouvre : on est aspiré dans le tunnel. */
+export const TRAVEL_START = 1.7;
 
 export function smoothstep(x: number, edge0: number, edge1: number): number {
   const t = Math.min(Math.max((x - edge0) / (edge1 - edge0), 0), 1);
   return t * t * (3 - 2 * t);
 }
 
-/** Bascule vers l'espace : ciel nocturne, étoiles et bloom, quel que soit le thème choisi. */
-export const spaceFactor = (progress: number) => smoothstep(progress, 0.12, 0.95);
+/** Surchauffe de la fiole juste avant l'éclatement (s'ajoute à celle de la recette complète). */
+export const heatFactor = (progress: number) => smoothstep(progress, -0.02, SHATTER_AT);
 
 /**
- * Traversée de la peinture de l'explosion : elle s'ouvre depuis la fiole et s'écarte vers les
- * bords, une fois la nuit déjà tombée derrière elle (le tunnel apparaît dans la trouée).
+ * Rejeu de la simulation des éclats (0 → 1) : ralenti au départ (vitesse de lecture qui monte),
+ * comme une prise de vue à haute vitesse.
  */
-export const paintClear = (progress: number) => smoothstep(progress, 0.4, 1);
+export function shardPlayback(progress: number): number {
+  const x = Math.min(Math.max((progress - SHATTER_AT) / SHARD_SPAN, 0), 1);
+  return x * (0.35 + 0.65 * x);
+}
 
-/** Départ de la fiole vers la lumière du fond. */
-export const departFactor = (progress: number) => smoothstep(progress, 0.55, 2.2);
+/** Fumée : assombrissement (blanc-gris → noir) et couverture de l'écran depuis la fiole. */
+export const smokeDarkFactor = (progress: number) => smoothstep(progress, 0.4, 1.0);
+export const smokeCoverFactor = (progress: number) => smoothstep(progress, 0.38, 1.05);
+/** Dans le noir, la fumée s'amincit par endroits : les étoiles percent. */
+export const smokeThinFactor = (progress: number) => smoothstep(progress, 1.12, 1.5);
+/** Trou tourbillonnant qui s'ouvre depuis le centre et emporte la fumée. */
+export const smokeHoleFactor = (progress: number) => smoothstep(progress, 1.35, T1_END);
+
+/** Bascule vers l'espace (ciel nocturne, bloom), posée sous la fumée totale. */
+export const spaceFactor = (progress: number) => smoothstep(progress, 1.04, 1.2);
+
+/** Les étoiles s'allument une à une (seuil propre à chaque étoile). */
+export const starsFactor = (progress: number) => smoothstep(progress, 1.12, 1.95);
+
+/** Le tunnel émerge : arches allumées en cascade de l'avant vers le fond. */
+export const ringsFactor = (progress: number) => smoothstep(progress, 1.4, 2.45);
 
 /** Distance parcourue (en écrans de défilement) depuis le début de la traversée. */
 export const travelScreens = (progress: number) => Math.max(progress - TRAVEL_START, 0);
@@ -35,3 +66,9 @@ export const screensAhead = (at: number, progress: number) => at - Math.max(prog
 
 /** Approche finale : la lumière du fond grandit et le message de fin apparaît. */
 export const arrival = (progress: number) => smoothstep(progress, TUNNEL_END - 1.5, TUNNEL_END - 0.1);
+
+/**
+ * T2 : la lumière du bout du tunnel est le ballon vu de loin. Son cœur vire du blanc-bleu au rose
+ * au fil de la traversée ; le halo rose grandit et teinte les dernières arches.
+ */
+export const pinkFactor = (progress: number) => smoothstep(progress, TRAVEL_START + 1.2, TUNNEL_END - 0.2);

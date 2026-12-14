@@ -13,11 +13,13 @@ import { scrollRuntime } from '@/lib/scroll';
 import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { tunnelRuntime } from './tunnelRuntime';
-import { arrival, screensAhead, smoothstep, travelScreens, TUNNEL_END } from './tunnelTimeline';
+import { arrival, pinkFactor, ringsFactor, screensAhead, smoothstep, travelScreens, TUNNEL_END } from './tunnelTimeline';
 
-// Tunnel néon (scène 4) : arches lumineuses qui défilent vers la caméra au scroll, sol à rails,
-// étincelles, lumière au bout. La caméra ne bouge pas (elle cadre toujours la fiole) : c'est le
-// décor qui avance. Couleurs tirées de la formule de la recette (fil rouge).
+// Tunnel néon (galaxie) : arches lumineuses qui défilent vers la caméra au scroll, sol à rails,
+// étincelles, lumière au bout. La caméra ne bouge pas : c'est le décor qui avance. Couleurs tirées de
+// la formule de la recette (fil rouge). Il émerge du trou de fumée de T1 (arches allumées en cascade) ;
+// T2 : la lumière du bout est le ballon vu de loin, son cœur vire du blanc-bleu au rose et son halo
+// teinte les dernières arches.
 
 /** Distance minimale caméra ↔ arche (unités scène) avant qu'elle ne reparte au fond. */
 const NEAR = 0.6;
@@ -46,9 +48,10 @@ function createUniforms() {
     uColorB: { value: new THREE.Color(PALETTE.neonMagenta) },
     uColorC: { value: new THREE.Color('#9B5CFF') },
     uNight: { value: new THREE.Color(PALETTE.night) },
-    /** Teinte de la variante du contact (ballon : rose) prise par la lumière pendant la ruée. */
+    /** Rose du ballon pris par la lumière du bout (T2), et par les dernières arches. */
     uExitTint: { value: new THREE.Color('#ffffff') },
     uExitMix: { value: 0 },
+    uPink: { value: 0 },
   };
 }
 
@@ -102,6 +105,8 @@ uniform float uSpace;
 uniform float uDepth;
 uniform float uTime;
 uniform float uFlicker;
+uniform vec3 uExitTint;
+uniform float uPink;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying float vDist;
@@ -126,6 +131,8 @@ void main() {
   // Degrade le long de l'arche (pied gauche vers pied droit), comme le tube de la fiole
   vec3 col = mix(ringColor(k), ringColor(mod(k + 1.0, 3.0)), smoothstep(0.15, 0.85, vAlong));
   col = mix(col, vec3(1.0), core * 0.25);
+  // T2 : le halo rose du bout teinte les arches lointaines
+  col = mix(col, uExitTint * 1.15, uPink * smoothstep(uDepth * 0.15, uDepth * 0.65, vDist));
   // Allumage en cascade a l'entree dans l'espace, de l'avant vers le fond, avec gresillement
   float threshold = 0.3 + 0.6 * clamp(vDist / uDepth, 0.0, 1.0);
   float on = smoothstep(threshold, threshold + 0.06, uSpace);
@@ -161,6 +168,8 @@ uniform float uArrival;
 uniform vec3 uColorA;
 uniform vec3 uColorB;
 uniform vec3 uNight;
+uniform vec3 uExitTint;
+uniform float uPink;
 varying vec3 vWorld;
 
 float lineAA(float d, float width) {
@@ -190,7 +199,7 @@ void main() {
   vec3 lineCol = mix(uColorA, uColorB, smoothstep(-hw, hw, x));
   vec3 col = uNight + (rails + border) * lineCol * uIntensity * 0.5 * fade;
   col += pool * lineCol * uIntensity * smoothstep(6.0, 12.0, dist) * (1.0 - smoothstep(uDepth * 0.4, uDepth * 0.9, dist));
-  col += reflection * mix(uColorA, vec3(1.0), 0.45);
+  col += reflection * mix(mix(uColorA, vec3(1.0), 0.45), uExitTint, uPink);
   // Bords du sol fondus au-dela des arches : passerelle suspendue dans l'espace
   float side = 1.0 - smoothstep(hw * 1.0, hw * 1.18, abs(x));
   float alpha = uSpace * side * (1.0 - smoothstep(uDepth * 0.5, uDepth, dist));
@@ -267,16 +276,23 @@ uniform vec3 uExitTint;
 uniform float uExitMix;
 varying vec2 vUv;
 void main() {
-  float r = length(vUv);
+  vec2 p = vUv;
+  float r = length(p);
   if (r > 1.0) discard;
   float edge = 1.0 - smoothstep(0.6, 1.0, r);
-  float core = exp(-r * r * 38.0);
-  float halo = exp(-r * 5.0) * edge;
+  // Coeur : le ballon vu de loin, un peu plus haut que large, son noeud dessous quand il rosit
+  vec2 b = vec2(p.x, (p.y - 0.012) * mix(1.0, 0.84, uExitMix));
+  float core = exp(-dot(b, b) * 38.0);
+  float knot = exp(-(p.x * p.x * 900.0 + (p.y + 0.19) * (p.y + 0.19) * 1400.0)) * uExitMix * 0.9;
+  float halo = exp(-r * mix(5.0, 3.4, uExitMix)) * edge;
   // Rayons tres fins qui tournent lentement
-  float angle = atan(vUv.y, vUv.x);
+  float angle = atan(p.y, p.x);
   float rays = pow(abs(sin(angle * 6.0 + uTime * 0.15)), 24.0) * exp(-r * 3.5) * 0.35 * edge;
-  vec3 col = vec3(1.0) * core * 2.6 + mix(uColorA, uColorB, 0.35) * (halo * 0.9 + rays);
-  col = mix(col, uExitTint * (core * 2.4 + halo * 1.3 + rays) + vec3(core * 0.4), uExitMix);
+  // Blanc-bleu au depart, rose au bout
+  vec3 cool = mix(vec3(0.72, 0.86, 1.0), mix(uColorA, uColorB, 0.35), 0.3);
+  vec3 tint = mix(cool, uExitTint, uExitMix);
+  vec3 coreCol = mix(vec3(1.0), mix(vec3(1.0), uExitTint, 0.5), uExitMix);
+  vec3 col = coreCol * (core * 2.6 + knot) + tint * (halo * mix(0.9, 1.45, uExitMix) + rays);
   gl_FragColor = vec4(col * uLightIntensity * uSpace * (0.6 + uArrival * 0.45), 1.0);
   #include <colorspace_fragment>
 }`;
@@ -337,10 +353,10 @@ function placePills(
     const el = tunnelRuntime.pills[i];
     if (!el) return;
     const dist = screensAhead(word.at, progress) * tuning.travel;
-    // N'apparaissent qu'une fois le tunnel allumé et la peinture de l'explosion traversée
+    // N'apparaissent qu'une fois le tunnel allumé et la fumée de T1 ouverte
     const opacity = reducedMotion
       ? 0
-      : smoothstep(space, 0.6, 1) * (1 - tunnelRuntime.paintCover) * (1 - smoothstep(dist, 11, 16)) * smoothstep(dist, 1.4, 3.6);
+      : smoothstep(space, 0.6, 1) * (1 - tunnelRuntime.smokeCover) * (1 - smoothstep(dist, 11, 16)) * smoothstep(dist, 1.4, 3.6);
     if (opacity < 0.01) {
       pillFloor[i] = 0;
       if (el.style.visibility !== 'hidden') {
@@ -435,8 +451,7 @@ export function NeonTunnel() {
     toneMapped: false,
   }));
 
-  // Sortie du tunnel : la lumière prend le rose du ballon (« au bout du tunnel, c'est rose »)
-  const exitTint = useRef(true);
+  // T2 : la lumière du bout prend le rose du ballon (« au bout du tunnel, c'est rose »)
   useEffect(() => {
     const apply = () => uniforms.uExitTint.value.set(balloonColor());
     apply();
@@ -477,7 +492,8 @@ export function NeonTunnel() {
     u.uCount.value = t.rings;
     u.uCameraZ.value = cameraZ;
     u.uDepth.value = t.depth;
-    u.uSpace.value = space;
+    // T1 : le tunnel émerge du trou de fumée (arches allumées en cascade de l'avant vers le fond)
+    u.uSpace.value = Math.min(space, ringsFactor(progress));
     u.uFlicker.value = reducedMotion ? 0 : 1;
     u.uIntensity.value = t.intensity;
     u.uHalfWidth.value = halfWidth;
@@ -490,7 +506,9 @@ export function NeonTunnel() {
     u.uLightDist.value = mix(lightDist, 1.6, Math.pow(rush, 1.4));
     u.uLightRadius.value = t.lightRadius * mix(1, 0.7, portrait) * (1 + rush * 2.4);
     u.uLightIntensity.value = t.lightIntensity * (1 + rush * 1.2);
-    u.uExitMix.value = exitTint.current ? Math.min(1, end * 0.6 + universeRuntime.rush * 1.6) : 0;
+    const pink = reducedMotion ? end : pinkFactor(progress);
+    u.uExitMix.value = Math.min(1, pink + rush * 1.6);
+    u.uPink.value = Math.min(1, pink * 0.85 + rush);
 
     if (floor.current) {
       floor.current.position.set(0, t.floorY, cameraZ - t.depth / 2 + 0.5);

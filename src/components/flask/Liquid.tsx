@@ -45,6 +45,7 @@ export function createLiquidUniforms() {
     uEnvIntensity: { value: 1 },
     uScatter: { value: 0.3 },
     uGlow: { value: 1.7 },
+    uHeat: { value: 0 },
     uCaustics: { value: 0.3 },
     uFocus: { value: 0.2 },
     uSpecular: { value: 1 },
@@ -79,6 +80,7 @@ export function syncLiquidUniforms(u: LiquidUniforms, time: number, environment:
   u.uScatter.value = tuning.scatter;
   u.uEnvIntensity.value = tuning.envIntensity;
   u.uGlow.value = tuning.glow;
+  u.uHeat.value = flaskRuntime.overheat * useTuning.getState().shatter.heatGlow;
   u.uCaustics.value = tuning.caustics * (1 - flaskRuntime.water * 0.6);
   u.uFocus.value = tuning.focus;
   u.uSpecular.value = tuning.specular;

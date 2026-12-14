@@ -4,8 +4,8 @@ import { LIQUID_PALETTE, MANIFESTO_WORDS, RECIPE_INGREDIENTS, type QualityTier, 
 import { mixOklch } from '@/lib/oklch';
 import { useTuning } from './useTuning';
 
-/** Scènes du parcours (storyboard). hero, manifesto, recipe et tunnel sont implémentées. */
-export type Phase = 'hero' | 'manifesto' | 'recipe' | 'explosion' | 'tunnel' | 'universe';
+/** Scènes du parcours (storyboard) : la phase `tunnel` couvre aussi T1 (bris, fumée). */
+export type Phase = 'hero' | 'manifesto' | 'recipe' | 'tunnel' | 'universe';
 
 /** Ingrédient de la recette (scène 3). */
 export interface Ingredient {
@@ -18,7 +18,7 @@ export interface Ingredient {
 export const DEFAULT_FILL = -0.1;
 
 /** Scènes où le liquide appartient à la recette (fil rouge des scènes suivantes). */
-const RECIPE_PHASES: readonly Phase[] = ['recipe', 'explosion', 'tunnel', 'universe'];
+const RECIPE_PHASES: readonly Phase[] = ['recipe', 'tunnel', 'universe'];
 
 export interface LabState {
   theme: ThemeName;
@@ -56,7 +56,7 @@ export interface LabState {
   mixed: number;
   /** Couleur finale de la recette (validée) : fil rouge des scènes 4 et 5. */
   recipeColor: string | null;
-  /** La formule a été validée au bouton (explosion) ; faux si elle s'est composée seule. */
+  /** La formule était complète quand la fiole a éclaté ; faux si elle s'est composée seule. */
   recipeBurst: boolean;
 }
 
@@ -82,9 +82,8 @@ interface LabActions {
   /** La goutte la plus ancienne touche le liquide : mélange, niveau, éclaboussure. */
   landIngredient: () => void;
   /**
-   * « J'ai fini mon expérience » : fige la couleur de la recette (explosion, secousse). `auto`
-   * (sortie de la recette sans validation) : formule composée en silence, et une fiole vide
-   * reçoit tous les ingrédients.
+   * Fige la couleur de la recette quand la fiole éclate (T1). `auto` (recette incomplète) : formule
+   * composée en silence, et une fiole vide reçoit tous les ingrédients.
    */
   finishRecipe: (auto?: boolean) => void;
   /** Vide la fiole : retour à l'eau claire. */
@@ -214,7 +213,6 @@ export const useLab = create<Lab>()(
           : RECIPE_INGREDIENTS.map(({ id, label, color }) => ({ id, label, color }));
       set({ recipe, mixed: recipe.length, recipeColor: mixOklch(recipe.map((item) => item.color)), recipeBurst: !auto });
       refreshLiquid(get, set);
-      if (!auto && !state.reducedMotion) state.shake(useTuning.getState().recipe.finishImpulse);
     },
     resetRecipe: () => {
       set({ recipe: [], mixed: 0, recipeColor: null, recipeBurst: false });

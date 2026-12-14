@@ -100,8 +100,8 @@ export function FlaskGlass() {
     m.temporalDistortion = t.temporalDistortion * (1 + boil * 3);
     m.anisotropicBlur = t.anisotropicBlur * (1 - overlap * words.clarity);
     m.envMapIntensity = t.envMapIntensity * (1 - flaskRuntime.theme * 0.25);
-    // Fiole partie au fond du tunnel : MTM saute ses rendus FBO quand son matériau est invisible
-    m.visible = flaskRuntime.depart < 0.985;
+    // Fiole brisée (T1) : MTM saute ses rendus FBO quand son matériau est invisible
+    m.visible = !flaskRuntime.broken;
   }, -1);
 
   // MeshTransmissionMaterial réinitialise `thickness` après son FBO : on l'écrase au dessin.

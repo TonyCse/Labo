@@ -49,6 +49,10 @@ const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const smoothstep = (x: number, a: number, b: number) => smooth(clamp01((x - a) / (b - a)));
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeInCubic = (t: number) => t * t * t;
+/** T3 : durée du jaillissement hors du ballon, et du retour dans le ballon reformé (s). */
+const BURST_DURATION = 1.7;
+const OUTRO_DURATION = 0.45;
 const easeOutBack = (t: number, s = 1.6) => 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2);
 
 /** Clic ou survol sur un élément d'interface posé par-dessus le canvas : la scène l'ignore. */
@@ -496,7 +500,12 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     time: 0,
     phase: 'idle' as Phase,
     introAt: -1,
+    /** T3 : les cartes jaillissent du ballon éclaté (sinon, saut : elles montent du bas). */
     viaTunnel: false,
+    /** Ballon reformé en remontant : les cartes y retournent, puis tout se réinitialise. */
+    outroAt: -1,
+    from: new THREE.Vector3(),
+    fromR: 0.5,
     lastP: 0,
     /** Progression lissée suivie par les cartes, et sa valeur à l'image précédente. */
     scrub: 0,
@@ -532,6 +541,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     const s = sim.current;
     s.phase = 'idle';
     s.introAt = -1;
+    s.outroAt = -1;
     s.restK = 0;
     s.revealedByUs = false;
     s.hoverIndex = -1;
@@ -715,17 +725,22 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     const u = universeRuntime;
     const p = stageProgress.cards.current;
 
-    // Retour vers le ballon : tout se réinitialise
-    if (scrollRuntime.cards < 0.3 && s.phase !== 'idle') reset();
-    g.visible = u.cards > 0.002;
+    const dt = Math.min(delta, 1 / 30);
+    s.time += dt;
+    const time = s.time;
+    // Ballon reformé (on remonte avant l'explosion) : les cartes y retournent, puis tout se réinitialise
+    if (s.phase === 'live' && !u.popped && s.outroAt < 0) s.outroAt = time;
+    if (s.outroAt >= 0 && u.popped) {
+      s.outroAt = -1;
+      s.introAt = time;
+    }
+    if (s.outroAt >= 0 && time - s.outroAt > OUTRO_DURATION) reset();
+    g.visible = s.phase !== 'idle' || u.popped;
     if (!g.visible) {
       cardsRuntime.cards.forEach((card) => (card.visible = false));
       return;
     }
 
-    const dt = Math.min(delta, 1 / 30);
-    s.time += dt;
-    const time = s.time;
     uniforms.uTime.value = reduced ? 0 : time;
     uniforms.uTheme.value = flaskRuntime.theme;
 
@@ -735,16 +750,24 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     const pxPerUnit = state.size.height / (2 * halfH);
     const narrow = aspect < 0.95;
 
-    // Entrée : les cartes jaillissent du centre, là où était le ballon (provisoire, T3 à venir)
-    if (s.phase === 'idle' && u.cards > 0.5) {
+    // T3 : l'explosion du ballon projette les cartes (saut : elles montent du bas)
+    if (s.phase === 'idle' && u.popped) {
       s.phase = 'live';
       s.introAt = time;
-      s.viaTunnel = !reduced;
+      s.outroAt = -1;
+      s.viaTunnel = !reduced && !u.burst.instant;
+      s.from.set(u.burst.x, u.burst.y, u.burst.z);
+      s.fromR = u.burst.radius;
       s.lastP = p;
       cards.forEach((card) => (card.arrived = p >= t.gatherEnd));
     }
-    const introK = s.introAt < 0 ? 0 : clamp01((time - s.introAt) / (reduced ? 0.6 : 1.35));
-    const introE = easeOutCubic(introK);
+    const burstIn = s.viaTunnel;
+    const introK = s.introAt < 0 ? 0 : clamp01((time - s.introAt) / (reduced ? 0.6 : burstIn ? BURST_DURATION : 1.35));
+    // Jaillissement : ralenti au départ (prise de vue à haute vitesse), puis vol jusqu'au tourbillon
+    const outro = s.outroAt < 0 ? 1 : 1 - easeInCubic(clamp01((time - s.outroAt) / OUTRO_DURATION));
+    const introE = (burstIn ? easeInOutCubic(introK) : easeOutCubic(introK)) * outro;
+    // Opacité : d'emblée au jaillissement (les cartes sortent du ballon), en fondu sinon
+    const appear = (burstIn ? clamp01(introK * 6) : easeOutCubic(introK)) * (burstIn ? Math.min(1, outro * 3) : outro);
 
     // Progression lissée pour la chorégraphie : un saut (lien, clavier) passe tel quel
     if (s.phase !== 'live' || reduced || Math.abs(p - s.scrub) > 0.12) s.scrub = p;
@@ -829,7 +852,8 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       let cx = Math.cos(theta) * radius * stretch + organicNoise(time * 0.45, seeds[4] * 10) * 0.08 * halfW;
       let cy = wordY + Math.sin(theta) * radius * 0.7 + organicNoise(time * 0.5, seeds[5] * 10) * 0.07 * halfH;
       let cz = Math.sin(theta * 1.3 + seeds[6] * 6) * radius * 0.35 - (isLetter ? 0 : gatherAll * 0.8);
-      const spin = t.spin * (isLetter ? 1 : mix(1, 0.45, gatherAll));
+      // Jaillissement : les cartes tournoient fort, puis se calment dans le tourbillon
+      const spin = t.spin * (isLetter ? 1 : mix(1, 0.45, gatherAll)) * (burstIn ? 1 + 2.6 * (1 - introE) : 1);
       card.turn.x += dt * spin * (seeds[3] - 0.5) * 2;
       card.turn.y += dt * spin * (seeds[4] - 0.3) * 1.6;
       card.turn.z += dt * spin * (seeds[5] - 0.5) * 0.8;
@@ -837,11 +861,13 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       let chaosWidth = cardW * (isLetter ? 0.9 : card.size);
       // Arrivée : du centre, au loin (le ballon), ou du bas
       if (!reduced && introE < 1) {
-        if (s.viaTunnel) {
-          cx *= introE;
-          cy = mix(targetY, cy, introE);
-          cz = mix(-6, cz, introE);
-          chaosWidth *= mix(0.25, 1, introE);
+        if (burstIn) {
+          // Du ballon éclaté vers la caméra (vol en cloche), puis dans le tourbillon
+          const k = introE;
+          cx = mix(s.from.x + (seeds[0] - 0.5) * s.fromR * 0.7, cx, k);
+          cy = mix(s.from.y + (seeds[1] - 0.5) * s.fromR * 0.7, cy, k);
+          cz = mix(s.from.z, cz, k) + Math.sin(Math.PI * k) * (0.9 + seeds[2] * 1.7);
+          chaosWidth *= mix(0.32, 1, Math.min(1, k * 1.5));
         } else {
           cy -= (1 - introE) * halfH * 1.9;
         }
@@ -859,7 +885,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
         pose.peel = 0;
         // Formulaire affiché : elles reculent et s'estompent derrière lui
         pose.pos.z -= restE * 1.2;
-        pose.alpha = (reduced ? 0.9 : 1) * introE * mix(1, 0.5, restE);
+        pose.alpha = (reduced ? 0.9 : 1) * appear * mix(1, 0.5, restE);
         if (reduced) {
           // Mouvement réduit : posées autour du mot, immobiles (chacune à sa profondeur)
           const a = seeds[1] * Math.PI * 2;
@@ -926,7 +952,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
           pose.width = mix(pose.width, restMode === 'away' ? cardW : restW, restE);
         }
         pose.peel = 0;
-        pose.alpha = reduced ? introE : Math.min(1, introE * 1.4) * (restMode === 'away' ? 1 - restE : 1);
+        pose.alpha = reduced ? appear : Math.min(1, appear * 1.4) * (restMode === 'away' ? 1 - restE : 1);
         wordCenterX += pose.pos.x / LETTERS;
         wordCenterY += pose.pos.y / LETTERS;
 
@@ -1233,7 +1259,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       confettiMesh.setMatrixAt(n, tmpMatrix);
     }
     confettiMesh.instanceMatrix.needsUpdate = true;
-    (confettiMesh.material as THREE.ShaderMaterial).uniforms.uAlpha.value = introE * mix(0.95, 0.45, restE);
+    (confettiMesh.material as THREE.ShaderMaterial).uniforms.uAlpha.value = appear * introE * mix(0.95, 0.45, restE);
 
     s.lastP = p;
     s.lastScrub = ps;

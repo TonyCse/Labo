@@ -8,12 +8,14 @@ import { seededRandom } from '@/lib/math';
 import { useLab } from '@/store/useLab';
 
 // Ciel étoilé du mode sombre : points lointains qui scintillent, quelques étoiles teintées
-// cyan / magenta. Réfractés par la fiole comme le reste du décor.
+// cyan / magenta. Réfractés par la fiole comme le reste du décor. Pendant T1, elles s'allument une à
+// une dans le noir de la fumée (seuil propre à chaque étoile, petit éclat à l'allumage).
 
 const VERTEX = /* glsl */ `
 uniform float uTime;
 uniform float uPixelRatio;
 uniform float uTwinkle;
+uniform float uReveal;
 attribute vec4 aStar;
 attribute vec3 aColor;
 varying float vBright;
@@ -21,7 +23,11 @@ varying vec3 vColor;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float twinkle = 0.65 + 0.35 * sin(uTime * (0.6 + aStar.y * 2.2) + aStar.z * 40.0) * uTwinkle;
-  vBright = aStar.w * twinkle;
+  // Allumage une a une : seuil par etoile, bref eclat au moment ou elle s'allume
+  float threshold = fract(aStar.z * 7.31 + aStar.y * 0.37) * 0.92;
+  float lit = smoothstep(threshold, threshold + 0.03, uReveal);
+  float spark = exp(-pow((uReveal - threshold - 0.02) / 0.025, 2.0)) * 1.6 * step(uReveal, 0.999);
+  vBright = aStar.w * twinkle * lit + spark * aStar.w;
   vColor = aColor;
   gl_PointSize = aStar.x * uPixelRatio * (40.0 / -mv.z);
   gl_Position = projectionMatrix * mv;
@@ -95,6 +101,7 @@ export function Stars() {
       uPixelRatio: { value: 1 },
       uOpacity: { value: 0 },
       uTwinkle: { value: 1 },
+      uReveal: { value: 1 },
     },
   }));
 
@@ -104,6 +111,7 @@ export function Stars() {
     uniforms.uPixelRatio.value = state.viewport.dpr;
     uniforms.uOpacity.value = THREE.MathUtils.smoothstep(theme, 0.35, 1);
     uniforms.uTwinkle.value = useLab.getState().reducedMotion ? 0 : 1;
+    uniforms.uReveal.value = flaskRuntime.starReveal;
     if (points.current) points.current.visible = theme > 0.35;
   });
 

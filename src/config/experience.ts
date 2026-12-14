@@ -101,20 +101,23 @@ export type RecipeIngredientId = (typeof RECIPE_INGREDIENTS)[number]['id'];
  * hauteur (unités scène, relative à l'axe du tunnel). Lettres latines uniquement.
  */
 export const TUNNEL_WORDS = [
-  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', side: 'left', y: 0.85, at: 2.0 },
-  { text: 'Identité', note: 'Logo, typographie, couleurs', side: 'right', y: -0.8, at: 2.6 },
-  { text: 'Sites web', note: 'Expériences immersives', side: 'left', y: -0.75, at: 3.2 },
-  { text: 'Motion', note: 'Animation, vidéo, 3D', side: 'right', y: 0.9, at: 3.8 },
-  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', side: 'left', y: 0.75, at: 4.4 },
-  { text: 'Contenus', note: 'Photo, rédaction, podcasts', side: 'right', y: -0.7, at: 5.0 },
-  { text: 'Événements', note: 'Lancements, scénographie', side: 'left', y: -0.8, at: 5.6 },
+  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', side: 'left', y: 0.85, at: 3.3 },
+  { text: 'Identité', note: 'Logo, typographie, couleurs', side: 'right', y: -0.8, at: 3.9 },
+  { text: 'Sites web', note: 'Expériences immersives', side: 'left', y: -0.75, at: 4.5 },
+  { text: 'Motion', note: 'Animation, vidéo, 3D', side: 'right', y: 0.9, at: 5.1 },
+  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', side: 'left', y: 0.75, at: 5.7 },
+  { text: 'Contenus', note: 'Photo, rédaction, podcasts', side: 'right', y: -0.7, at: 6.3 },
+  { text: 'Événements', note: 'Lancements, scénographie', side: 'left', y: -0.8, at: 6.9 },
 ] as const;
 
 /** Sujets proposés par le formulaire de contact (scène 5) : les métiers croisés dans le tunnel. */
 export const CONTACT_TOPICS: readonly string[] = [...TUNNEL_WORDS.map((word) => word.text), 'Autre chose'];
 
-/** Hauteur de la section du tunnel (vh) : un écran d'entrée puis la traversée épinglée. */
-export const TUNNEL_VH = 640;
+/**
+ * Hauteur de la section du tunnel (vh) : la transition T1 (la fiole éclate, la fumée noircit puis
+ * s'ouvre sur le tunnel), puis la traversée épinglée.
+ */
+export const TUNNEL_VH = 770;
 
 /**
  * Hauteur de la section du nouvel univers (scène 5, vh) : un écran d'arrivée (passage de la
@@ -189,10 +192,13 @@ export interface QualityPreset {
   /** Fond remué par le curseur (fluide de l'aurora). */
   smoke: boolean;
   stars: number;
-  /** Simulation de fluide de l'explosion : résolution de la grille, de la teinture, itérations de pression. */
+  /** Fumée de la transition T1 (fluide) : résolution de la grille, de la teinture, itérations de pression. */
   fluidSim: number;
   fluidDye: number;
   fluidIterations: number;
+  /** Bris de la fiole (T1) : éclats de verre, gouttes de la gerbe de liquide. */
+  shards: number;
+  sprayDrops: number;
   /** Points néon flottant dans le tunnel. */
   tunnelSparks: number;
   /** Points et étincelles du nouvel univers. */
@@ -225,6 +231,8 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidSim: 128,
     fluidDye: 768,
     fluidIterations: 20,
+    shards: 56,
+    sprayDrops: 260,
     tunnelSparks: 520,
     universeDust: 150,
     balloonDrops: 36,
@@ -251,6 +259,8 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidSim: 112,
     fluidDye: 512,
     fluidIterations: 16,
+    shards: 44,
+    sprayDrops: 170,
     tunnelSparks: 360,
     universeDust: 110,
     balloonDrops: 26,
@@ -277,6 +287,8 @@ export const QUALITY_PRESETS: Record<QualityTier, QualityPreset> = {
     fluidSim: 80,
     fluidDye: 320,
     fluidIterations: 12,
+    shards: 30,
+    sprayDrops: 90,
     tunnelSparks: 200,
     universeDust: 70,
     balloonDrops: 14,
@@ -493,50 +505,49 @@ export const TUNING_DEFAULTS = {
     gravity: 7.5,
     dropSize: 0.05,
     droplets: 9,
-    /** Secousse à l'impact et à la validation de la recette. */
+    /** Secousse à l'impact d'un ingrédient. */
     splashImpulse: 0.45,
-    finishImpulse: 1.4,
   },
-  explosion: {
-    /** Durée de vie de l'explosion (s) hors repos ; la teinture s'efface sur la fin. */
-    duration: 9,
-    /**
-     * Repos sur la recette : passé `restAfter` (s), la peinture reste et dérive. Dissipations et
-     * tourbillons au repos, force des remous qui l'entretiennent (part de `force`).
-     */
-    restAfter: 2.2,
-    restDyeDissipation: 0.012,
-    restVelocityDissipation: 0.15,
-    restCurl: 3,
-    drift: 0.12,
-    /** Traversée vers le tunnel : zoom de la peinture (on la traverse), lisière lumineuse de la trouée. */
-    clearZoom: 1.4,
-    clearRim: 1.6,
-    /** Force des jets (texels de la grille / s), rayon des taches (part de l'écran), tourbillons. */
-    force: 820,
-    radius: 0.3,
-    curl: 12,
-    /** Dissipation de la vitesse et de la teinture (par seconde), puis effacement final. */
-    velocityDissipation: 0.35,
-    dyeDissipation: 0.32,
-    fadeDissipation: 1.6,
-    /** Opacité de la peinture (densité → couverture), relief lumineux, éclat HDR dans l'espace. */
-    coverage: 4,
-    shading: 0.55,
-    glow: 0.35,
-    /** Éclair blanc au cœur (bloom). */
+  shatter: {
+    /** Surchauffe de la recette complète : tremblement (unités scène), lueur interne du liquide. */
+    tremble: 0.006,
+    heatGlow: 1.6,
+    /** Éclatement : éclair (bloom), secousse de la caméra, onde de choc. */
     flash: 1.4,
+    shake: 0.045,
+    shock: 0.08,
+    /** Gerbe de liquide : taille des gouttes (unités scène). */
+    dropSize: 0.026,
+    /**
+     * Fumée : force des jets (texels de la grille / s), rayon des bouffées (part de l'écran),
+     * tourbillons, force des remous tournants (part de `smokeForce`), dissipations, opacité.
+     */
+    smokeForce: 380,
+    smokeRadius: 0.24,
+    smokeCurl: 12,
+    swirl: 0.55,
+    velocityDissipation: 0.22,
+    dyeDissipation: 0.05,
+    coverage: 1.6,
+    /** Fumée claire de départ, ombre de ses parties épaisses ; part de la formule dans sa teinte. */
+    smokeLight: '#f2f0f4',
+    smokeShade: '#a6a3ad',
+    tint: 0.22,
+    /** Trou de fumée : tourbillon (rad), zoom (on le traverse), lisière lumineuse. */
+    spin: 2.6,
+    zoom: 0.9,
+    rim: 0.6,
   },
   steps: {
     /**
      * Défilement cranté : durée (s) de la transition qui mène à chaque cran depuis le précédent.
      * Introduction (accueil + manifeste, libre : sert aux liens internes, ex. accueil → manifeste),
-     * recette, entrée du tunnel, nouvel univers, contact, pied de page.
+     * recette, voyage (T1 : la fiole éclate, la fumée noircit ; puis libre jusqu'aux cartes), contact,
+     * pied de page.
      */
     intro: 1.6,
     recipe: 1.8,
-    tunnel: 2.6,
-    universe: 3.2,
+    journey: 4.2,
     contact: 2.4,
     footer: 0.8,
     /** Remontée : même transition jouée à l'envers, un peu plus vite. */
@@ -566,8 +577,6 @@ export const TUNING_DEFAULTS = {
     /** Lumière au bout du tunnel (rayon, intensité). */
     lightRadius: 2.6,
     lightIntensity: 2.2,
-    /** Départ de la fiole vers la lumière (unités scène). */
-    flaskDistance: 34,
   },
   universe: {
     /** Traits à l'encre (clair) ou au néon (sombre) : épaisseur en unités de l'œil (demi-largeur 1). */
@@ -634,6 +643,8 @@ export const TUNING_DEFAULTS = {
     aoIntensity: 1.6,
     aoRadius: 0.32,
     aoFalloff: 0.55,
+    /** T2 : surexposition à la sortie du tunnel (gain d'exposition au plus fort de la ruée). */
+    overexpose: 2.2,
   },
   // Étalonnage par univers (mêlé selon le parcours, cf. lib/journey.ts). exposure, filmic (0 Neutral
   // → 1 AgX/ACES), contrast et saturation (autour de 1), temperature / tint (-1 → 1, froid → chaud,

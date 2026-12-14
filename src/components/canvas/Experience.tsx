@@ -6,11 +6,12 @@ import { lazy, Suspense } from 'react';
 import * as THREE from 'three';
 import { Aurora } from '@/components/background/Aurora';
 import { CausticShadow } from '@/components/background/CausticShadow';
-import { ColorExplosion } from '@/components/background/ColorExplosion';
+import { ShatterSmoke } from '@/components/background/ShatterSmoke';
 import { Stars } from '@/components/background/Stars';
 import { ManifestoWords } from '@/components/words/ManifestoWords';
 import { ContactStage } from '@/components/contact/ContactStage';
 import { Flask } from '@/components/flask/Flask';
+import { Shatter } from '@/components/flask/Shatter';
 import { NeonTunnel } from '@/components/tunnel/NeonTunnel';
 import { preloadFlaskModel } from '@/components/flask/FlaskModel';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
@@ -51,11 +52,12 @@ export default function Experience() {
         <Stage />
         <Aurora />
         <Stars />
-        <ColorExplosion />
         <ManifestoWords />
         <Flask />
+        <Shatter />
         <CausticShadow />
         <NeonTunnel />
+        <ShatterSmoke />
         <ContactStage />
         <Controllers />
         <SceneReady />

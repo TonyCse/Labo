@@ -680,7 +680,8 @@
     transition: background-color 1.2s var(--ease-glass);
   }
 
-  .recipe-finish[data-ready='true'] {
+  /* Recette complète : le lien qui lance T1 prend la couleur du mélange et pulse avec la surchauffe */
+  .recipe[data-complete='true'] .recipe-go {
     background: var(--mix);
     border-color: color-mix(in oklab, var(--mix) 55%, white);
     color: var(--mix-ink);
@@ -836,6 +837,22 @@
       visibility 0s;
   }
 
+  .tunnel-status {
+    transition:
+      opacity 0.7s var(--ease-glass),
+      visibility 0s;
+  }
+
+  /* T1 : rien par-dessus la fiole qui éclate ni la fumée ; les textes attendent le tunnel */
+  .tunnel[data-stage='smoke'] .tunnel-status {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.4s var(--ease-glass),
+      visibility 0s 0.4s;
+  }
+
+  .tunnel[data-stage='smoke'] .tunnel-intro,
   .tunnel[data-stage='travel'] .tunnel-intro,
   .tunnel[data-stage='end'] .tunnel-intro,
   .tunnel:not([data-stage='end']) .tunnel-end {

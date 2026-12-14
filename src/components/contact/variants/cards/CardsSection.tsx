@@ -4,6 +4,7 @@ import gsap from 'gsap';
 import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
 import { stageProgress, useStageScroll } from '@/components/contact/stageScroll';
 import { trackSheen } from '@/components/ui/GlassButton';
+import { universeRuntime } from '@/components/universe/universeRuntime';
 import { cardsRevealFactor } from '@/components/universe/universeTimeline';
 import { RECIPE_INGREDIENTS } from '@/config/experience';
 import { formulaName } from '@/lib/oklch';
@@ -203,7 +204,7 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
         cardsRuntime.aligned &&
         fine.matches &&
         !useLab.getState().reducedMotion &&
-        cardsRevealFactor(scrollRuntime.cards) >= 1 &&
+        universeRuntime.cards >= 0.99 &&
         stageProgress.cards.current >= useTuning.getState().cards.alignEnd - 0.02;
       if (ready !== on) {
         on = ready;

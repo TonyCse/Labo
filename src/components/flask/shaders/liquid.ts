@@ -32,6 +32,7 @@ uniform samplerCube uEnv;
 uniform float uEnvIntensity;
 uniform float uScatter;
 uniform float uGlow;
+uniform float uHeat;
 uniform float uCaustics;
 uniform float uFocus;
 uniform float uSpecular;
@@ -330,6 +331,9 @@ void main() {
 
   // Sombre : liquide lumineux (valeurs HDR captees par le bloom)
   col += uColor * uTheme * uGlow * (0.35 + 0.65 * absorbed);
+  // Surchauffe : lueur interne qui pulse, plus chaude au fond (HDR, bloom)
+  float pulse = 0.8 + 0.2 * sin(uTime * 9.0) * sin(uTime * 5.3 + 1.1);
+  col += mix(uLight, vec3(1.0, 0.8, 0.55), 0.3) * uHeat * pulse * (0.3 + 0.7 * absorbed) * (0.6 + 0.6 * sink);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;

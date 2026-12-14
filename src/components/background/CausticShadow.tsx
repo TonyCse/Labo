@@ -134,17 +134,18 @@ export function CausticShadow() {
   useFrame((state) => {
     const tuning = useTuning.getState().caustic;
     const u = uniforms;
-    // L'ombre s'efface quand la fiole quitte le sol pour le tunnel (et ne revient pas sans elle)
-    const fade = (1 - THREE.MathUtils.smoothstep(flaskRuntime.space, 0, 0.6)) * (1 - flaskRuntime.depart);
+    // Le sol s'efface dans l'espace du tunnel ; fiole brisée (T1) : plus d'ombre ni de caustiques
+    const fade = 1 - THREE.MathUtils.smoothstep(flaskRuntime.space, 0, 0.6);
+    const flask = flaskRuntime.broken ? 0 : fade;
     if (mesh.current) mesh.current.visible = fade > 0.001;
     u.uCenter.value.set(flaskRuntime.ballCenter.x, flaskRuntime.ballCenter.z);
     u.uRadius.value = tuning.radius;
     u.uSoftness.value = tuning.softness;
     // Hauteur au-dessus du point le plus bas du flottement : ombre plus large et plus douce
     u.uLift.value = Math.max(0, flaskRuntime.lift + 0.045);
-    u.uOpacity.value = tuning.opacity * THREE.MathUtils.smoothstep(flaskRuntime.intro, 0.2, 1) * fade;
-    u.uContact.value = tuning.contact * THREE.MathUtils.smoothstep(flaskRuntime.intro, 0.5, 1) * fade;
-    u.uStrength.value = tuning.strength * (0.2 + 0.8 * flaskRuntime.introFill) * fade;
+    u.uOpacity.value = tuning.opacity * THREE.MathUtils.smoothstep(flaskRuntime.intro, 0.2, 1) * flask;
+    u.uContact.value = tuning.contact * THREE.MathUtils.smoothstep(flaskRuntime.intro, 0.5, 1) * flask;
+    u.uStrength.value = tuning.strength * (0.2 + 0.8 * flaskRuntime.introFill) * flask;
     u.uLines.value = tuning.lines;
     u.uTime.value = state.clock.elapsedTime * tuning.speed;
     u.uTheme.value = flaskRuntime.theme;

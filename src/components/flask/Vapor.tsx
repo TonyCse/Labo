@@ -136,8 +136,9 @@ export function Vapor() {
     const reduced = useLab.getState().reducedMotion;
     const { pos, vel, age, life, seed, spin } = particles;
 
-    // Émission proportionnelle à l'ébullition (plus une bouffée au clic)
-    const intensity = THREE.MathUtils.smoothstep(flaskRuntime.boil, 0.15, 0.9) + flaskRuntime.burst * 0.4;
+    // Émission proportionnelle à l'ébullition (plus une bouffée au clic, et la surchauffe de fin de recette)
+    const intensity =
+      THREE.MathUtils.smoothstep(flaskRuntime.boil, 0.15, 0.9) + flaskRuntime.burst * 0.4 + flaskRuntime.overheat * 0.8;
     emitter.current.accumulator += tuning.rate * intensity * dt * (reduced ? 0.4 : 1);
     while (emitter.current.accumulator >= 1) {
       emitter.current.accumulator -= 1;
