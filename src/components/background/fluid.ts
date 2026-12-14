@@ -322,12 +322,19 @@ export class FluidSolver {
     gl.setRenderTarget(previous);
   }
 
-  /** Compile d'avance les programmes des passes (évite un à-coup au déclenchement). */
+  /**
+   * Compile d'avance les programmes des passes (évite un à-coup au déclenchement). Sur une de ses
+   * cibles, linéaire comme au vrai rendu : compilés pour l'écran (sortie sRGB), les programmes étaient
+   * refaits au premier pas (77 ms au premier mouvement du pointeur).
+   */
   precompile(gl: THREE.WebGLRenderer) {
+    const previous = gl.getRenderTarget();
+    gl.setRenderTarget(this.velocity.read);
     for (const material of Object.values(this.materials)) {
       this.quad.material = material;
       gl.compile(this.scene, this.camera);
     }
+    gl.setRenderTarget(previous);
   }
 
   /** Remet vitesse, pression et teinture à zéro (sans dépendre de la couleur de fond du renderer). */
