@@ -15,6 +15,8 @@ import { flagGlassPass } from './glassPass';
 const Y_MIN = -0.4;
 const PITCH = 0.074;
 const MARKS = 10;
+/** Échelle gravée (repère de la fiole, origine au centre du ballon) : la jauge B y fait monter le liquide. */
+export const GRADUATION_SCALE = { min: Y_MIN, pitch: PITCH, marks: MARKS } as const;
 const PHI_START = -1.0;
 const PHI_LENGTH = 0.62;
 /** Abscisse angulaire où commencent les traits (bord gauche). */

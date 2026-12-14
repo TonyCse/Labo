@@ -34,7 +34,7 @@ export const CURSOR_LABELS: Record<CursorVerb, string> = {
 /** Objet de la scène survolé. */
 export type CursorTarget = 'flask' | 'balloon' | 'string' | 'card';
 /** Ce qu'on tient pendant un glisser. */
-export type CursorGrip = 'ingredient' | 'string' | 'card';
+export type CursorGrip = 'ingredient' | 'string' | 'card' | 'flask';
 /** Note manuscrite portée par le curseur (ou par la pastille fantôme au toucher). */
 export type CursorNote = 'recipe' | 'balloon' | 'cards';
 
@@ -85,6 +85,8 @@ export const cursorRuntime = {
   progress: -1,
   /** Notes manuscrites demandées par les scènes : la première vraie est portée par le curseur. */
   notes: { recipe: false, balloon: false, cards: false } as Record<CursorNote, boolean>,
+  /** Fiole tenue et agitée (allers-retours rapides) : « Secouer ». */
+  shaking: false,
 };
 
 const shownGhosts = new Set<string>();

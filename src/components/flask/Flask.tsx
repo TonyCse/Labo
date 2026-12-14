@@ -2,10 +2,11 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { flaskScreen } from '@/components/canvas/viewRuntime';
+import { flaskScreen, viewRuntime } from '@/components/canvas/viewRuntime';
+import { MANIFESTO_SPAN } from '@/components/words/wordTimeline';
 import { mix, organicNoise } from '@/lib/math';
 import { scrollRuntime } from '@/lib/scroll';
-import { useCursor } from '@/store/useCursor';
+import { cursorRuntime, useCursor } from '@/store/useCursor';
 import { isOverheating, useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { Bubbles } from './Bubbles';
@@ -14,9 +15,11 @@ import { createOuterShellGeometry } from './flask.geometry';
 import { FlaskGlass } from './FlaskGlass';
 import { IngredientDrops } from './IngredientDrops';
 import { pressFlask } from './flaskActions';
+import { createFlaskBody, flaskPose, kickFlaskBody, resetFlaskBody, stepFlaskBody, type FlaskPoseInput } from './flaskPhysics';
 import { flaskRuntime } from './flaskRuntime';
 import { GlassTraces } from './GlassTraces';
-import { Graduations } from './Graduations';
+import { GRADUATION_SCALE, Graduations } from './Graduations';
+import { LipDrops } from './LipDrops';
 import { Liquid } from './Liquid';
 import { NeonRim } from './NeonRim';
 import { Vapor } from './Vapor';
@@ -39,6 +42,51 @@ function targetsInterface(event: ThreeEvent<MouseEvent>) {
   const target = event.nativeEvent.target;
   return target instanceof Element && target.closest('a, button, input, select, textarea, [data-ui]') !== null;
 }
+
+/** Horloge (ms) hors du rendu React (règle `react-hooks/purity`). */
+const clock = () => performance.now();
+
+const smoothstep = (a: number, b: number, x: number) => THREE.MathUtils.smoothstep(x, a, b);
+
+/** La fiole se saisit au labo (accueil, manifeste, recette), entière, hors mouvement réduit et versement. */
+function grabAllowed() {
+  const { phase, reducedMotion } = useLab.getState();
+  return (
+    !reducedMotion &&
+    flaskRuntime.intro >= 0.999 &&
+    !flaskRuntime.broken &&
+    (phase === 'hero' || phase === 'manifesto' || phase === 'recipe') &&
+    !document.documentElement.dataset.pouring
+  );
+}
+
+/** Appui en cours (clic, saisie) et détection des allers-retours rapides (« Secouer »). */
+interface Press {
+  active: boolean;
+  id: number;
+  x0: number;
+  y0: number;
+  t0: number;
+  moved: boolean;
+  lastX: number;
+  lastY: number;
+  lastT: number;
+  dir: number;
+  reversals: number[];
+  shakeAt: number;
+}
+
+const SHAKE_WINDOW = 700;
+const SHAKE_COOLDOWN = 900;
+
+const base = new THREE.Vector3();
+const baseEuler = new THREE.Euler();
+const baseQuat = new THREE.Quaternion();
+const poseInput: FlaskPoseInput = { base, baseRotation: baseQuat, leash: 0.4, time: 0 };
+const raycaster = new THREE.Raycaster();
+const hit = new THREE.Vector3();
+const neckDir = new THREE.Vector3();
+const inverse = new THREE.Quaternion();
 
 /** Entrée en scène, une fois le modèle chargé et les shaders compilés. */
 function useIntro() {
@@ -80,8 +128,6 @@ export function Flask() {
   const sim = useRef({
     time: 0,
     look: new THREE.Vector2(),
-    kick: 0,
-    kickVelocity: 0,
     prevPosition: new THREE.Vector3(),
     prevVelocity: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
@@ -93,7 +139,92 @@ export function Flask() {
     initialized: false,
   });
 
+  // Corps rigide de la fiole (étape E) et appui en cours
+  const body = useMemo(() => createFlaskBody(), []);
+  const plane = useMemo(() => new THREE.Plane(), []);
+  const press = useRef<Press>({
+    active: false,
+    id: -1,
+    x0: 0,
+    y0: 0,
+    t0: 0,
+    moved: false,
+    lastX: 0,
+    lastY: 0,
+    lastT: 0,
+    dir: 0,
+    reversals: [],
+    shakeAt: -Infinity,
+  });
+
   useIntro();
+
+  // Hook de dev (comme window.__lab) : état de la fiole et de son corps rigide
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    const w = window as unknown as {
+      __flask?: { runtime: typeof flaskRuntime; body: typeof body; screen: typeof flaskScreen };
+    };
+    w.__flask = { runtime: flaskRuntime, body, screen: flaskScreen };
+    return () => {
+      delete w.__flask;
+    };
+  }, [body]);
+
+  // Lâcher : la fiole repart seule (culbuto) ; le curseur rouvre la main
+  const release = useMemo(
+    () => () => {
+      const p = press.current;
+      p.reversals.length = 0;
+      p.dir = 0;
+      if (!body.grab.active) return;
+      body.grab.active = false;
+      flaskRuntime.grabbed = false;
+      cursorRuntime.shaking = false;
+      if (useCursor.getState().grip === 'flask') useCursor.getState().setGrip(null);
+      delete document.documentElement.dataset.grabbing;
+    },
+    [body],
+  );
+
+  // Appui : suivi du pointeur (allers-retours), relâchement (un appui bref sans glisser = clic)
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const p = press.current;
+      if (!p.active || event.pointerId !== p.id) return;
+      if (Math.hypot(event.clientX - p.x0, event.clientY - p.y0) > 6) p.moved = true;
+      const dt = (event.timeStamp - p.lastT) / 1000;
+      if (dt < 0.004) return;
+      const vx = (event.clientX - p.lastX) / dt;
+      const vy = (event.clientY - p.lastY) / dt;
+      if (body.grab.active && Math.hypot(vx, vy) > useTuning.getState().physics.shakeSpeed) {
+        const dir = Math.abs(vx) > Math.abs(vy) ? Math.sign(vx) : 2 * Math.sign(vy);
+        if (p.dir !== 0 && dir === -p.dir) p.reversals.push(event.timeStamp);
+        p.dir = dir;
+      }
+      p.lastX = event.clientX;
+      p.lastY = event.clientY;
+      p.lastT = event.timeStamp;
+    };
+    const onUp = (event: PointerEvent) => {
+      const p = press.current;
+      if (!p.active || event.pointerId !== p.id) return;
+      p.active = false;
+      const click = event.type === 'pointerup' && !p.moved && event.timeStamp - p.t0 < 450;
+      release();
+      // Clic : secoue la fiole, ou déclenche T1 quand elle surchauffe
+      if (click) pressFlask();
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      release();
+    };
+  }, [body, release]);
 
   // Impulsions (clic, passage d'un mot) et gerbes de bulles : lecture transiente du store
   useEffect(() => {
@@ -101,11 +232,12 @@ export function Flask() {
       (s) => s.wobbleImpulse,
       () => {
         const strength = useLab.getState().impulseStrength;
-        const wobble = useTuning.getState().wobble;
+        const { wobble, physics } = useTuning.getState();
         const angle = Math.random() * Math.PI * 2;
         flaskRuntime.tiltVelocity.x += Math.cos(angle) * wobble.clickImpulse * strength;
         flaskRuntime.tiltVelocity.y += Math.sin(angle) * wobble.clickImpulse * strength * 0.6;
-        sim.current.kickVelocity += (Math.random() > 0.5 ? 1 : -1) * 2.4 * strength;
+        // La secousse passe par le corps rigide : même culbuto qu'à la main
+        kickFlaskBody(body, physics.impulse * strength);
       },
     );
     const offBurst = useLab.subscribe(
@@ -126,7 +258,7 @@ export function Flask() {
       offBurst();
       offReaction();
     };
-  }, []);
+  }, [body]);
 
   useFrame((state, delta) => {
     const group = motion.current;
@@ -147,7 +279,7 @@ export function Flask() {
 
     // Ébullition (survol, réaction de fin de recette, surchauffe) lissée, gerbe de bulles qui retombe
     flaskRuntime.reaction = Math.max(0, flaskRuntime.reaction - dt * 0.28);
-    const boilTarget = Math.max(lab.hovered ? 1 : 0, Math.min(flaskRuntime.reaction * 1.6, 1), overheat);
+    const boilTarget = Math.max(lab.hovered || flaskRuntime.grabbed ? 1 : 0, Math.min(flaskRuntime.reaction * 1.6, 1), overheat);
     flaskRuntime.boil = THREE.MathUtils.damp(flaskRuntime.boil, boilTarget, boilTarget > flaskRuntime.boil ? 2.4 : 1.3, dt);
     flaskRuntime.burst = Math.max(0, flaskRuntime.burst - dt * 0.8);
     flaskRuntime.splash = Math.max(0, flaskRuntime.splash - dt * 1.6);
@@ -163,11 +295,6 @@ export function Flask() {
     s.look.y = THREE.MathUtils.damp(s.look.y, state.pointer.y * moving, 3, dt);
     const look = f.lookAtPointer + f.hoverLean * flaskRuntime.boil;
 
-    // Secousse : oscillation amortie autour de l'axe z
-    const kw = Math.PI * 2 * 1.7;
-    s.kickVelocity += (-kw * kw * s.kick - 2 * 0.16 * kw * s.kickVelocity) * dt;
-    s.kick += s.kickVelocity * dt;
-
     // Défilement : la fiole bascule légèrement avec la vitesse, le liquide en garde l'inertie
     const scrollLean = THREE.MathUtils.clamp(scrollRuntime.velocity / 60, -1, 1) * moving;
     const previousScroll = s.scroll;
@@ -181,13 +308,58 @@ export function Flask() {
     const tremble = tuning.shatter.tremble * overheat * overheat;
     const shiverX = (Math.sin(t * 83) + Math.sin(t * 131 + 1.7) * 0.6) * tremble;
     const shiverY = (Math.sin(t * 97 + 0.4) + Math.sin(t * 149 + 2.3) * 0.5) * tremble;
-    group.position.set(drift + shiverX, bob - (1 - intro) * 0.6 + shiverY, 0);
-    group.rotation.set(
+    // Pose de flottaison, puis le corps rigide par-dessus (saisie, ressorts, culbuto)
+    base.set(drift + shiverX, bob - (1 - intro) * 0.6 + shiverY, 0);
+    baseEuler.set(
       -s.look.y * look * 0.45 + (1 - intro) * 0.2 + s.scroll * 0.14,
       s.look.x * look,
-      sway - s.look.x * look * 0.4 + s.kick * 0.32 + (1 - intro) * -0.12 + Math.sin(t * 71 + 0.9) * tremble * 1.6,
+      sway - s.look.x * look * 0.4 + (1 - intro) * -0.12 + Math.sin(t * 71 + 0.9) * tremble * 1.6,
     );
+    baseQuat.setFromEuler(baseEuler);
+    const physics = tuning.physics;
+    poseInput.time = t;
+    // Laisse : part de la hauteur d'écran au plan de la fiole
+    poseInput.leash = physics.leash * 2 * viewRuntime.distance * viewRuntime.tanHalfFov;
+    if (body.grab.active && !grabAllowed()) {
+      release();
+      press.current.moved = true;
+    }
+    if (!moving || flaskRuntime.broken) {
+      resetFlaskBody(body);
+    } else {
+      if (body.grab.active && group.parent) {
+        // Point visé : le pointeur sur le plan face caméra passant par le point saisi
+        raycaster.setFromCamera(state.pointer, state.camera);
+        if (raycaster.ray.intersectPlane(plane, hit)) body.grab.target.copy(group.parent.worldToLocal(hit));
+      }
+      stepFlaskBody(body, dt, poseInput, physics);
+    }
+    flaskPose(body, poseInput, physics.pivot, group.position, group.quaternion);
     group.updateMatrixWorld();
+
+    // Secouer en tenant : allers-retours rapides du pointeur (formule suivante à l'accueil)
+    const p = press.current;
+    const now = clock();
+    while (p.reversals.length && now - p.reversals[0] > SHAKE_WINDOW) p.reversals.shift();
+    const shaking = body.grab.active && p.reversals.length >= 2;
+    if (shaking && !cursorRuntime.shaking && now - p.shakeAt > SHAKE_COOLDOWN) {
+      p.shakeAt = now;
+      if (lab.phase === 'hero') lab.shakeFlask();
+      else lab.burst();
+    }
+    cursorRuntime.shaking = shaking;
+
+    // « Presque tomber » : au point de bascule, le liquide part vers le col, des gouttes perlent à la lèvre
+    const wasTeetering = flaskRuntime.teeter >= 0.5;
+    flaskRuntime.teeter = body.teeter;
+    if (!wasTeetering && body.teeter >= 0.5) {
+      neckDir.set(0, 1, 0).applyQuaternion(group.quaternion);
+      flaskRuntime.tiltVelocity.x += neckDir.x * physics.surge;
+      flaskRuntime.tiltVelocity.y += neckDir.z * physics.surge;
+    }
+    const dripTarget = body.tilt > physics.tipAngle + 0.04 ? 1 : 0;
+    flaskRuntime.drip = THREE.MathUtils.damp(flaskRuntime.drip, dripTarget, dripTarget ? 5 : 3.2, dt);
+    flaskRuntime.dripDown.set(0, -1, 0).applyQuaternion(inverse.copy(group.quaternion).invert());
     flaskRuntime.matrix.copy(group.matrixWorld);
     flaskRuntime.ballCenter.setFromMatrixPosition(group.matrixWorld);
     flaskRuntime.lift = group.position.y;
@@ -209,8 +381,13 @@ export function Flask() {
     flaskScreen.mouthHalfWidth = Math.hypot(lip.x - mouth.x, lip.y - mouth.y);
     flaskScreen.valid = true;
 
-    // Niveau : vide pendant l'entrée en scène, puis remplissage jusqu'au niveau du parcours
-    const fillTarget = mix(EMPTY_LEVEL, lab.fillLevel, flaskRuntime.introFill);
+    // Niveau : vide pendant l'entrée en scène, puis remplissage jusqu'au niveau du parcours. Jauge B :
+    // à l'accueil et au manifeste, le liquide monte d'une graduation par dixième du manifeste
+    const gauge = tuning.gauge.mode === 'B' && (lab.phase === 'hero' || lab.phase === 'manifesto');
+    const progress = THREE.MathUtils.clamp(scrollRuntime.manifesto / MANIFESTO_SPAN, 0, 1);
+    const scale = GRADUATION_SCALE;
+    const level = gauge ? scale.min + scale.pitch * scale.marks * progress : lab.fillLevel;
+    const fillTarget = mix(EMPTY_LEVEL, level, flaskRuntime.introFill);
     flaskRuntime.fill = THREE.MathUtils.damp(flaskRuntime.fill, fillTarget, 2.2, dt);
     flaskRuntime.surfaceY = flaskRuntime.ballCenter.y + flaskRuntime.fill;
 
@@ -241,7 +418,9 @@ export function Flask() {
     tv.y += (-omega * omega * (tilt.y - targetZ) - 2 * w.damping * omega * tv.y) * dt;
     tilt.x += tv.x * dt;
     tilt.y += tv.y * dt;
-    if (tilt.length() > w.maxTilt) tilt.setLength(w.maxTilt);
+    // Au point de bascule, la surface peut se cabrer davantage (le liquide court vers le col)
+    const maxTilt = w.maxTilt * (1 + flaskRuntime.teeter * 1.4);
+    if (tilt.length() > maxTilt) tilt.setLength(maxTilt);
     flaskRuntime.ripple =
       w.ripple +
       w.boilRipple * flaskRuntime.boil +
@@ -262,11 +441,33 @@ export function Flask() {
     useLab.getState().setHovered(false);
     if (useCursor.getState().target === 'flask') useCursor.getState().setTarget(null);
   };
-  const onClick = (event: ThreeEvent<MouseEvent>) => {
-    if (targetsInterface(event)) return;
+  // Appui : la souris saisit la fiole au point touché (le col la fait basculer, le ballon la déplace) ;
+  // au toucher, l'appui ne sert qu'au tap (le glissé fait défiler)
+  const onPointerDown = (event: ThreeEvent<PointerEvent>) => {
+    const native = event.nativeEvent;
+    if (targetsInterface(event) || native.button !== 0) return;
     event.stopPropagation();
-    // Fiole en surchauffe : le clic déclenche T1 (comme le défilement)
-    pressFlask();
+    const p = press.current;
+    p.active = true;
+    p.id = native.pointerId;
+    p.x0 = p.lastX = native.clientX;
+    p.y0 = p.lastY = native.clientY;
+    p.t0 = p.lastT = native.timeStamp;
+    p.moved = false;
+    p.reversals.length = 0;
+    p.dir = 0;
+    const group = motion.current;
+    if (native.pointerType === 'touch' || !group?.parent || !grabAllowed()) return;
+    body.grab.local.copy(event.point);
+    group.worldToLocal(body.grab.local);
+    body.grab.neck = smoothstep(FLASK.neck.junctionY - 0.02, FLASK.neck.junctionY + 0.25, body.grab.local.y);
+    plane.setFromNormalAndCoplanarPoint(event.camera.getWorldDirection(hit).negate(), event.point);
+    body.grab.target.copy(group.parent.worldToLocal(event.point.clone()));
+    body.grab.active = true;
+    flaskRuntime.grabbed = true;
+    useCursor.getState().setGrip('flask');
+    document.documentElement.dataset.grabbing = 'true';
+    window.getSelection()?.removeAllRanges();
   };
 
   return (
@@ -280,8 +481,9 @@ export function Flask() {
         <Graduations />
         <GlassTraces />
         <Vapor />
-        {/* Zone de survol : coque simplifiée, jamais dessinée */}
-        <mesh geometry={proxy} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onClick={onClick}>
+        <LipDrops />
+        {/* Zone de survol et de saisie : coque simplifiée, jamais dessinée */}
+        <mesh geometry={proxy} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onPointerDown={onPointerDown}>
           <meshBasicMaterial visible={false} />
         </mesh>
       </group>

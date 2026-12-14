@@ -7,6 +7,8 @@ import { CARDS_DEFAULTS } from '@/components/contact/variants/cards/cards.config
 export type ThemeName = 'light' | 'dark';
 export type QualityTier = 'low' | 'medium' | 'high';
 export type LiquidVariant = 'shader' | 'physical';
+/** Jauge de progression : A filet au bord droit, B niveau du liquide sur les graduations. */
+export type GaugeMode = 'A' | 'B';
 
 export const PALETTE = {
   paper: '#F8F8F6',
@@ -398,6 +400,46 @@ export const TUNING_DEFAULTS = {
     /** Houle de la surface au repos (grandes vagues lentes, unités scène). */
     swell: 0.03,
   },
+  /**
+   * Fiole manipulable (étape E, `flask/flaskPhysics.ts`) : corps rigide maison relié à sa pose de
+   * flottaison par des ressorts. Masse et inertie unitaires, unités de la scène.
+   */
+  physics: {
+    /** Ressort de position vers la pose de flottaison, et son amortissement. */
+    stiffness: 26,
+    damping: 3.4,
+    /** Laisse élastique : rayon (part de la hauteur d'écran) et raideur au-delà. */
+    leash: 0.13,
+    leashStiffness: 260,
+    /** Rappel de rotation (culbuto) : peu amorti, il dépasse la verticale avant de s'y poser. */
+    angularStiffness: 44,
+    angularDamping: 1.9,
+    /** Pivot sous le centre du ballon : la fiole bascule comme un objet posé. */
+    pivot: 0.3,
+    /** Saisie : ressort entre le point saisi et le pointeur, force maximale. */
+    grabStiffness: 70,
+    grabDamping: 7,
+    grabMaxForce: 46,
+    /** Col : gros couple, peu de translation ; ballon : translation, peu de couple. */
+    neckTorque: 1.7,
+    ballTorque: 0.35,
+    neckForce: 0.35,
+    /** Part du couple autour de la verticale (elle ne tourne presque pas sur elle-même). */
+    yaw: 0.2,
+    /** « Presque tomber » : angle de bascule (rad), creux du rappel juste après, butée (rad). */
+    tipAngle: 0.66,
+    tipDip: 0.86,
+    maxAngle: 1.2,
+    /** Vacillement au point de bascule, élan du liquide vers le col. */
+    teeter: 2.2,
+    surge: 1.4,
+    /** Gouttes qui manquent de s'échapper par le col (rayon, unités scène). */
+    dropSize: 0.026,
+    /** Secouer en tenant : vitesse du pointeur (px/s) pour compter un aller-retour. */
+    shakeSpeed: 700,
+    /** Impulsion de rotation d'un clic ou d'un mot (rad/s). */
+    impulse: 0.55,
+  },
   bubbles: {
     speed: 0.32,
     size: 0.018,
@@ -470,6 +512,15 @@ export const TUNING_DEFAULTS = {
   graduations: {
     enabled: true,
     opacity: 0.92,
+  },
+  /**
+   * Jauge de progression (étape E), au choix avec la cliente : A, filet de 1 px au bord droit (toute la
+   * page) ; B, le liquide monte sur les graduations de la fiole pendant l'accueil et le manifeste.
+   */
+  gauge: {
+    mode: 'A' as GaugeMode,
+    /** A : fondu après le dernier défilement (s). */
+    linger: 1.2,
   },
   intro: {
     /** Durée de l'entrée en scène (montée de la fiole puis remplissage). */

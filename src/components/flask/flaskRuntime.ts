@@ -67,6 +67,13 @@ export const flaskRuntime = {
   /** Entrée en scène : apparition de la fiole puis remplissage (0 → 1, animés par GSAP). */
   intro: 0,
   introFill: 0,
+  /** Tenue à la souris (étape E). */
+  grabbed: false,
+  /** « Presque tomber » (0 → 1) : vacillement, élan du liquide vers le col. */
+  teeter: 0,
+  /** Gouttes au bord du col (0 → 1) et direction du bas, repère de la fiole (bord le plus bas de la lèvre). */
+  drip: 0,
+  dripDown: new THREE.Vector3(0, -1, 0),
 };
 
 export type FlaskRuntime = typeof flaskRuntime;

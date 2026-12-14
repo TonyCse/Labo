@@ -8,6 +8,7 @@ import { GlassFilters } from '@/components/ui/GlassFilters';
 import { Header } from '@/components/ui/Header';
 import { Loader } from '@/components/ui/Loader';
 import { Providers } from '@/components/ui/Providers';
+import { ScrollGauge } from '@/components/ui/ScrollGauge';
 import { SmoothScroll } from '@/components/ui/SmoothScroll';
 import './globals.css';
 
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
           {children}
           <Cursor />
           <CursorGhost />
+          <ScrollGauge />
           <Loader />
         </Providers>
       </body>

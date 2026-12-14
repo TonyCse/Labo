@@ -313,19 +313,6 @@
     transition-delay: 0.08s;
   }
 
-  .manifesto-gauge {
-    background-image: repeating-linear-gradient(to top, var(--fg-faint) 0 1px, transparent 1px 5%);
-  }
-
-  /* Mots en attente : couleur atténuée mais opaque (contraste ≥ 4.5:1 : aucune opacité sur un texte) */
-  .manifesto-gauge-label {
-    transition: color 0.5s var(--ease-glass);
-  }
-
-  .manifesto-gauge-label[data-active='true'] {
-    color: var(--fg);
-  }
-
   .glass-button:disabled {
     cursor: not-allowed;
     opacity: 0.55;
@@ -1850,6 +1837,69 @@
   .lab-ghost__tap {
     animation: none;
   }
+}
+
+/* Jauge A (ui/ScrollGauge.tsx) : filet de 1 px au bord droit, graduations tous les 10 %, point de la
+   couleur du liquide ; paraît au défilement, s'estompe ensuite */
+.scroll-gauge {
+  --line: color-mix(in oklab, var(--fg) 26%, transparent);
+  position: fixed;
+  top: 50%;
+  right: clamp(0.55rem, 1.4vw, 1.4rem);
+  z-index: 30;
+  width: 1px;
+  height: min(44svh, 24rem);
+  translate: 0 -50%;
+  background: var(--line);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.8s var(--ease-glass);
+}
+
+.scroll-gauge[data-on='true'] {
+  opacity: 1;
+  transition-duration: 0.25s;
+}
+
+/* Part parcourue, plus marquée */
+.scroll-gauge__done {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--progress, 0) * 100%);
+  background: color-mix(in oklab, var(--fg) 72%, transparent);
+}
+
+.scroll-gauge__tick {
+  position: absolute;
+  right: 1px;
+  width: 4px;
+  height: 1px;
+  translate: 0 -50%;
+  background: var(--line);
+}
+
+.scroll-gauge__tick[data-major='true'] {
+  width: 7px;
+}
+
+.scroll-gauge__dot {
+  position: absolute;
+  top: calc(var(--progress, 0) * 100%);
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  background: var(--gauge-dot, var(--fg));
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 10px var(--gauge-dot, var(--fg));
+  transition: background-color 1.2s var(--ease-glass), box-shadow 1.2s var(--ease-glass);
+}
+
+/* Fiole saisie à la souris : pas de sélection de texte pendant le geste */
+html[data-grabbing] {
+  user-select: none;
 }
 
 /* Fiole au clavier (ui/FlaskKey.tsx) : bouton transparent posé sur le ballon, anneau au focus */

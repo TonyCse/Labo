@@ -1,3 +1,4 @@
+import { MANIFESTO_TAIL_VH, MANIFESTO_VH_PER_WORD, MANIFESTO_WORDS } from '@/config/experience';
 import { mix } from '@/lib/math';
 
 // Chronologie d'un mot du manifeste, en progression locale t = P - i (P : progression en mots).
@@ -14,6 +15,13 @@ export const WORD_ACTIVATE = 0.3;
 export const WORD_POP = 0.64;
 /** Fin de la pause au-dessus de la fiole (début de la fuite). */
 export const WORD_HOLD_END = 0.86;
+
+/**
+ * Progression (en mots) atteinte quand le manifeste se libère : bas de la section en bas d'écran
+ * (section de `MANIFESTO_VH_PER_WORD` par mot plus la pause finale, contenu épinglé d'un écran).
+ */
+export const MANIFESTO_SPAN =
+  (MANIFESTO_WORDS.length * MANIFESTO_VH_PER_WORD + MANIFESTO_TAIL_VH - 100) / MANIFESTO_VH_PER_WORD;
 
 /** Positions clés du centre du mot, en fractions de la hauteur d'écran depuis le centre (vers le haut). */
 export interface WordKeys {

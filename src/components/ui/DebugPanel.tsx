@@ -18,7 +18,7 @@ function numberControl(value: number) {
 
 /** Réglages centrés sur 0 (de -1 à 1) et réglages de 0 à 1, quelle que soit leur valeur par défaut. */
 const SIGNED_KEYS = new Set(['temperature', 'tint']);
-const UNIT_KEYS = new Set(['filmic', 'aces', 'turn', 'rest', 'restFoam', 'rim', 'bandShade', 'traces']);
+const UNIT_KEYS = new Set(['filmic', 'aces', 'turn', 'rest', 'restFoam', 'rim', 'bandShade', 'traces', 'tipDip', 'yaw']);
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {
   const defaults = TUNING_DEFAULTS[section] as Record<string, unknown>;
@@ -27,6 +27,8 @@ function buildSchema<S extends Section>(section: S): DynamicSchema {
     const onChange = (v: unknown) => patchTuning(section, { [key]: v } as Partial<Tuning[S]>);
     if (section === 'liquid' && key === 'variant') {
       schema[key] = { value, options: ['shader', 'physical'], onChange };
+    } else if (section === 'gauge' && key === 'mode') {
+      schema[key] = { value, options: ['A', 'B'], onChange };
     } else if (typeof value === 'number' && SIGNED_KEYS.has(key)) {
       schema[key] = { value, min: -1, max: 1, step: 0.005, onChange };
     } else if (typeof value === 'number' && UNIT_KEYS.has(key)) {

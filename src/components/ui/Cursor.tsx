@@ -55,9 +55,10 @@ function sceneVerb(): CursorVerb | null {
   const { target } = useCursor.getState();
   switch (target) {
     case 'flask': {
-      const phase = useLab.getState().phase;
+      const { phase, reducedMotion } = useLab.getState();
       if (phase !== 'hero' && phase !== 'manifesto' && phase !== 'recipe') return null;
-      return isOverheating() ? 'activer' : 'secouer';
+      // Elle se saisit (étape E) ; en mouvement réduit, un clic la secoue seulement
+      return isOverheating() ? 'activer' : reducedMotion ? 'secouer' : 'attraper';
     }
     case 'balloon':
       return 'gonfler';
@@ -147,6 +148,7 @@ export function Cursor() {
       if (hover.text) return 'text';
       const state = useCursor.getState();
       if (state.grip === 'ingredient') return state.dropOver ? 'verser' : 'glisser';
+      if (state.grip === 'flask') return cursorRuntime.shaking ? 'secouer' : 'attraper';
       if (state.grip) return 'attraper';
       if (hover.verb) return hover.verb;
       if (hover.magnet) return 'link';
