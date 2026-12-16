@@ -447,19 +447,53 @@ export const TUNING_DEFAULTS = {
     neckForce: 0.35,
     /** Part du couple autour de la verticale (elle ne tourne presque pas sur elle-même). */
     yaw: 0.2,
-    /** « Presque tomber » : angle de bascule (rad), creux du rappel juste après, butée (rad). */
+    /** « Presque tomber » : angle de bascule (rad), creux du rappel juste après, butée (rad, au-delà de l'horizontale). */
     tipAngle: 0.66,
     tipDip: 0.86,
-    maxAngle: 1.2,
+    maxAngle: 1.75,
+    /** Au-delà du point de bascule, part du rappel retirée : tenue par le col, elle passe l'horizontale. */
+    tipHold: 0.55,
+    /** Penchée pour verser, elle se soulève d'autant (le col ne plonge pas vers le sol). */
+    pourLift: 0.35,
     /** Vacillement au point de bascule, élan du liquide vers le col. */
     teeter: 2.2,
     surge: 1.4,
-    /** Gouttes qui manquent de s'échapper par le col (rayon, unités scène). */
+    /** Goutte qui perle à la lèvre quand le liquide l'affleure ou vient de couler (rayon, unités scène). */
     dropSize: 0.026,
     /** Secouer en tenant : vitesse du pointeur (px/s) pour compter un aller-retour. */
     shakeSpeed: 700,
     /** Impulsion de rotation d'un clic ou d'un mot (rad/s). */
     impulse: 0.55,
+  },
+  /**
+   * Écoulement par le col : penchée, la fiole garde son volume ; le liquide gagne le col et coule par la lèvre
+   * dès que la surface la dépasse (débit selon la hauteur au-dessus de la lèvre), en filet qui se rompt en gouttes
+   * et forme une flaque au sol.
+   */
+  pour: {
+    /** Coefficient de débit : section du filet / section immergée de l'ouverture. */
+    discharge: 0.6,
+    /** Gravité du filet et des gouttes (unités/s², celle de la gerbe de T1). */
+    gravity: 6.2,
+    /** Épaisseur du filet (facteur sur la section donnée par le débit). */
+    width: 1,
+    /** Densité apparente du filet : fin, il paraîtrait incolore. */
+    density: 6,
+    /** Âge (s) où le filet se rompt en gouttes. */
+    breakup: 0.3,
+    /** Éclaboussures au sol. */
+    splash: 1,
+    /** Flaque : épaisseur (rayon = √(volume / π / épaisseur)), rayon max, délai avant de sécher (s), séchage (s). */
+    puddleDepth: 0.02,
+    puddleMax: 0.5,
+    puddleDelay: 5,
+    puddleLife: 3,
+    /** Flaque : teinte du film (épaisseur relative), reflet du studio. */
+    puddleTint: 0.35,
+    puddleReflect: 1,
+    /** Liquide perdu rendu une fois la fiole redressée : délai (s), vitesse. */
+    refillDelay: 2.5,
+    refill: 0.9,
   },
   bubbles: {
     speed: 0.32,

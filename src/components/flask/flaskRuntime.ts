@@ -82,6 +82,26 @@ export const flaskRuntime = {
   /** Gouttes au bord du col (0 → 1) et direction du bas, repère de la fiole (bord le plus bas de la lèvre). */
   drip: 0,
   dripDown: new THREE.Vector3(0, -1, 0),
+  /** Volume du liquide (unités³) et part perdue par la lèvre, rendue une fois la fiole redressée. */
+  volume: 0,
+  spilled: 0,
+  /** Écoulement par la lèvre, écrit par Flask (monde) : lu par PourStream et LipDrops. */
+  pour: {
+    /** Débit (unités³/s), section du filet et vitesse de sortie à la lèvre. */
+    rate: 0,
+    area: 0,
+    speed: 0,
+    /** Point de départ (bord le plus bas de la lèvre), direction de sortie, vitesse de la lèvre. */
+    origin: new THREE.Vector3(),
+    direction: new THREE.Vector3(0, -1, 0),
+    velocity: new THREE.Vector3(),
+    /** Hauteur de la surface au-dessus de la lèvre (négative : sous la lèvre). */
+    head: -1,
+    /** Lèvre mouillée (1 pendant l'écoulement, puis sèche en quelques secondes). */
+    wet: 0,
+  },
+  /** Flaque au sol (monde) : centre, volume répandu, couleur ; écrite par PourStream, dessinée par CausticShadow. */
+  puddle: { x: 0, z: 0, volume: 0, color: new THREE.Color() },
 };
 
 export type FlaskRuntime = typeof flaskRuntime;

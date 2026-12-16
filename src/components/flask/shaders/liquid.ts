@@ -28,6 +28,7 @@ uniform float uRefThickness;
 uniform vec3 uAxis;
 uniform float uNeckRadius;
 uniform float uNeckBase;
+uniform float uNeckTop;
 uniform samplerCube uEnv;
 uniform float uEnvIntensity;
 uniform float uScatter;
@@ -113,7 +114,7 @@ void sphereSpan(vec3 ro, vec3 rd, out float a, out float b) {
   b = -bb + h;
 }
 
-// Col : cylindre d'axe uAxis (passant par le centre du ballon), au-dessus de uNeckBase
+// Col : cylindre d'axe uAxis (passant par le centre du ballon), de uNeckBase a l'ouverture uNeckTop
 void neckSpan(vec3 ro, vec3 rd, out float a, out float b) {
   vec3 oc = ro - uCenter;
   vec3 dp = rd - dot(rd, uAxis) * uAxis;
@@ -128,11 +129,13 @@ void neckSpan(vec3 ro, vec3 rd, out float a, out float b) {
   float s0 = dot(oc, uAxis);
   float sd = dot(rd, uAxis);
   if (abs(sd) < 1e-6) {
-    if (s0 < uNeckBase) { a = 1.0; b = 0.0; }
+    if (s0 < uNeckBase || s0 > uNeckTop) { a = 1.0; b = 0.0; }
     return;
   }
-  float ts = (uNeckBase - s0) / sd;
-  if (sd > 0.0) a = max(a, ts); else b = min(b, ts);
+  float tBase = (uNeckBase - s0) / sd;
+  float tTop = (uNeckTop - s0) / sd;
+  a = max(a, min(tBase, tTop));
+  b = min(b, max(tBase, tTop));
 }
 
 float surfaceGap(vec3 ro, vec3 rd, float t) {

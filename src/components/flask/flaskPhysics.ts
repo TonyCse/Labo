@@ -100,12 +100,14 @@ const smoothstep = (a: number, b: number, x: number) => {
 
 /**
  * Rappel de rotation selon l'angle : sinus (culbuto), creusé juste après le point de bascule (elle
- * s'y attarde), puis butée au-delà de l'angle maximal.
+ * s'y attarde), plus faible au-delà (tenue par le col, elle passe l'horizontale et verse), puis butée
+ * au-delà de l'angle maximal.
  */
 function restoring(angle: number, t: PhysicsTuning) {
   const dip = smoothstep(t.tipAngle - 0.14, t.tipAngle, angle) * (1 - smoothstep(t.tipAngle + 0.12, t.tipAngle + 0.4, angle));
+  const hold = smoothstep(t.tipAngle + 0.2, t.tipAngle + 0.7, angle) * t.tipHold;
   const stop = Math.max(0, angle - t.maxAngle) * 9;
-  return Math.sin(Math.min(angle, Math.PI / 2)) * (1 - t.tipDip * dip) + stop;
+  return Math.sin(Math.min(angle, Math.PI / 2)) * (1 - t.tipDip * dip) * (1 - hold) + stop;
 }
 
 function substep(body: FlaskBody, h: number, input: FlaskPoseInput, t: PhysicsTuning) {
@@ -178,7 +180,8 @@ export function stepFlaskBody(body: FlaskBody, dt: number, input: FlaskPoseInput
   for (let i = 0; i < count; i++) substep(body, h, input, t);
   upNow.copy(UP).applyQuaternion(body.rotation);
   body.tilt = Math.acos(THREE.MathUtils.clamp(upNow.y, -1, 1));
-  const target = smoothstep(t.tipAngle - 0.1, t.tipAngle + 0.05, body.tilt);
+  // Vacillement aux abords du point de bascule seulement : tenue bien au-delà (pour verser), elle ne tremble plus
+  const target = smoothstep(t.tipAngle - 0.1, t.tipAngle + 0.05, body.tilt) * (1 - smoothstep(t.tipAngle + 0.35, t.tipAngle + 0.6, body.tilt));
   body.teeter = THREE.MathUtils.damp(body.teeter, target, target > body.teeter ? 14 : 2.5, dt);
 }
 

@@ -21,6 +21,7 @@ import { GlassTraces } from './GlassTraces';
 import { GRADUATION_SCALE, Graduations } from './Graduations';
 import { LipDrops } from './LipDrops';
 import { Liquid } from './Liquid';
+import { flaskCavity, levelForVolume, segmentArea, volumeBelow } from './liquidVolume';
 import { NeonRim } from './NeonRim';
 import { Vapor } from './Vapor';
 
@@ -134,6 +135,20 @@ export function Flask() {
     acceleration: new THREE.Vector3(),
     smoothAcc: new THREE.Vector3(),
     eye: new THREE.Vector3(),
+    /** Écoulement : axe de la fiole, bas de la lèvre, point de départ du filet (monde). */
+    axis: new THREE.Vector3(0, 1, 0),
+    down: new THREE.Vector3(),
+    lip: new THREE.Vector3(),
+    lipLow: new THREE.Vector3(),
+    origin: new THREE.Vector3(),
+    prevOrigin: new THREE.Vector3(),
+    originReady: false,
+    lipVelocity: new THREE.Vector3(),
+    /** Cible du parcours (un changement rend le liquide répandu) et temps passé redressée. */
+    storyLevel: 0,
+    storyColor: '',
+    refillNow: false,
+    dry: 0,
     prevRoll: 0,
     prevRollVelocity: 0,
     scroll: 0,
@@ -310,7 +325,9 @@ export function Flask() {
     const shiverX = (Math.sin(t * 83) + Math.sin(t * 131 + 1.7) * 0.6) * tremble;
     const shiverY = (Math.sin(t * 97 + 0.4) + Math.sin(t * 149 + 2.3) * 0.5) * tremble;
     // Pose de flottaison, puis le corps rigide par-dessus (saisie, ressorts, culbuto)
-    base.set(drift + shiverX, bob - (1 - intro) * 0.6 + shiverY, 0);
+    // Penchée pour verser, elle se soulève : le pivot bas ne fait plus plonger le col vers le sol
+    const pourLift = tuning.physics.pourLift * smoothstep(0.7, 1.5, body.tilt);
+    base.set(drift + shiverX, bob - (1 - intro) * 0.6 + shiverY + pourLift, 0);
     baseEuler.set(
       -s.look.y * look * 0.45 + (1 - intro) * 0.2 + s.scroll * 0.14,
       s.look.x * look,
@@ -358,7 +375,9 @@ export function Flask() {
       flaskRuntime.tiltVelocity.x += neckDir.x * physics.surge;
       flaskRuntime.tiltVelocity.y += neckDir.z * physics.surge;
     }
-    const dripTarget = body.tilt > physics.tipAngle + 0.04 ? 1 : 0;
+    // Goutte à la lèvre : le liquide l'affleure, ou vient d'y couler (l'écoulement lui-même : PourStream)
+    const pour = flaskRuntime.pour;
+    const dripTarget = pour.rate === 0 && body.tilt > 0.5 && (pour.head > -0.03 || pour.wet > 0.05) ? 1 : 0;
     flaskRuntime.drip = THREE.MathUtils.damp(flaskRuntime.drip, dripTarget, dripTarget ? 5 : 3.2, dt);
     flaskRuntime.dripDown.set(0, -1, 0).applyQuaternion(inverse.copy(group.quaternion).invert());
     flaskRuntime.matrix.copy(group.matrixWorld);
@@ -390,7 +409,31 @@ export function Flask() {
     const level = gauge ? scale.min + scale.pitch * scale.marks * progress : lab.fillLevel;
     const fillTarget = mix(EMPTY_LEVEL, level, flaskRuntime.introFill);
     flaskRuntime.fill = THREE.MathUtils.damp(flaskRuntime.fill, fillTarget, 2.2, dt);
-    flaskRuntime.surfaceY = flaskRuntime.ballCenter.y + flaskRuntime.fill;
+    // Volume : celui du niveau du parcours (fiole droite), moins le liquide répandu. Une nouvelle cible
+    // (formule, mot, recette), ou la fiole redressée un moment, le rendent
+    const pourTuning = tuning.pour;
+    if (lab.fillLevel !== s.storyLevel || lab.targetColor !== s.storyColor) {
+      s.storyLevel = lab.fillLevel;
+      s.storyColor = lab.targetColor;
+      s.refillNow = flaskRuntime.spilled > 0;
+    }
+    s.dry = body.tilt < 0.35 && !body.grab.active && pour.rate === 0 ? s.dry + dt : 0;
+    if (s.refillNow || s.dry > pourTuning.refillDelay || !moving || flaskRuntime.broken) {
+      flaskRuntime.spilled = THREE.MathUtils.damp(flaskRuntime.spilled, 0, s.refillNow ? 2.2 : pourTuning.refill, dt);
+      if (flaskRuntime.spilled < 1e-5) {
+        flaskRuntime.spilled = 0;
+        s.refillNow = false;
+      }
+    }
+    const cavity = flaskCavity(tuning.liquid.radiusRatio);
+    const volume = Math.max(volumeBelow(cavity, flaskRuntime.fill, 1, 0) - flaskRuntime.spilled, 0);
+    flaskRuntime.volume = volume;
+    // Penchée, la surface (horizontale) se place là où ce volume tient, col compris
+    const axis = s.axis.setFromMatrixColumn(group.matrixWorld, 1).normalize();
+    const cos = axis.y;
+    const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+    const surfaceLevel = levelForVolume(cavity, volume, cos, sin);
+    flaskRuntime.surfaceY = flaskRuntime.ballCenter.y + surfaceLevel;
 
     // Ballottement : ressort amorti piloté par l'accélération du ballon et le roulis
     const position = flaskRuntime.ballCenter;
@@ -432,17 +475,73 @@ export function Flask() {
     if (reach > 1e-3) {
       const along = (eye.y - flaskRuntime.surfaceY - (tilt.x * ex + tilt.y * ez)) / reach + tuning.liquid.underView;
       const k = (along * tuning.liquid.edgeOn) / reach;
-      flaskRuntime.surfaceTilt.x += ex * k;
-      flaskRuntime.surfaceTilt.y += ez * k;
+      let sx = ex * k;
+      let sz = ez * k;
+      // Penchée, cette pente s'efface le long du col : le liquide y obéit à la gravité (il en coule)
+      const horizontal = Math.hypot(axis.x, axis.z);
+      if (horizontal > 1e-3) {
+        const nx = axis.x / horizontal;
+        const nz = axis.z / horizontal;
+        const part = smoothstep(0.15, 0.5, horizontal) * (sx * nx + sz * nz);
+        sx -= part * nx;
+        sz -= part * nz;
+      }
+      flaskRuntime.surfaceTilt.x += sx;
+      flaskRuntime.surfaceTilt.y += sz;
     }
+    // Très penchée, la surface se calme : dans le col étroit, la houle ferait des dents
+    const calm = 1 - 0.7 * smoothstep(0.6, 1.3, body.tilt);
     flaskRuntime.ripple =
-      w.ripple +
-      w.boilRipple * flaskRuntime.boil +
-      0.012 * Math.min(tv.length(), 1) +
-      0.006 * flaskRuntime.burst +
-      0.018 * flaskRuntime.splash;
-    flaskRuntime.swell = w.swell * (1 + flaskRuntime.boil * 0.6 + flaskRuntime.splash * 0.8);
+      (w.ripple +
+        w.boilRipple * flaskRuntime.boil +
+        0.012 * Math.min(tv.length(), 1) +
+        0.006 * flaskRuntime.burst +
+        0.018 * flaskRuntime.splash) *
+      calm;
+    flaskRuntime.swell = w.swell * (1 + flaskRuntime.boil * 0.6 + flaskRuntime.splash * 0.8) * calm;
     flaskRuntime.profile = flaskRuntime.swell * tuning.liquid.profile * tuning.liquid.edgeOn;
+
+    // Écoulement : la surface visible (ballottement compris) dépasse le bas de l'ouverture du col
+    let rate = 0;
+    pour.head = -1;
+    if (sin > 0.05) {
+      // Bas de l'ouverture : centre de la lèvre + rayon du col vers le bas, perpendiculairement à l'axe
+      s.down.set(0, -1, 0).addScaledVector(axis, cos).divideScalar(sin);
+      s.lip.copy(position).addScaledVector(axis, cavity.neckEnd);
+      s.lipLow.copy(s.lip).addScaledVector(s.down, cavity.neck);
+      const st = flaskRuntime.surfaceTilt;
+      const planeY = (x: number, z: number) => flaskRuntime.surfaceY + (x - position.x) * st.x + (z - position.z) * st.y;
+      const head = planeY(s.lipLow.x, s.lipLow.z) - s.lipLow.y;
+      pour.head = head;
+      if (head > 0 && volume > 1e-6 && moving && !flaskRuntime.broken) {
+        // Section immergée de l'ouverture (disque incliné), vitesse de sortie (Torricelli, mi-hauteur) ; jamais
+        // plus que ce qui dépasse la lèvre
+        const opening = segmentArea((planeY(s.lip.x, s.lip.z) - s.lip.y) / sin, cavity.neck);
+        const speed = Math.sqrt(pourTuning.gravity * head) + 0.05;
+        const excess = volume - volumeBelow(cavity, surfaceLevel - head, cos, sin);
+        const spill = Math.min(pourTuning.discharge * opening * speed * dt, Math.max(excess, 0));
+        flaskRuntime.spilled += spill;
+        rate = spill / dt;
+        pour.area = pourTuning.discharge * opening;
+        pour.speed = speed;
+      }
+      // Départ du filet : bord extérieur le plus bas de la lèvre ; il sort dans l'axe et s'enroule vers le bas
+      s.origin.copy(position).addScaledVector(axis, FLASK.topY).addScaledVector(s.down, FLASK.lip.outerRadius * 0.92);
+      pour.direction.copy(axis).addScaledVector(s.down, 0.6).normalize();
+    } else {
+      s.origin.copy(position).addScaledVector(axis, FLASK.topY);
+    }
+    if (!s.originReady) {
+      s.prevOrigin.copy(s.origin);
+      s.originReady = true;
+    }
+    // Vitesse de la lèvre (la fiole qu'on agite entraîne le filet)
+    s.lipVelocity.subVectors(s.origin, s.prevOrigin).divideScalar(dt);
+    pour.velocity.lerp(s.lipVelocity, 1 - Math.exp(-dt * 6));
+    s.prevOrigin.copy(s.origin);
+    pour.origin.copy(s.origin);
+    pour.rate = rate;
+    pour.wet = rate > 0 ? 1 : Math.max(0, pour.wet - dt / 2.5);
   }, -5);
 
   // Survol (raycast) : ébullition, et le curseur annonce le geste (« Secouer », « Activer »)

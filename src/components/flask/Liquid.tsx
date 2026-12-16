@@ -6,6 +6,7 @@ import { useTuning } from '@/store/useTuning';
 import { FLASK } from './flask.constants';
 import { createLiquidGeometry } from './flask.geometry';
 import { flaskRuntime } from './flaskRuntime';
+import { LIP_INSET } from './liquidVolume';
 import {
   LIQUID_ABSORB_FRAGMENT,
   LIQUID_CSM_FRAGMENT,
@@ -14,8 +15,8 @@ import {
   LIQUID_VERTEX,
 } from './shaders/liquid';
 
-/** Hauteur max du volume (le niveau pourra monter dans le col à la scène 3). */
-const LIQUID_TOP_Y = FLASK.neck.baseY + 0.3;
+/** Hauteur max du volume : jusqu'à la lèvre (fiole penchée, le liquide gagne le col et en coule). */
+const LIQUID_TOP_Y = FLASK.topY - 0.006;
 
 export function createLiquidUniforms() {
   return {
@@ -42,6 +43,7 @@ export function createLiquidUniforms() {
     uAxis: { value: new THREE.Vector3(0, 1, 0) },
     uNeckRadius: { value: FLASK.neck.innerRadius as number },
     uNeckBase: { value: FLASK.neck.junctionY as number },
+    uNeckTop: { value: FLASK.topY - LIP_INSET },
     uEnv: { value: null as THREE.Texture | null },
     uEnvIntensity: { value: 1 },
     uScatter: { value: 0.3 },

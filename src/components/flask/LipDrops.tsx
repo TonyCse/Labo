@@ -5,9 +5,9 @@ import { useTuning } from '@/store/useTuning';
 import { FLASK } from './flask.constants';
 import { flaskRuntime } from './flaskRuntime';
 
-// « Presque tomber » (étape E) : passé le point de bascule, une goutte puis une seconde, plus petite,
-// perlent au bord le plus bas de la lèvre et s'étirent vers le sol ; elles rentrent quand la fiole se
-// rétablit, sans jamais tomber. Direction et intensité écrites par Flask (`dripDown`, `drip`).
+// Fiole penchée, quand le liquide affleure la lèvre ou vient d'y couler (l'écoulement lui-même : PourStream) :
+// une goutte puis une seconde, plus petite, perlent au bord le plus bas de la lèvre et s'étirent vers le sol ;
+// elles rentrent quand la fiole se rétablit. Direction et intensité écrites par Flask (`dripDown`, `drip`).
 
 const DROPS = [
   { delay: 0, size: 1, spread: 0, reach: 1 },

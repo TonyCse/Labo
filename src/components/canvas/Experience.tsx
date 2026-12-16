@@ -12,6 +12,7 @@ import { ManifestoWords } from '@/components/words/ManifestoWords';
 import { ContactStage } from '@/components/contact/ContactStage';
 import { Flask } from '@/components/flask/Flask';
 import { Shatter } from '@/components/flask/Shatter';
+import { PourStream } from '@/components/flask/PourStream';
 import { GalaxySky } from '@/components/tunnel/GalaxySky';
 import { GalaxyTunnel } from '@/components/tunnel/GalaxyTunnel';
 import { preloadFlaskModel } from '@/components/flask/FlaskModel';
@@ -56,6 +57,7 @@ export default function Experience() {
         <ManifestoWords />
         <Flask />
         <Shatter />
+        <PourStream />
         <CausticShadow />
         <GalaxySky />
         <GalaxyTunnel />
