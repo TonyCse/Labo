@@ -39,6 +39,7 @@ uniform float uSpecular;
 uniform float uRim;
 uniform float uBandShade;
 uniform float uBandDepth;
+uniform float uUnder;
 `;
 
 /** Fonctions communes aux deux variantes (shader maison et CSM physique). */
@@ -96,6 +97,8 @@ struct LiquidRay {
   float len;
   float t0;
   bool viaSurface;
+  bool viaUnder;
+  vec3 wall;
   vec3 entry;
   vec3 exit;
 };
@@ -139,15 +142,20 @@ float surfaceGap(vec3 ro, vec3 rd, float t) {
 
 // Premier passage du rayon a travers la surface ondulee. Elle reste a +-amp de son plan moyen :
 // marche sur cette bande puis secante. B > 0 : le rayon entre dans le liquide, sinon il en sort.
-float surfaceCrossing(vec3 ro, vec3 rd, float A, float B) {
+// La marche est bornee au trajet dans le ballon [tmin, tmax] : vue par la tranche (B presque nul), la bande
+// s'etend sur des dizaines d'unites et 12 pas manqueraient les vagues.
+float surfaceCrossing(vec3 ro, vec3 rd, float A, float B, float tmin, float tmax) {
   float amp = surfaceAmplitude() + 1e-4;
   float ta = (-A - amp) / B;
   float tb = (-A + amp) / B;
-  float lo = min(ta, tb);
-  float hi = max(ta, tb);
+  float lo = max(min(ta, tb), tmin);
+  float hi = min(max(ta, tb), tmax);
   float s = B > 0.0 ? 1.0 : -1.0;
+  // Bande hors du trajet : tout le trajet est du meme cote de la surface
+  if (lo >= hi) return surfaceGap(ro, rd, 0.5 * (tmin + tmax)) * s > 0.0 ? tmin - 1.0 : tmax + 1.0;
   float prevT = lo;
   float prevF = surfaceGap(ro, rd, lo) * s;
+  if (prevF > 0.0) return lo - 1e-3;
   for (int i = 1; i <= 12; i++) {
     float t = mix(lo, hi, float(i) / 12.0);
     float f = surfaceGap(ro, rd, t) * s;
@@ -161,7 +169,7 @@ float surfaceCrossing(vec3 ro, vec3 rd, float A, float B) {
     prevT = t;
     prevF = f;
   }
-  return hi;
+  return hi < tmax ? hi : tmax + 1.0;
 }
 
 LiquidRay traceLiquid(vec3 worldPos) {
@@ -170,18 +178,24 @@ LiquidRay traceLiquid(vec3 worldPos) {
   // Sous la surface : f(t) = A + B t + rides > 0 (plan incline par le ballottement)
   float A = uSurfaceY + dot(ro.xz - uCenter.xz, uTilt) - ro.y;
   float B = dot(rd.xz, uTilt) - rd.y;
-  float p0 = -1e5;
-  float p1 = 1e5;
-  if (abs(B) > 1e-5) {
-    float tp = surfaceCrossing(ro, rd, A, B);
-    if (B > 0.0) p0 = tp; else p1 = tp;
-  } else if (A <= 0.0) {
-    p0 = 1.0;
-    p1 = 0.0;
-  }
   float s0, s1, n0, n1;
   sphereSpan(ro, rd, s0, s1);
   neckSpan(ro, rd, n0, n1);
+  float tmin = 1e5;
+  float tmax = -1e5;
+  if (s1 > s0) { tmin = s0; tmax = s1; }
+  if (n1 > n0) { tmin = min(tmin, n0); tmax = max(tmax, n1); }
+  float p0 = -1e5;
+  float p1 = 1e5;
+  if (tmax > tmin) {
+    if (abs(B) > 1e-5) {
+      float tp = surfaceCrossing(ro, rd, A, B, tmin, tmax);
+      if (B > 0.0) p0 = tp; else p1 = tp;
+    } else if (A <= 0.0) {
+      p0 = 1.0;
+      p1 = 0.0;
+    }
+  }
   float a0 = max(s0, p0);
   float a1 = min(s1, p1);
   float b0 = max(n0, p0);
@@ -193,8 +207,11 @@ LiquidRay traceLiquid(vec3 worldPos) {
   r.len = la + lb - overlap;
   r.t0 = la > 0.0 ? (lb > 0.0 ? min(a0, b0) : a0) : b0;
   r.viaSurface = p0 > -1e4 && abs(r.t0 - p0) < 1e-4;
+  r.wall = ro + rd * min(tmin, 1e3);
   r.entry = ro + rd * r.t0;
   r.exit = ro + rd * (r.t0 + r.len);
+  // Sortie par la surface (vue d'en dessous, oeil sous son plan) : miroir de reflexion totale
+  r.viaUnder = !r.viaSurface && r.len > 0.0 && p1 < 1e4 && abs(r.t0 + r.len - p1) < 1e-4;
   // Entree par la surface (dans le ballon) : le rayon plonge, refracte par la vague
   if (r.viaSurface && r.len > 0.0 && length(r.entry - uCenter) < uRadius) {
     vec3 rr = refract(rd, surfaceNormal(r.entry.xz), 0.7519);
@@ -233,6 +250,23 @@ vec3 liquidRim(LiquidRay r, vec3 rd) {
   return mix(vec3(1.0), uDeep * 0.8, uRim * pow(edge, 2.5) * flank);
 }
 
+// Dessous de la surface vu depuis le liquide (Schlick sur l'angle transmis, eau n = 1,33) : 1 en
+// reflexion totale (regard rasant), la vague qui fait face au regard laisse voir l'air au-dessus.
+float underReflect(vec3 p, vec3 rd) {
+  float c = clamp(dot(rd, surfaceNormal(p.xz)), 0.0, 1.0);
+  float ct = sqrt(max(1.0 - 1.7689 * (1.0 - c * c), 0.0));
+  return 0.02 + 0.98 * pow(1.0 - ct, 5.0);
+}
+
+// Bord de la surface sur la paroi (vue par la tranche, il est net) : part du pixel couverte par le liquide,
+// d'apres l'ecart a la surface au premier point de paroi touche (continu d'un pixel a l'autre). A calculer
+// avant tout discard (derivees).
+float liquidCover(LiquidRay r) {
+  float g = surfaceHeight(r.wall.xz) - r.wall.y;
+  float cover = clamp(g / max(fwidth(g), 1e-6), 0.0, 1.0);
+  return r.viaSurface ? 1.0 : cover;
+}
+
 // Coefficient d'absorption : a l'epaisseur de reference, la transmittance vaut la couleur du liquide
 vec3 liquidSigma() {
   vec3 c = clamp(uColor, vec3(0.004), vec3(0.999));
@@ -264,9 +298,11 @@ ${LIQUID_RAY_GLSL}
 
 void main() {
   LiquidRay r = traceLiquid(vWorld);
+  float cover = liquidCover(r);
   if (r.len <= 0.0) discard;
   vec3 rd = normalize(vWorld - cameraPosition);
-  gl_FragColor = vec4(exp(-liquidSigma() * r.len) * liquidRim(r, rd), 1.0);
+  float mirror = r.viaUnder ? underReflect(r.exit, rd) : 0.0;
+  gl_FragColor = vec4(mix(vec3(1.0), exp(-liquidSigma() * r.len) * liquidRim(r, rd) * (1.0 - mirror), cover), 1.0);
 }`;
 
 /** Passe 2 : lumière ajoutée (mélange additif). */
@@ -278,6 +314,7 @@ ${LIQUID_RAY_GLSL}
 
 void main() {
   LiquidRay r = traceLiquid(vWorld);
+  float cover = liquidCover(r);
   if (r.len <= 0.0) discard;
   vec3 V = normalize(cameraPosition - r.entry);
   vec3 T = exp(-liquidSigma() * r.len);
@@ -329,12 +366,31 @@ void main() {
     col += (uLight * 0.7 + 0.3) * meniscus * uMeniscusIntensity * 0.5;
   }
 
+  if (r.viaUnder) {
+    // Dessous de la surface : miroir qui renvoie le liquide eclaire et le fond clair sous la fiole, vus a
+    // travers tout le trajet reflechi ; les vagues alternent miroir et transparence (lignes claires)
+    vec3 rd = -V;
+    vec3 n = surfaceNormal(r.exit.xz);
+    float mirror = underReflect(r.exit, rd);
+    vec3 R = reflect(rd, n);
+    float e0, e1;
+    sphereSpan(r.exit, R, e0, e1);
+    // Comme la nappe vue d'en haut : la couche eclairee sous la surface, pas tout le trajet jusqu'au fond
+    vec3 T2 = exp(-liquidSigma() * (r.len + min(max(e1, 0.0), uBandDepth)));
+    vec3 floorTint = mix(vec3(0.86, 0.85, 0.83), uColor * uGlow * 0.6, uTheme);
+    col += mirror * (floorTint * T2 + uLight * uScatter * 0.5);
+    // Plis des vagues vus d'en dessous (regard tangent a la surface) : filets clairs superposes
+    float c = dot(rd, swellNormal(r.exit.xz));
+    float fold = exp(-c * c * 400.0);
+    col += (uLight * 0.5 + 0.5) * fold * uUnder * (1.0 - uTheme * 0.5);
+  }
+
   // Sombre : liquide lumineux (valeurs HDR captees par le bloom)
   col += uColor * uTheme * uGlow * (0.35 + 0.65 * absorbed);
   // Surchauffe : lueur interne qui pulse, plus chaude au fond (HDR, bloom)
   float pulse = 0.8 + 0.2 * sin(uTime * 9.0) * sin(uTime * 5.3 + 1.1);
   col += mix(uLight, vec3(1.0, 0.8, 0.55), 0.3) * uHeat * pulse * (0.3 + 0.7 * absorbed) * (0.6 + 0.6 * sink);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col * cover, 1.0);
   #include <colorspace_fragment>
 }`;
 

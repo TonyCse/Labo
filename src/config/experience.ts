@@ -375,6 +375,14 @@ export const TUNING_DEFAULTS = {
     fresnelPower: 2.4,
     meniscusWidth: 0.018,
     meniscusIntensity: 0.6,
+    /** Surface vue par la tranche (1 : jamais par-dessus, fiole de profil ; 0 : plan horizontal, dessus visible). */
+    edgeOn: 1,
+    /** Œil un peu sous le plan de la surface (rad) : on en voit le dessous, miroir de réflexion totale (maquette). */
+    underView: 0.08,
+    /** Filets clairs des plis de vagues vus d'en dessous (regard tangent à la surface). */
+    underGlint: 1,
+    /** Vagues de profil (part de la houle) : silhouette ondulée de la surface vue par la tranche. */
+    profile: 1.2,
     /** Durée de transition de couleur (s). */
     colorDuration: 1.2,
     noiseScale: 3.2,

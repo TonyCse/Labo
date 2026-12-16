@@ -25,6 +25,7 @@ export function createLiquidUniforms() {
     uTilt: { value: new THREE.Vector2() },
     uRipple: { value: 0 },
     uSwell: { value: 0 },
+    uProfile: { value: 0 },
     uColor: { value: new THREE.Color() },
     uDeep: { value: new THREE.Color() },
     uLight: { value: new THREE.Color() },
@@ -52,6 +53,7 @@ export function createLiquidUniforms() {
     uRim: { value: 0.6 },
     uBandShade: { value: 0.7 },
     uBandDepth: { value: 0.4 },
+    uUnder: { value: 1 },
   };
 }
 
@@ -63,9 +65,10 @@ export function syncLiquidUniforms(u: LiquidUniforms, time: number, environment:
   u.uTime.value = time;
   u.uSurfaceY.value = flaskRuntime.surfaceY;
   u.uCenter.value.copy(flaskRuntime.ballCenter);
-  u.uTilt.value.copy(flaskRuntime.tilt);
+  u.uTilt.value.copy(flaskRuntime.surfaceTilt);
   u.uRipple.value = flaskRuntime.ripple;
   u.uSwell.value = flaskRuntime.swell;
+  u.uProfile.value = flaskRuntime.profile;
   u.uColor.value.copy(flaskRuntime.color);
   u.uDeep.value.copy(flaskRuntime.colorDeep);
   u.uLight.value.copy(flaskRuntime.colorLight);
@@ -87,6 +90,7 @@ export function syncLiquidUniforms(u: LiquidUniforms, time: number, environment:
   u.uRim.value = tuning.rim;
   u.uBandShade.value = tuning.bandShade;
   u.uBandDepth.value = tuning.bandDepth;
+  u.uUnder.value = tuning.underGlint;
   u.uEnv.value = environment;
   // Axe du col (la fiole s'incline, la surface reste horizontale)
   u.uAxis.value.setFromMatrixColumn(flaskRuntime.matrix, 1).normalize();

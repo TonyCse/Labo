@@ -16,9 +16,17 @@ export const flaskRuntime = {
   /** Pente de la surface (dh/dx, dh/dz) et sa vitesse : ressort amorti du ballottement. */
   tilt: new THREE.Vector2(),
   tiltVelocity: new THREE.Vector2(),
+  /**
+   * Pente donnée aux shaders (liquide, bulles, mousse) : celle du ballottement, plus une pente vers la caméra
+   * qui fait passer le plan moyen de la surface par l'œil. La fiole est vue de profil : la surface se lit
+   * comme une ligne ondulée, jamais par-dessus, malgré la plongée de la caméra (`liquid.edgeOn`).
+   */
+  surfaceTilt: new THREE.Vector2(),
   ripple: 0,
   /** Amplitude de la houle (grandes vagues lentes de la surface). */
   swell: 0,
+  /** Amplitude des vagues de profil (silhouette de la surface vue par la tranche). */
+  profile: 0,
   /** Ébullition (survol) lissée, 0 → 1. */
   boil: 0,
   /** Gerbe de bulles (clic / passage d'un mot), décroît vers 0. */

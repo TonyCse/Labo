@@ -17,8 +17,8 @@ function numberControl(value: number) {
 }
 
 /** Réglages centrés sur 0 (de -1 à 1) et réglages de 0 à 1, quelle que soit leur valeur par défaut. */
-const SIGNED_KEYS = new Set(['temperature', 'tint', 'bandOffset']);
-const UNIT_KEYS = new Set(['filmic', 'aces', 'turn', 'rest', 'restFoam', 'rim', 'bandShade', 'traces', 'tipDip', 'yaw', 'formulaTint', 'wordsCenter', 'helixPortrait', 'transmission', 'pale', 'sheen', 'knotShade', 'pinAnisotropy', 'pinSheen', 'pinShadow', 'overlap', 'shadow', 'groundShadow', 'varnish', 'paperRough', 'inkRough', 'dof']);
+const SIGNED_KEYS = new Set(['temperature', 'tint', 'bandOffset', 'underView']);
+const UNIT_KEYS = new Set(['filmic', 'aces', 'turn', 'rest', 'restFoam', 'rim', 'bandShade', 'traces', 'tipDip', 'yaw', 'formulaTint', 'wordsCenter', 'helixPortrait', 'transmission', 'pale', 'edgeOn', 'sheen', 'knotShade', 'pinAnisotropy', 'pinSheen', 'pinShadow', 'overlap', 'shadow', 'groundShadow', 'varnish', 'paperRough', 'inkRough', 'dof']);
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {
   const defaults = TUNING_DEFAULTS[section] as Record<string, unknown>;

@@ -133,6 +133,7 @@ export function Flask() {
     velocity: new THREE.Vector3(),
     acceleration: new THREE.Vector3(),
     smoothAcc: new THREE.Vector3(),
+    eye: new THREE.Vector3(),
     prevRoll: 0,
     prevRollVelocity: 0,
     scroll: 0,
@@ -421,6 +422,19 @@ export function Flask() {
     // Au point de bascule, la surface peut se cabrer davantage (le liquide court vers le col)
     const maxTilt = w.maxTilt * (1 + flaskRuntime.teeter * 1.4);
     if (tilt.length() > maxTilt) tilt.setLength(maxTilt);
+    // Surface vue par la tranche : sa pente le long du regard (horizontal) est remplacée par celle qui met l'œil
+    // dans son plan (un peu dessous : `underView`) ; la pente de côté (ballottement visible) reste
+    const eye = state.camera.getWorldPosition(s.eye);
+    const ex = eye.x - position.x;
+    const ez = eye.z - position.z;
+    const reach = Math.hypot(ex, ez);
+    flaskRuntime.surfaceTilt.copy(tilt);
+    if (reach > 1e-3) {
+      const along = (eye.y - flaskRuntime.surfaceY - (tilt.x * ex + tilt.y * ez)) / reach + tuning.liquid.underView;
+      const k = (along * tuning.liquid.edgeOn) / reach;
+      flaskRuntime.surfaceTilt.x += ex * k;
+      flaskRuntime.surfaceTilt.y += ez * k;
+    }
     flaskRuntime.ripple =
       w.ripple +
       w.boilRipple * flaskRuntime.boil +
@@ -428,6 +442,7 @@ export function Flask() {
       0.006 * flaskRuntime.burst +
       0.018 * flaskRuntime.splash;
     flaskRuntime.swell = w.swell * (1 + flaskRuntime.boil * 0.6 + flaskRuntime.splash * 0.8);
+    flaskRuntime.profile = flaskRuntime.swell * tuning.liquid.profile * tuning.liquid.edgeOn;
   }, -5);
 
   // Survol (raycast) : ébullition, et le curseur annonce le geste (« Secouer », « Activer »)

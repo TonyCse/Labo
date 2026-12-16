@@ -135,6 +135,7 @@ export function Bubbles() {
       uTilt: { value: new THREE.Vector2() },
       uRipple: { value: 0 },
       uSwell: { value: 0 },
+      uProfile: { value: 0 },
       uClock: { value: 0 },
       uFoamClock: { value: 0 },
       uActive: { value: 1 / 3 },
@@ -162,9 +163,10 @@ export function Bubbles() {
     u.uTime.value = state.clock.elapsedTime;
     u.uSurfaceY.value = flaskRuntime.surfaceY;
     u.uCenter.value.copy(flaskRuntime.ballCenter);
-    u.uTilt.value.copy(flaskRuntime.tilt);
+    u.uTilt.value.copy(flaskRuntime.surfaceTilt);
     u.uRipple.value = flaskRuntime.ripple;
     u.uSwell.value = flaskRuntime.swell;
+    u.uProfile.value = flaskRuntime.profile;
     u.uClock.value = flaskRuntime.bubbleClock;
     u.uFoamClock.value = flaskRuntime.foamClock;
     u.uActive.value = THREE.MathUtils.lerp(b.rest, 1, boil) + burst * 0.6;
