@@ -1882,7 +1882,45 @@
   box-shadow:
     0 0 0 2px var(--bg),
     0 0 10px var(--gauge-dot, var(--fg));
-  transition: background-color 1.2s var(--ease-glass), box-shadow 1.2s var(--ease-glass);
+  transition:
+    background-color 1.2s var(--ease-glass),
+    box-shadow 1.2s var(--ease-glass),
+    scale 0.3s var(--ease-glass);
+}
+
+/* Jauge survolée ou tenue : visible, point grossi */
+.scroll-gauge[data-hover],
+.scroll-gauge[data-drag] {
+  opacity: 1;
+  transition-duration: 0.25s;
+}
+
+.scroll-gauge[data-hover] .scroll-gauge__dot,
+.scroll-gauge[data-drag] .scroll-gauge__dot {
+  scale: 1.7;
+}
+
+/* Zone de prise : tout le filet à la souris (le point saute au clic), le point seul au toucher (un glissé
+   au bord de l'écran doit encore faire défiler) */
+.scroll-gauge__grip {
+  position: absolute;
+  top: -1rem;
+  bottom: -1rem;
+  left: 50%;
+  width: 2rem;
+  translate: -50% 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .scroll-gauge__grip {
+    top: calc(var(--progress, 0) * 100%);
+    bottom: auto;
+    width: 2.75rem;
+    height: 2.75rem;
+    translate: -50% -50%;
+  }
 }
 
 /* Fiole saisie à la souris : pas de sélection de texte pendant le geste */

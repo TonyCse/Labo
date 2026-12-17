@@ -16,6 +16,8 @@ import { useTuning } from '@/store/useTuning';
 // Pendant une transition les gestes sont ignorés, et la traîne d'inertie d'un pavé tactile ne
 // compte pas comme un nouveau geste. Menu et liens : saut
 // direct (fondu au-delà d'un cran). Champ de saisie actif : défilement natif (clavier virtuel).
+// Jauge de droite saisie (`beginScrub` / `scrubTo` / `endScrub`) : la page suit le point sans cran,
+// puis se pose sur le cran le plus proche au relâchement (sur place dans une plage libre).
 // Lenis verrouillé (`lock`) bloque molette et toucher sans gêner le défilement programmé.
 
 type StopKind = 'intro' | 'recipe' | 'journey' | 'contact' | 'footer';
@@ -50,6 +52,8 @@ const FREE_MARGIN = 0.12;
 const FAR_SCREENS = 3.2;
 /** Recalage sur un cran (défilement natif : barre, recherche, sortie d'un champ). */
 const ALIGN_DURATION = 0.6;
+/** Jauge saisie : lissage du suivi (lerp de Lenis), la page rejoint le point en douceur. */
+const SCRUB_LERP = 0.14;
 
 /** Champs qui ouvrent un clavier : pendant la saisie, le défilement redevient natif. */
 const TEXT_FIELD =
@@ -144,7 +148,12 @@ function buildStops(): Stop[] {
 }
 
 /** Commandes du défilement cranté en cours (posées par `initSteps`). */
-let api: { goTo: (id: string, immediate: boolean) => boolean } | null = null;
+let api: {
+  goTo: (id: string, immediate: boolean) => boolean;
+  beginScrub: () => void;
+  scrubTo: (y: number) => void;
+  endScrub: () => void;
+} | null = null;
 
 /**
  * Va à une section (lien profond, « Rejouer ») par le cran qui la contient ; sans cran (`?free`),
@@ -158,6 +167,24 @@ export function goToSection(id: string, { immediate = false }: { immediate?: boo
   const lenis = getLenis();
   if (lenis) lenis.scrollTo(y, { immediate, force: true });
   else window.scrollTo({ top: y, behavior: immediate ? 'instant' : 'smooth' });
+}
+
+/** Jauge saisie : crans suspendus, transition en cours abandonnée (sans cran : rien à faire). */
+export function beginScrub() {
+  api?.beginScrub();
+}
+
+/** Jauge saisie : la page rejoint la position `y` (px), lissée. */
+export function scrubTo(y: number) {
+  if (api) return api.scrubTo(y);
+  const lenis = getLenis();
+  if (lenis) lenis.scrollTo(y, { lerp: SCRUB_LERP, force: true });
+  else window.scrollTo({ top: y, behavior: 'instant' });
+}
+
+/** Jauge relâchée : une fois la position atteinte, la page se pose sur le cran le plus proche. */
+export function endScrub() {
+  api?.endScrub();
 }
 
 /** Cran le plus proche d'une position (distance à sa plage). */
@@ -190,6 +217,9 @@ export function initSteps(): () => void {
   let index = nearestStop(stops, window.scrollY);
   let moving = false;
   let paused = false;
+  /** Jauge saisie (`beginScrub` → `endScrub`) : la page suit le point, aucun cran. */
+  let scrubbing = false;
+  let scrubTarget = 0;
   let pendingAlign = false;
   let ticket = 0;
   let watchdog = 0;
@@ -207,7 +237,8 @@ export function initSteps(): () => void {
 
   /** Gestes bloqués sauf dans une plage libre (ou pendant la saisie d'un champ). */
   const applyLock = () => {
-    if (paused || (!moving && isFree(stops[index]))) lenis.unlock();
+    if (scrubbing) lenis.lock();
+    else if (paused || (!moving && isFree(stops[index]))) lenis.unlock();
     else lenis.lock();
     // Lissage propre à la plage (introduction plus souple) : lu par Lenis à chaque cran de molette
     lenis.options.lerp = (!moving && !paused && stops[index]?.lerp) || baseLerp;
@@ -324,7 +355,7 @@ export function initSteps(): () => void {
 
   /** Cran suivant ou précédent. Hors d'un cran (défilement natif), on prend le premier dans ce sens. */
   function step(direction: number, cause: Cause) {
-    if (moving || paused || direction === 0) return;
+    if (moving || paused || scrubbing || direction === 0) return;
     stops = buildStops();
     const here = window.scrollY;
     const current = stops[clamp(index, 0, stops.length - 1)];
@@ -341,7 +372,7 @@ export function initSteps(): () => void {
 
   /** Après un défilement natif : se pose sur le cran le plus proche (sauf dans une plage libre). */
   function settle() {
-    if (moving || paused) return;
+    if (moving || paused || scrubbing) return;
     stops = buildStops();
     const here = window.scrollY;
     const nearest = nearestStop(stops, here);
@@ -356,7 +387,7 @@ export function initSteps(): () => void {
 
   /** Taille d'écran changée : les crans bougent, on reste sur le même (sans animation). */
   function realign() {
-    if (paused) return;
+    if (paused || scrubbing) return;
     if (moving) {
       pendingAlign = true;
       return;
@@ -458,6 +489,8 @@ export function initSteps(): () => void {
   }
 
   const filter = ({ deltaY, event }: VirtualScrollData): boolean => {
+    // Jauge saisie : molette et toucher ignorés jusqu'au relâchement
+    if (scrubbing) return false;
     if (event.ctrlKey || paused) return true;
     // Zones à défilement propre (zone de texte) : Lenis les laisse au natif
     if (event.composedPath().some((node) => node instanceof HTMLElement && node.hasAttribute('data-lenis-prevent'))) {
@@ -469,7 +502,7 @@ export function initSteps(): () => void {
   };
 
   const onScroll = () => {
-    if (moving || paused) return;
+    if (moving || paused || scrubbing) return;
     const stop = stops[index];
     const here = window.scrollY;
     if (isFree(stop)) {
@@ -486,7 +519,7 @@ export function initSteps(): () => void {
   };
 
   const onKey = (event: KeyboardEvent) => {
-    if (paused || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (paused || scrubbing || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     let direction = 0;
     let edge: 'first' | 'last' | null = null;
     switch (event.key) {
@@ -552,7 +585,7 @@ export function initSteps(): () => void {
       paused = false;
       window.clearTimeout(resumeTimer);
     }
-    if (moving) return;
+    if (moving || scrubbing) return;
     go(found.target, 'link', found.mark);
   };
 
@@ -572,7 +605,7 @@ export function initSteps(): () => void {
       settle();
     }
     // Tabulation vers une autre scène : le navigateur a déjà sauté, on se pose sur son cran
-    const found = moving ? null : stopOf(event.target as Element);
+    const found = moving || scrubbing ? null : stopOf(event.target as Element);
     if (found && stops[found.target].kind !== stops[index]?.kind) go(found.target, 'focus');
     // Saisie : défilement natif (clavier virtuel) jusqu'à la sortie du champ
     if (field) pause();
@@ -595,7 +628,7 @@ export function initSteps(): () => void {
 
   /** Arrivée sur la page (rechargement, lien direct) : posée sur le cran le plus proche. */
   const alignNow = () => {
-    if (moving || paused) return;
+    if (moving || paused || scrubbing) return;
     stops = buildStops();
     index = nearestStop(stops, window.scrollY);
     realign();
@@ -613,6 +646,44 @@ export function initSteps(): () => void {
       // `focus` : saut sec ; `gesture` : transition, sans déplacer le focus
       go(found.target, immediate ? 'focus' : 'gesture', found.mark);
       return true;
+    },
+    beginScrub() {
+      if (scrubbing) return;
+      scrubbing = true;
+      scrubTarget = window.scrollY;
+      // Transition en cours (cran, fondu) : abandonnée, la jauge prend la main
+      ticket++;
+      moving = false;
+      [watchdog, settleTimer].forEach((timer) => window.clearTimeout(timer));
+      delete html.dataset.stepping;
+      gsap.killTweensOf(fade);
+      fade.style.opacity = '0';
+      applyLock();
+    },
+    scrubTo(y) {
+      if (!scrubbing) return;
+      scrubTarget = y;
+      lenis.scrollTo(y, { lerp: SCRUB_LERP, force: true });
+    },
+    endScrub() {
+      if (!scrubbing) return;
+      const id = ++ticket;
+      // Position atteinte (le lissage finit sa course) : cran le plus proche, ou sur place dans une plage
+      const finish = () => {
+        if (id !== ticket || !scrubbing) return;
+        window.clearTimeout(watchdog);
+        scrubbing = false;
+        stops = buildStops();
+        index = nearestStop(stops, window.scrollY);
+        wheel.spent = true;
+        wheel.sum = 0;
+        applyLock();
+        settle();
+      };
+      lenis.scrollTo(scrubTarget, { lerp: SCRUB_LERP, force: true, onComplete: finish });
+      // Garde-fou : la page ne doit jamais rester verrouillée
+      window.clearTimeout(watchdog);
+      watchdog = window.setTimeout(finish, 2500);
     },
   };
   setVirtualScrollFilter(filter);

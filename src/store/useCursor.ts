@@ -34,7 +34,7 @@ export const CURSOR_LABELS: Record<CursorVerb, string> = {
 /** Objet de la scène survolé. */
 export type CursorTarget = 'flask' | 'balloon' | 'string' | 'card';
 /** Ce qu'on tient pendant un glisser. */
-export type CursorGrip = 'ingredient' | 'string' | 'card' | 'flask';
+export type CursorGrip = 'ingredient' | 'string' | 'card' | 'flask' | 'gauge';
 /** Note manuscrite portée par le curseur (ou par la pastille fantôme au toucher). */
 export type CursorNote = 'recipe' | 'balloon' | 'cards';
 

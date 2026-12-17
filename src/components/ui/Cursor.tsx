@@ -149,6 +149,7 @@ export function Cursor() {
       const state = useCursor.getState();
       if (state.grip === 'ingredient') return state.dropOver ? 'verser' : 'glisser';
       if (state.grip === 'flask') return cursorRuntime.shaking ? 'secouer' : 'attraper';
+      if (state.grip === 'gauge') return 'glisser';
       if (state.grip) return 'attraper';
       if (hover.verb) return hover.verb;
       if (hover.magnet) return 'link';
@@ -277,6 +278,11 @@ export function Cursor() {
         }
       }
 
+      // Pastille gardée dans l'écran (jauge collée au bord droit) : trop près du bord, elle passe à gauche
+      // du pointeur (le point tenu reste visible)
+      const edge = pillWidth / 2 + 6;
+      if (pillWidth > 56 && target.x > window.innerWidth - edge) target.x = pointer.x - pillWidth / 2 - 14;
+      target.x = Math.min(Math.max(target.x, edge), window.innerWidth - edge);
       const k = reduced ? 1 : 0.22;
       current.x += (target.x - current.x) * k;
       current.y += (target.y - current.y) * k;
