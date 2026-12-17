@@ -550,9 +550,26 @@ export const TUNING_DEFAULTS = {
     /** A : fondu après le dernier défilement (s). */
     linger: 1.2,
   },
+  /**
+   * Entrée en scène (2026-12-17) : une fois chargée, la fiole (déjà pleine) tombe du haut de l'écran, rebondit à
+   * sa place puis reprend sa flottaison ; le liquide ballotte et bouillonne à l'impact.
+   */
   intro: {
-    /** Durée de l'entrée en scène (montée de la fiole puis remplissage). */
-    duration: 2.6,
+    /**
+     * Attente après le début du fondu du canvas (s) : la chute visible commence après les premières images, que
+     * le GPU rattrape (à-coups de 100 à 300 ms dans la demi-seconde qui suit, fiole encore hors champ).
+     */
+    delay: 0.6,
+    /** Gravité (unités de la scène / s²) : environ 0,7 s de chute en paysage. */
+    gravity: 11,
+    /** Restitution du rebond (part de la vitesse gardée) ; sous `settle` (unités / s), elle se pose. */
+    bounce: 0.3,
+    settle: 0.7,
+    /** Inclinaison au départ (rad, côté tiré au sort) : le culbuto la redresse en tombant, avec dépassement. */
+    tilt: 0.3,
+    /** À l'impact : ballottement du liquide, secousse de la caméra (unités de la scène). */
+    slosh: 1.4,
+    shake: 0.02,
   },
   words: {
     /** Profondeur du plan des mots (derrière le ballon). */

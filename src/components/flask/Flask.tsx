@@ -1,7 +1,7 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import gsap from 'gsap';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { shakeCamera } from '@/components/canvas/fxRuntime';
 import { flaskScreen, viewRuntime } from '@/components/canvas/viewRuntime';
 import { MANIFESTO_SPAN } from '@/components/words/wordTimeline';
 import { mix, organicNoise } from '@/lib/math';
@@ -29,7 +29,6 @@ import { Vapor } from './Vapor';
 const BBOX_CENTER_Y = (FLASK.topY + FLASK.bottomY) / 2;
 const EMPTY_LEVEL = -FLASK.ball.innerRadius * 0.93;
 
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 const projected = new THREE.Vector3();
 /** Projette un point monde en px CSS (origine en haut à gauche). */
@@ -89,35 +88,41 @@ const hit = new THREE.Vector3();
 const neckDir = new THREE.Vector3();
 const inverse = new THREE.Quaternion();
 
-/** Entrée en scène, une fois le modèle chargé et les shaders compilés. */
+/** Marge au-dessus du cadre : la fiole attend entièrement hors champ avant de tomber (unités de la scène). */
+const FALL_MARGIN = 0.3;
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const keepDrawn = (object: THREE.Object3D) => {
+  object.frustumCulled = false;
+};
+
+/**
+ * Entrée en scène, une fois le modèle chargé et les shaders compilés : la fiole, déjà pleine, est lâchée
+ * au-dessus de l'écran (chute et rebonds pilotés par Flask à chaque image). Mouvement réduit : posée d'emblée.
+ */
 function useIntro() {
   useEffect(() => {
-    let timeline: gsap.core.Timeline | null = null;
     const start = () => {
-      const { reducedMotion } = useLab.getState();
-      const duration = useTuning.getState().intro.duration;
-      if (reducedMotion) {
+      flaskRuntime.introFill = 1;
+      if (useLab.getState().reducedMotion) {
         flaskRuntime.intro = 1;
-        flaskRuntime.introFill = 1;
+        flaskRuntime.fall.active = false;
+        flaskRuntime.fall.height = 0;
         useLab.setState({ introDone: true });
         return;
       }
-      timeline = gsap.timeline({ onComplete: () => useLab.setState({ introDone: true }) });
-      timeline.to(flaskRuntime, { intro: 1, duration: duration * 0.55, ease: 'power3.out' }, 0);
-      timeline.to(flaskRuntime, { introFill: 1, duration: duration * 0.6, ease: 'power2.inOut' }, duration * 0.3);
-      timeline.call(() => useLab.getState().burst(), [], duration * 0.75);
+      const fall = flaskRuntime.fall;
+      fall.active = true;
+      fall.wait = useTuning.getState().intro.delay;
+      fall.velocity = 0;
+      fall.landed = false;
     };
     if (useLab.getState().ready) start();
-    const unsubscribe = useLab.subscribe(
+    return useLab.subscribe(
       (s) => s.ready,
       (ready) => {
         if (ready) start();
       },
     );
-    return () => {
-      unsubscribe();
-      timeline?.kill();
-    };
   }, []);
 }
 
@@ -317,7 +322,60 @@ export function Flask() {
     s.scroll = THREE.MathUtils.damp(s.scroll, scrollLean, 5, dt);
     flaskRuntime.tiltVelocity.y += (s.scroll - previousScroll) * 1.6;
 
-    const intro = easeOutCubic(flaskRuntime.intro);
+    // Entrée en scène : elle attend au-dessus du cadre, puis tombe (gravité) et rebondit à sa place
+    const fall = flaskRuntime.fall;
+    if (flaskRuntime.intro < 1 && moving) {
+      // Dessinée même hors champ : son premier rendu (variantes de shaders du pilote, ≈ 300 ms) se fait
+      // pendant que le canvas est encore caché, pas quand elle entre dans le cadre
+      group.traverse(keepDrawn);
+      const it = tuning.intro;
+      const top = viewRuntime.targetY + viewRuntime.distance * viewRuntime.tanHalfFov;
+      if (!fall.active || fall.wait > 0) {
+        fall.from = Math.max(top + BBOX_CENTER_Y - FLASK.bottomY + FALL_MARGIN, 0.5);
+        fall.height = fall.from;
+        if (fall.active) {
+          fall.wait -= dt;
+          // Lâchée penchée : le culbuto la redresse en tombant, avec dépassement
+          if (fall.wait <= 0) {
+            body.rotation.setFromAxisAngle(Z_AXIS, (Math.random() < 0.5 ? -1 : 1) * it.tilt);
+            body.angular.set(0, 0, 0);
+          }
+        }
+      } else {
+        fall.velocity -= it.gravity * dt;
+        fall.height += fall.velocity * dt;
+        if (fall.height <= 0) {
+          fall.height = 0;
+          const speed = -fall.velocity;
+          if (speed > it.settle) {
+            // Impact : le liquide ballotte, la fiole vacille ; au premier, bouillonnement et secousse
+            const k = Math.min(speed / Math.sqrt(2 * it.gravity * fall.from), 1);
+            const angle = Math.random() * Math.PI * 2;
+            flaskRuntime.splash = Math.max(flaskRuntime.splash, k);
+            flaskRuntime.tiltVelocity.x += Math.cos(angle) * w.clickImpulse * it.slosh * k;
+            flaskRuntime.tiltVelocity.y += Math.sin(angle) * w.clickImpulse * it.slosh * k * 0.6;
+            kickFlaskBody(body, tuning.physics.impulse * k);
+            if (!fall.landed) {
+              fall.landed = true;
+              lab.burst();
+              shakeCamera(it.shake * k, 0.45);
+            }
+            fall.velocity = speed * it.bounce;
+          } else {
+            fall.velocity = 0;
+            fall.active = false;
+            fall.landed = true;
+          }
+        }
+      }
+      // Progression : part de la hauteur parcourue (ombre au sol) ; 1 une fois posée
+      if (fall.active) flaskRuntime.intro = Math.min(1 - fall.height / fall.from, 0.999);
+      else if (fall.landed) {
+        flaskRuntime.intro = 1;
+        useLab.setState({ introDone: true });
+      }
+    }
+    const drop = moving ? fall.height : 0;
     // Brisée (T1) : éclats et gerbe prennent le relais ; elle se reconstitue en remontant
     group.visible = !flaskRuntime.broken;
     // Surchauffe : tremblement nerveux, de plus en plus fort
@@ -327,11 +385,11 @@ export function Flask() {
     // Pose de flottaison, puis le corps rigide par-dessus (saisie, ressorts, culbuto)
     // Penchée pour verser, elle se soulève : le pivot bas ne fait plus plonger le col vers le sol
     const pourLift = tuning.physics.pourLift * smoothstep(0.7, 1.5, body.tilt);
-    base.set(drift + shiverX, bob - (1 - intro) * 0.6 + shiverY + pourLift, 0);
+    base.set(drift + shiverX, bob + drop + shiverY + pourLift, 0);
     baseEuler.set(
-      -s.look.y * look * 0.45 + (1 - intro) * 0.2 + s.scroll * 0.14,
+      -s.look.y * look * 0.45 + s.scroll * 0.14,
       s.look.x * look,
-      sway - s.look.x * look * 0.4 + (1 - intro) * -0.12 + Math.sin(t * 71 + 0.9) * tremble * 1.6,
+      sway - s.look.x * look * 0.4 + Math.sin(t * 71 + 0.9) * tremble * 1.6,
     );
     baseQuat.setFromEuler(baseEuler);
     const physics = tuning.physics;
@@ -408,7 +466,8 @@ export function Flask() {
     const scale = GRADUATION_SCALE;
     const level = gauge ? scale.min + scale.pitch * scale.marks * progress : lab.fillLevel;
     const fillTarget = mix(EMPTY_LEVEL, level, flaskRuntime.introFill);
-    flaskRuntime.fill = THREE.MathUtils.damp(flaskRuntime.fill, fillTarget, 2.2, dt);
+    // Pleine dès la chute (pas de remplissage à vue pendant qu'elle tombe)
+    flaskRuntime.fill = flaskRuntime.intro < 1 ? fillTarget : THREE.MathUtils.damp(flaskRuntime.fill, fillTarget, 2.2, dt);
     // Volume : celui du niveau du parcours (fiole droite), moins le liquide répandu. Une nouvelle cible
     // (formule, mot, recette), ou la fiole redressée un moment, le rendent
     const pourTuning = tuning.pour;

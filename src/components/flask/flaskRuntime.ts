@@ -72,9 +72,23 @@ export const flaskRuntime = {
   reaction: 0,
   /** Hauteur de la fiole au-dessus de sa position de repos (ombre au sol). */
   lift: 0,
-  /** Entrée en scène : apparition de la fiole puis remplissage (0 → 1, animés par GSAP). */
+  /**
+   * Entrée en scène : progression de la chute (0 → 1, part de la hauteur parcourue ; 1 = posée) et remplissage
+   * (déjà plein à la chute). La chute elle-même vit dans `fall` (pilotée par Flask à chaque image).
+   */
   intro: 0,
   introFill: 0,
+  fall: {
+    /** Lancée (scène prête) ; tant qu'elle ne l'est pas, la fiole attend au-dessus de l'écran. */
+    active: false,
+    /** Attente restante avant de lâcher (s), hauteur au-dessus de la pose et vitesse (unités de la scène). */
+    wait: 0,
+    height: 0,
+    velocity: 0,
+    /** Hauteur de départ (juste au-dessus du cadre, recalculée tant qu'elle attend) et premier impact passé. */
+    from: 0,
+    landed: false,
+  },
   /** Tenue à la souris (étape E). */
   grabbed: false,
   /** « Presque tomber » (0 → 1) : vacillement, élan du liquide vers le col. */
