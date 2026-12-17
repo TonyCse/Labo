@@ -19,7 +19,7 @@ import { preloadFlaskModel } from '@/components/flask/FlaskModel';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
 import { lowerTier } from '@/lib/quality';
 import { useLab } from '@/store/useLab';
-import { Controllers, LoadingBridge, SceneReady } from './Controllers';
+import { Controllers, SceneReady } from './Controllers';
 import { Effects } from './Effects';
 import { Stage } from './Stage';
 
@@ -66,7 +66,6 @@ export default function Experience() {
         <Controllers />
         <SceneReady />
       </Suspense>
-      <LoadingBridge />
       <Effects />
       {debug && (
         <Suspense fallback={null}>

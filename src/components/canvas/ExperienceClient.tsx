@@ -40,6 +40,8 @@ export function ExperienceClient() {
   const webgl = useSyncExternalStore(noopSubscribe, getWebGLSupport, () => null);
   const reducedMotion = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
   const debug = useLab((s) => s.debug);
+  // Scène prête (modèle chargé, shaders compilés) : le canvas paraît en fondu, la fiole entre en scène
+  const ready = useLab((s) => s.ready);
 
   // Réglages d'environnement poussés dans le store (lus en transient dans le canvas)
   useEffect(() => {
@@ -60,8 +62,8 @@ export function ExperienceClient() {
   useEffect(() => {
     if (webgl === null) return;
     useLab.setState({ webgl });
-    // Sans WebGL : le loader n'a rien à attendre
-    if (webgl === false) useLab.setState({ ready: true, introDone: true, loadProgress: 100 });
+    // Sans WebGL : rien à attendre
+    if (webgl === false) useLab.setState({ ready: true, introDone: true });
   }, [webgl]);
 
   return (
@@ -69,7 +71,11 @@ export function ExperienceClient() {
       {webgl === false ? (
         <StaticFallback />
       ) : (
-        <div className="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
+        <div
+          className="pointer-events-none fixed inset-0 -z-10 transition-opacity duration-700 ease-out"
+          style={{ opacity: ready ? 1 : 0 }}
+          aria-hidden="true"
+        >
           {webgl && <Experience />}
         </div>
       )}

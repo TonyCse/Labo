@@ -27,8 +27,6 @@ export interface LabState {
   debug: boolean;
   /** WebGL2 disponible (null tant que le test n'a pas eu lieu). */
   webgl: boolean | null;
-  /** Progression du chargement (0–100), relayée depuis le canvas. */
-  loadProgress: number;
   /** Modèle chargé et shaders compilés. */
   ready: boolean;
   /** Entrée en scène de la fiole terminée. */
@@ -130,7 +128,6 @@ export const useLab = create<Lab>()(
     reducedMotion: false,
     debug: false,
     webgl: null,
-    loadProgress: 0,
     ready: false,
     introDone: false,
     hovered: false,

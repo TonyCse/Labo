@@ -1,4 +1,3 @@
-import { useProgress } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import gsap from 'gsap';
 import { useEffect, useRef } from 'react';
@@ -156,15 +155,6 @@ function SpaceController() {
   return null;
 }
 
-/** Relaie la progression du chargement (drei) vers le loader DOM, sans importer three côté DOM. */
-export function LoadingBridge() {
-  const progress = useProgress((s) => s.progress);
-  useEffect(() => {
-    useLab.setState({ loadProgress: progress });
-  }, [progress]);
-  return null;
-}
-
 /** Monté une fois tout chargé : précompile les shaders puis signale que la scène est prête. */
 /**
  * Précompile les shaders de la scène. Contenus cachés au départ (bris, fumée, tunnel, variante du
@@ -211,10 +201,10 @@ export function SceneReady() {
       .catch(() => undefined)
       .then(() => {
         if (cancelled) return;
-        // Deux frames de marge : les FBO et la caméra sont en place avant le fondu du loader
+        // Deux frames de marge : les FBO et la caméra sont en place avant le fondu du canvas
         frame = requestAnimationFrame(() => {
           frame = requestAnimationFrame(() => {
-            if (!cancelled) useLab.setState({ ready: true, loadProgress: 100 });
+            if (!cancelled) useLab.setState({ ready: true });
           });
         });
       });

@@ -6,7 +6,6 @@ import { Cursor } from '@/components/ui/Cursor';
 import { CursorGhost } from '@/components/ui/CursorGhost';
 import { GlassFilters } from '@/components/ui/GlassFilters';
 import { Header } from '@/components/ui/Header';
-import { Loader } from '@/components/ui/Loader';
 import { Providers } from '@/components/ui/Providers';
 import { ScrollGauge } from '@/components/ui/ScrollGauge';
 import { SmoothScroll } from '@/components/ui/SmoothScroll';
@@ -29,9 +28,6 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="fr" suppressHydrationWarning>
       <body>
-        <noscript>
-          <style>{'.lab-loader{display:none!important}'}</style>
-        </noscript>
         <Providers>
           <a
             href="#contenu"
@@ -47,7 +43,6 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
           <Cursor />
           <CursorGhost />
           <ScrollGauge />
-          <Loader />
         </Providers>
       </body>
     </html>
