@@ -57,9 +57,18 @@ export const BALLOON_DEFAULTS = {
   roughness: 0.16,
   roughNoise: 0.14,
   sheen: 0.55,
+  /**
+   * Vernis et reflets du studio (fenêtres, drapeaux) sur le latex : allégés le 2026-12-17 (« trop de reflets
+   * de fenêtre ») ; `envReflect` dose toute la réflexion d'environnement (vernis compris).
+   */
+  clearcoat: 0.5,
+  envReflect: 0.45,
   clearcoatRoughness: 0.03,
-  /** Fenêtre à carreaux reflétée en haut à gauche (vernis), intensité. */
-  window: 1.6,
+  /**
+   * Fenêtre à carreaux calculée dans le shader (vernis), intensité ; vue surtout sur la paroi du fond, en
+   * bas à droite. Elle sature vite (émissive) : au-delà de 0,5, à peine plus visible.
+   */
+  window: 0.1,
   rim: 0.45,
   /** Part de couleur propre (évite un rose terne sous l'éclairage studio). */
   selfLight: 0.04,

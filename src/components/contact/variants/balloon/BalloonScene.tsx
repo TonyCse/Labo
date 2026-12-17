@@ -610,7 +610,13 @@ export default function BalloonScene() {
       latexMaterial.attenuationColor.set(t.attenuationColor);
       latexMaterial.sheen = t.sheen;
       latexMaterial.clearcoatRoughness = t.clearcoatRoughness;
-      lu.uSilhouette.value = reduced ? 0 : smoothstep(sizeK, 0.42, 0.95) * 0.7;
+      latexMaterial.clearcoat = t.clearcoat;
+      // Reflets du studio dosés : avec l'environnement de la scène seul, three impose son intensité
+      // (`scene.environmentIntensity`) et ignore celle du matériau ; d'où la cubemap posée sur le latex
+      latexMaterial.envMap = state.scene.environment;
+      latexMaterial.envMapIntensity = t.envReflect * state.scene.environmentIntensity;
+      // Silhouettes discrètes : depuis que les reflets du studio sont dosés, le latex ne les voile plus autant
+      lu.uSilhouette.value = reduced ? 0 : smoothstep(sizeK, 0.42, 0.95) * 0.5;
       const cardsInside = lu.uCards.value;
       for (let i = 0; i < SILHOUETTES; i++) {
         const seed = (i + 1) * 0.618;
