@@ -103,13 +103,13 @@ export type RecipeIngredientId = (typeof RECIPE_INGREDIENTS)[number]['id'];
  * à laquelle la caméra passe le mot, `note` sa légende. Lettres latines uniquement.
  */
 export const TUNNEL_WORDS = [
-  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', at: 3.45 },
-  { text: 'Identité', note: 'Logo, typographie, couleurs', at: 4.0 },
-  { text: 'Sites web', note: 'Expériences immersives', at: 4.55 },
-  { text: 'Motion', note: 'Animation, vidéo, 3D', at: 5.1 },
-  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', at: 5.65 },
-  { text: 'Contenus', note: 'Photo, rédaction, podcasts', at: 6.2 },
-  { text: 'Événements', note: 'Lancements, scénographie', at: 6.75 },
+  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', at: 3.9 },
+  { text: 'Identité', note: 'Logo, typographie, couleurs', at: 4.45 },
+  { text: 'Sites web', note: 'Expériences immersives', at: 5.0 },
+  { text: 'Motion', note: 'Animation, vidéo, 3D', at: 5.55 },
+  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', at: 6.1 },
+  { text: 'Contenus', note: 'Photo, rédaction, podcasts', at: 6.65 },
+  { text: 'Événements', note: 'Lancements, scénographie', at: 7.2 },
 ] as const;
 
 /** Sujets proposés par le formulaire de contact (scène 5) : les métiers croisés dans le tunnel. */
@@ -119,7 +119,7 @@ export const CONTACT_TOPICS: readonly string[] = [...TUNNEL_WORDS.map((word) => 
  * Hauteur de la section du tunnel (vh) : la transition T1 (la fiole éclate, la fumée noircit puis
  * s'ouvre sur le tunnel), puis la traversée épinglée.
  */
-export const TUNNEL_VH = 770;
+export const TUNNEL_VH = 815;
 
 /**
  * Hauteur de la section du nouvel univers (scène 5, vh) : un écran d'arrivée (passage de la

@@ -11,7 +11,7 @@ import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { galaxyView } from './galaxyView';
 import { STAR_FS, STAR_VS, starColor } from './starShader';
-import { smoothstep } from './tunnelTimeline';
+import { milkyWayFactor, T1_END } from './tunnelTimeline';
 
 // Ciel de la galaxie (étape F) : bleu nuit profond, Voie lactée procédurale en diagonale (bruit fbm sur
 // la sphère : nuages d'étoiles, bandes de poussière sombres, bulbe plus clair), étoiles lointaines à
@@ -206,7 +206,7 @@ export function GalaxySky() {
     u.uAmount.value = space;
     // T1 : la Voie lactée se lève avec l'ouverture du trou (après les premières étoiles)
     const progress = scrollRuntime.tunnel;
-    u.uBand.value = t.milkyWay * (progress > 0 && progress < 2.6 ? smoothstep(progress, 1.3, 2.3) : 1);
+    u.uBand.value = t.milkyWay * (progress > 0 && progress < T1_END + 0.25 ? milkyWayFactor(progress) : 1);
 
     const st = starUniforms;
     st.uTime.value += reduced ? 0 : Math.min(delta, 1 / 30);

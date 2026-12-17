@@ -13,6 +13,7 @@ import {
   smokeThinFactor,
   smoothstep,
   T1_END,
+  veilLiftFactor,
 } from '@/components/tunnel/tunnelTimeline';
 import { PALETTE, QUALITY_PRESETS } from '@/config/experience';
 import { mix } from '@/lib/math';
@@ -287,7 +288,7 @@ export function ShatterSmoke() {
     fxRuntime.smoke = Math.max(cover, smokeDarkFactor(p)) * (1 - hole);
 
     if (reduced) {
-      uniforms.uVeil.value = cover * (1 - smoothstep(p, 1.3, 2.0));
+      uniforms.uVeil.value = cover * (1 - veilLiftFactor(p));
       return;
     }
     uniforms.uVeil.value = -1;

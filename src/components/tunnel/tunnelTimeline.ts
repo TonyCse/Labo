@@ -7,7 +7,8 @@ import { TUNNEL_VH } from '@/config/experience';
 //
 // T1 (la fiole éclate) occupe le début de la section : surchauffe, bris (éclats et gerbe de liquide
 // rejoués au défilement), fumée blanc-gris qui noircit et gonfle jusqu'à couvrir l'écran, nuit posée
-// sous la fumée, étoiles qui s'allument une à une, puis trou tourbillonnant qui s'ouvre sur le tunnel.
+// sous la fumée, étoiles qui s'allument une à une, une pause dans la nuit étoilée (`T1_PAUSE`), puis
+// trou tourbillonnant qui s'ouvre sur le tunnel.
 
 export const TUNNEL_END = TUNNEL_VH / 100;
 
@@ -17,12 +18,19 @@ export const SHATTER_AT = 0.05;
 const SHARD_SPAN = 1.05;
 /** Mouvement réduit : la fiole disparaît sous le voile noir (couvrant) au lieu d'éclater. */
 export const REDUCED_BREAK_AT = 0.95;
-/** Arrivée du cran depuis la recette : fumée noire, les étoiles percent, le trou s'amorce au centre. */
+/** Arrivée du cran depuis la recette : fumée noire amincie, les étoiles percent (le trou attend). */
 export const T1_LAND = 1.5;
+/**
+ * Pause (écrans) entre la fumée et le début du tunnel : tout ce qui suit (trou, anneaux, Voie lactée,
+ * traversée, mots) est décalé d'autant, la section aussi (`TUNNEL_VH`, `TUNNEL_WORDS[].at`).
+ */
+export const T1_PAUSE = 0.45;
+/** Le trou tourbillonnant commence à s'ouvrir (après l'arrivée du cran et la pause). */
+export const HOLE_AT = 1.35 + T1_PAUSE;
 /** Fin de T1 : la fumée s'est retirée, on est à l'entrée du tunnel. */
-export const T1_END = 2.35;
+export const T1_END = 2.35 + T1_PAUSE;
 /** La traversée commence pendant que la fumée s'ouvre : on est aspiré dans le tunnel. */
-export const TRAVEL_START = 1.7;
+export const TRAVEL_START = 1.7 + T1_PAUSE;
 
 export function smoothstep(x: number, edge0: number, edge1: number): number {
   const t = Math.min(Math.max((x - edge0) / (edge1 - edge0), 0), 1);
@@ -47,7 +55,7 @@ export const smokeCoverFactor = (progress: number) => smoothstep(progress, 0.38,
 /** Dans le noir, la fumée s'amincit par endroits : les étoiles percent. */
 export const smokeThinFactor = (progress: number) => smoothstep(progress, 1.12, 1.5);
 /** Trou tourbillonnant qui s'ouvre depuis le centre et emporte la fumée. */
-export const smokeHoleFactor = (progress: number) => smoothstep(progress, 1.35, T1_END);
+export const smokeHoleFactor = (progress: number) => smoothstep(progress, HOLE_AT, T1_END);
 
 /** Bascule vers l'espace (ciel nocturne, bloom), posée sous la fumée totale. */
 export const spaceFactor = (progress: number) => smoothstep(progress, 1.04, 1.2);
@@ -56,7 +64,13 @@ export const spaceFactor = (progress: number) => smoothstep(progress, 1.04, 1.2)
 export const starsFactor = (progress: number) => smoothstep(progress, 1.12, 1.95);
 
 /** Le tunnel émerge : arches allumées en cascade de l'avant vers le fond. */
-export const ringsFactor = (progress: number) => smoothstep(progress, 1.4, 2.45);
+export const ringsFactor = (progress: number) => smoothstep(progress, HOLE_AT + 0.05, T1_END + 0.1);
+
+/** La Voie lactée se lève avec l'ouverture du trou (après les premières étoiles). */
+export const milkyWayFactor = (progress: number) => smoothstep(progress, HOLE_AT - 0.05, T1_END - 0.05);
+
+/** Mouvement réduit : le voile noir se lève à l'ouverture du tunnel. */
+export const veilLiftFactor = (progress: number) => smoothstep(progress, HOLE_AT - 0.05, HOLE_AT + 0.65);
 
 /** Distance parcourue (en écrans de défilement) depuis le début de la traversée. */
 export const travelScreens = (progress: number) => Math.max(progress - TRAVEL_START, 0);

@@ -4,7 +4,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
 import { tunnelRuntime } from '@/components/tunnel/tunnelRuntime';
-import { SHATTER_AT, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
+import { SHATTER_AT, T1_PAUSE, TUNNEL_END } from '@/components/tunnel/tunnelTimeline';
 import { RECIPE_INGREDIENTS, TUNNEL_VH, TUNNEL_WORDS } from '@/config/experience';
 import { seededRandom } from '@/lib/math';
 import { registerScrollPlugins, scrollRuntime } from '@/lib/scroll';
@@ -55,8 +55,8 @@ function condenseTimeline(word: HTMLElement, seed: number) {
   return timeline;
 }
 
-/** Fin de la fumée de T1 (écrans) : les textes du tunnel paraissent. */
-const SMOKE_STAGE_END = 1.75;
+/** Fin de la fumée de T1 (écrans), pause comprise : les textes du tunnel paraissent. */
+const SMOKE_STAGE_END = 1.75 + T1_PAUSE;
 
 type Stage = 'smoke' | 'intro' | 'travel' | 'end';
 
