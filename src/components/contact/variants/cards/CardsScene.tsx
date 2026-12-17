@@ -25,6 +25,7 @@ import {
   EXTRA_COUNT,
   extraCell,
   loadCardFont,
+  loadCardImages,
 } from './cardFaces';
 import { CARD_BREAK, CARD_LETTERS } from './cards.config';
 import { cardsRuntime, resetCardsRuntime } from './cardsState';
@@ -47,6 +48,8 @@ import {
 const LETTERS = CARD_LETTERS.length;
 const HALF_W = 0.5;
 const HALF_H = 0.5 / CARD_ASPECT;
+/** Demi-diagonale d'une carte, en largeurs (sphère englobante). */
+const HALF_DIAGONAL = Math.hypot(HALF_W, HALF_H);
 const FLIP_TIME = 0.85;
 /** Écart entre deux échos d'une carte, en échantillons (un toutes les 35 ms). */
 const TRAIL_STEP = 3;
@@ -405,8 +408,8 @@ function separate(cards: Card[], stiffness: number, decay: number) {
         const wb = B.pose.width;
         sepDelta.subVectors(B.pose.pos, A.pose.pos);
         const distance = sepDelta.length();
-        // Sphères englobantes (demi-diagonale 0,87 largeur) : loin, rien à faire
-        if (distance >= (wa + wb) * (0.87 + SEPARATION_MARGIN)) continue;
+        // Sphères englobantes : loin, rien à faire
+        if (distance >= (wa + wb) * (HALF_DIAGONAL + SEPARATION_MARGIN)) continue;
         sepDepth = Infinity;
         if (distance > 1e-5) overlapAlong(A, B, sepAxis.copy(sepDelta).divideScalar(distance));
         else sepBest.set(0, 0, a % 2 ? 1 : -1);
@@ -447,7 +450,7 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
 
   const root = useRef<THREE.Group>(null);
 
-  // Atlas des faces : dessiné une fois la police display chargée
+  // Atlas des faces : redessiné une fois la police display et les images du jeu chargées
   const atlas = useMemo(() => {
     const canvas = document.createElement('canvas');
     const inkCanvas = document.createElement('canvas');
@@ -460,25 +463,11 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       texture.anisotropy = gl.capabilities.getMaxAnisotropy();
       return texture;
     };
-    return { canvas, inkCanvas, texture: make(canvas, true), ink: make(inkCanvas, false) };
+    // Relief du dos : normale plate en attendant l'image du modèle
+    const flatNormal = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+    flatNormal.needsUpdate = true;
+    return { canvas, inkCanvas, texture: make(canvas, true), ink: make(inkCanvas, false), flatNormal };
   }, [preset.cardsCell, gl]);
-  useEffect(() => {
-    let cancelled = false;
-    void loadCardFont().then(() => {
-      if (cancelled) return;
-      drawAtlas(atlas.canvas, preset.cardsCell, atlas.inkCanvas);
-      atlas.texture.needsUpdate = true;
-      atlas.ink.needsUpdate = true;
-      // Envoi au GPU tout de suite (mipmaps compris), pas à l'éclatement du ballon : 50 ms d'image
-      gl.initTexture(atlas.texture);
-      gl.initTexture(atlas.ink);
-    });
-    return () => {
-      cancelled = true;
-      atlas.texture.dispose();
-      atlas.ink.dispose();
-    };
-  }, [atlas, preset.cardsCell, gl]);
 
   const uniforms = useMemo(
     () => ({
@@ -487,6 +476,8 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       uThick: { value: 0.006 },
       uAtlas: { value: atlas.texture as THREE.Texture },
       uInk: { value: atlas.ink as THREE.Texture },
+      uBackNormal: { value: atlas.flatNormal as THREE.Texture },
+      uBackRelief: { value: 0.6 },
       uGrid: { value: new THREE.Vector2(ATLAS_COLUMNS, ATLAS_ROWS) },
       uTexel: { value: new THREE.Vector2(1.5 / atlas.canvas.width, 1.5 / atlas.canvas.height) },
       uBackCell: { value: BACK_CELL },
@@ -500,10 +491,43 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
       uInkRough: { value: 0.82 },
       uVarnish: { value: 0.35 },
       uSelfLight: { value: 0.2 },
-      uEdgeColor: { value: new THREE.Color('#F3F1EA') },
+      uEdgeColor: { value: new THREE.Color('#1F0D7B') },
     }),
     [atlas],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    let backNormal: THREE.Texture | null = null;
+    void Promise.all([loadCardFont(), loadCardImages()]).then(([, images]) => {
+      if (cancelled) return;
+      drawAtlas(atlas.canvas, preset.cardsCell, atlas.inkCanvas, images);
+      atlas.texture.needsUpdate = true;
+      atlas.ink.needsUpdate = true;
+      // Envoi au GPU tout de suite (mipmaps compris), pas à l'éclatement du ballon : 50 ms d'image
+      gl.initTexture(atlas.texture);
+      gl.initTexture(atlas.ink);
+      if (images.backNormal) {
+        // Lue telle quelle (v vers le bas, comme le glTF) : pas de retournement
+        backNormal = new THREE.Texture(images.backNormal);
+        backNormal.flipY = false;
+        backNormal.colorSpace = THREE.NoColorSpace;
+        backNormal.generateMipmaps = true;
+        backNormal.minFilter = THREE.LinearMipmapLinearFilter;
+        backNormal.anisotropy = gl.capabilities.getMaxAnisotropy();
+        backNormal.needsUpdate = true;
+        uniforms.uBackNormal.value = backNormal;
+        gl.initTexture(backNormal);
+      }
+    });
+    return () => {
+      cancelled = true;
+      atlas.texture.dispose();
+      atlas.ink.dispose();
+      atlas.flatNormal.dispose();
+      backNormal?.dispose();
+    };
+  }, [atlas, uniforms, preset.cardsCell, gl]);
 
   // Cartes : lettres + figurantes ; échos (traînées) ; empreintes de la cascade ; confettis
   const extras = preset.cardsExtras;
@@ -914,6 +938,8 @@ export default function CardsScene({ events, revealForm }: Pick<StageProps, 'eve
     uniforms.uInkRough.value = t.inkRough;
     uniforms.uVarnish.value = t.varnish;
     uniforms.uSelfLight.value = t.selfLight;
+    uniforms.uBackRelief.value = t.backRelief;
+    uniforms.uEdgeColor.value.set(t.edge);
 
     const { aspect, tanHalfFov, distance, targetY } = viewRuntime;
     const halfH = distance * tanHalfFov;

@@ -14,7 +14,7 @@ import { useLab } from '@/store/useLab';
 import { useTuning } from '@/store/useTuning';
 import { useContactForm } from '../../formReveal';
 import type { StageProps } from '../types';
-import { CARD_ASPECT, drawCardFace, loadCardFont } from './cardFaces';
+import { CARD_ASPECT, CARD_RADIUS, drawCardFace, loadCardFont, loadCardImages, type CardImages } from './cardFaces';
 import { CARD_BREAK, CARD_LETTERS, CARDS_STAGE_VH } from './cards.config';
 import { cardsRuntime, type RestMode } from './cardsState';
 
@@ -223,18 +223,18 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
     if (webgl !== false || !root) return;
     let cancelled = false;
     const canvases = [...root.querySelectorAll('canvas')];
-    const draw = () => {
+    const draw = (images?: CardImages) => {
       canvases.forEach((canvas, index) => {
         const w = 240;
         const h = Math.round(w / CARD_ASPECT);
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
-        if (ctx) drawCardFace(ctx, { kind: 'letter', index }, w, h);
+        if (ctx) drawCardFace(ctx, { kind: 'letter', index }, w, h, images);
       });
     };
     draw();
-    void loadCardFont().then(() => !cancelled && draw());
+    void Promise.all([loadCardFont(), loadCardImages()]).then(([, images]) => !cancelled && draw(images));
     const state = { x: window.innerWidth / 2, y: window.innerHeight * 0.46, h: 0, o: 0 };
     const tick = () => {
       const vw = window.innerWidth;
@@ -346,7 +346,13 @@ export default function CardsSection({ revealForm, reducedMotion }: Pick<StagePr
       {/* Hors du conteneur épinglé : posés sur l'écran, au-dessus du canvas */}
       <svg ref={impacts} className="cards-impacts" aria-hidden="true" />
       {webgl === false && (
-        <div ref={fallback} className="cards-fallback" aria-hidden="true" data-lines="false">
+        <div
+          ref={fallback}
+          className="cards-fallback"
+          aria-hidden="true"
+          data-lines="false"
+          style={{ '--card-aspect': CARD_ASPECT, '--card-radius': CARD_RADIUS } as CSSProperties}
+        >
           {CARD_LETTERS.map((_, index) => (
             <Fragment key={index}>
               {index === CARD_BREAK && <span className="cards-fallback__break" />}

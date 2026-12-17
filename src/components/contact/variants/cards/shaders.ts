@@ -1,7 +1,8 @@
 // Shaders de la variante "cartes" (ASCII uniquement, regle du projet). Cartes instanciees, extension
-// CSM d'un MeshPhysicalMaterial : carton epais (deux faces et une tranche blanche), flexion papier,
+// CSM d'un MeshPhysicalMaterial : carton epais (deux faces et une tranche teintee), flexion papier,
 // ondulation en vol, coin corne, coins arrondis decoupes, faces lues dans un atlas (recto par instance,
-// verso commun), grain toile en relief, vernis leger, encre des lettres mate et un peu marbree.
+// verso commun, images du jeu "52-Card Deck"), relief du dos (carte de normales du modele), grain
+// toile en relief, vernis leger, encre des lettres mate et un peu marbree.
 
 export const CARD_VERTEX = /* glsl */ `
 attribute float aCell;
@@ -74,6 +75,8 @@ void main() {
 export const CARD_FRAGMENT = /* glsl */ `
 uniform sampler2D uAtlas;
 uniform sampler2D uInk;
+uniform sampler2D uBackNormal;
+uniform float uBackRelief;
 uniform vec2 uGrid;
 uniform vec2 uTexel;
 uniform float uBackCell;
@@ -142,6 +145,10 @@ void main() {
       base += ink * (mottle - 0.5) * 0.05;
     } else {
       ink = 0.0;
+      // Relief du dos : normales du modele (x vers +u, y vers +v de l'image source, v vers le bas ;
+      // lue sans retournement, v = uv.y comme sur le maillage d'origine). Au verso, +u = -x de la carte.
+      vec3 nb = texture2D(uBackNormal, uv, uBlur).xyz * 2.0 - 1.0;
+      bump += vec2(nb.x, -nb.y) / max(nb.z, 0.35) * uBackRelief;
     }
 
     // Grain toile (fini des cartes de jeu) : fines cotes croisees, estompees quand elles passent sous le pixel

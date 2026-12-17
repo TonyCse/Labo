@@ -754,29 +754,33 @@
     }
   }
 
-  /* Sans WebGL : le mot en cartes dessinées, centré puis rangé (position écrite par la scène DOM) */
+  /*
+   * Sans WebGL : le mot en cartes dessinées, centré puis rangé (position écrite par la scène DOM) ;
+   * proportions et coins des cartes du modèle (--card-aspect, --card-radius posés par CardsSection)
+   */
   .cards-fallback {
     --card-h: 0px;
+    --card-w: calc(var(--card-h) * var(--card-aspect, 0.561));
     position: fixed;
     left: 0;
     top: 0;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: calc(var(--card-h) * 0.12) calc(var(--card-h) * 0.0714);
-    width: calc(var(--card-h) * 5.43);
+    gap: calc(var(--card-h) * 0.12) calc(var(--card-w) * 0.1);
+    width: calc(var(--card-w) * 7.6);
     transform: translate(-50%, -50%);
     pointer-events: none;
   }
 
   .cards-fallback[data-lines='true'] {
-    width: calc(var(--card-h) * 3.1);
+    width: calc(var(--card-w) * 4.35);
   }
 
   .cards-fallback canvas {
-    width: calc(var(--card-h) * 0.714);
+    width: var(--card-w);
     height: var(--card-h);
-    border-radius: calc(var(--card-h) * 0.0536);
+    border-radius: calc(var(--card-w) * var(--card-radius, 0.074));
     box-shadow: 0 10px 24px -14px rgb(14 14 18 / 0.55);
   }
 

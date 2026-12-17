@@ -1,10 +1,11 @@
 // Variante « cartes » : réglages (exposés dans Leva en ?debug, dossier « cards »). Sans three :
 // importable par le DOM et par la config générale.
+import { CARD_MODEL } from './cards.constants';
 
 /** Hauteur de la scène (vh), sortie du tunnel comprise : 2 écrans de chorégraphie épinglée. */
 export const CARDS_STAGE_VH = 300;
 
-/** Le mot, une lettre par carte, imprimée sur une vraie carte (valeur et enseigne, maquette v2). */
+/** Le mot, une lettre par carte, imprimée sur une carte du jeu « 52-Card Deck » (maquette v2). */
 export const CARD_LETTERS = ['C', 'O', 'N', 'T', 'A', 'C', 'T'] as const;
 export type Suit = 'heart' | 'diamond' | 'spade' | 'club';
 export type Rank = 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K';
@@ -50,9 +51,12 @@ export const CARDS_DEFAULTS = {
    * par pixels entiers ou par à-coups, que les lettres démultiplient.
    */
   scrub: 9,
-  /** Mot : largeur occupée (part de l'écran), montée de la diagonale (par pas), inclinaison des cartes. */
+  /**
+   * Mot : largeur occupée (part de l'écran), hauteur des cartes au plus (part de l'écran : les cartes du
+   * modèle sont étroites, 0,56), montée de la diagonale (par pas), inclinaison des cartes.
+   */
   wordWidth: 0.9,
-  wordHeight: 0.34,
+  wordHeight: 0.42,
   rise: 0.34,
   tilt: 0.12,
   gap: 0.04,
@@ -76,8 +80,13 @@ export const CARDS_DEFAULTS = {
   /** Ombres douces : portée sur la carte voisine, tache au sol sous le mot. */
   shadow: 0.34,
   groundShadow: 0.24,
-  /** Carton : épaisseur (part de la largeur), grain toilé (relief, cotes par largeur), rugosités, vernis. */
-  thickness: 0.006,
+  /**
+   * Carton : épaisseur (part de la largeur, celle du modèle), couleur de la tranche (celle du modèle),
+   * relief du dos (carte de normales du modèle), grain toilé (relief, cotes par largeur), rugosités, vernis.
+   */
+  thickness: CARD_MODEL.thickness as number,
+  edge: CARD_MODEL.edgeColor as string,
+  backRelief: 0.6,
   linen: 0.12,
   linenScale: 150,
   paperRough: 0.42,

@@ -1,0 +1,12 @@
+Model Information:
+* title:	52-Card Deck
+* source:	https://sketchfab.com/3d-models/52-card-deck-dc2e1196295e45649d4471791ed23f5b
+* author:	Anthony Yanez (https://sketchfab.com/paulyanez)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+Changes (Labo):
+* faces, back, back normal map and proportions extracted by scripts/prepare-cards.mjs;
+* faces cropped of their grey outline, a letter of the word CONTACT printed over seven of them.
