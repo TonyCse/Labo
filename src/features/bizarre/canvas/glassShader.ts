@@ -55,6 +55,7 @@ uniform float uFocus;
 uniform float uFocusGap;
 uniform float uFocusWidth;
 uniform vec3 uFocusColor;
+uniform float uFade;
 varying vec2 vPx;
 
 // Pilule (stade) : distance signee au bord et direction sortante
@@ -82,7 +83,8 @@ void main() {
   vec2 fw = fwidth(px - shift);
   float aaRefract = max(max(fw.x, fw.y), aa);
 
-  vec3 color = backgroundColor(px, aa, 0.0);
+  vec3 base = backgroundColor(px, aa, 0.0);
+  vec3 color = base;
 
   // Ombre neutre, halo du coloris (plus fort sous le bouton), bande saturee sous le bord bas
   vec2 unused;
@@ -145,6 +147,8 @@ void main() {
   // Anneau de focus clavier
   float ring = smoothstep(uFocusGap - aa, uFocusGap, d) * (1.0 - smoothstep(uFocusGap + uFocusWidth, uFocusGap + uFocusWidth + aa, d));
   color = mix(color, uFocusColor, ring * uFocus);
+  // Fondu avec l'accroche quand la page quitte l'accueil
+  color = mix(base, color, uFade);
 
   gl_FragColor = vec4(toLinear(color), 1.0);
   #include <colorspace_fragment>

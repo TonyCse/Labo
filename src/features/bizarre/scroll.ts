@@ -1,0 +1,228 @@
+import { MANIFESTO_WORDS } from './config';
+import { kickFlask } from './flask/motion';
+import { heroLayout } from './layout';
+import { activeWord, captionShare, manifestoScreens, WORD_COUNT, wordPhase, wordShift, wordTravel } from './manifesto';
+import { useBizarre } from './store';
+import { useBizarreTuning } from './tuning';
+
+// Défilement de /bizarre (sans three). La page défile pour de vrai (barre masquée, toucher natif,
+// clavier) au-dessus d'un espaceur ; tout ce qui se voit est fixe et suit une valeur lissée : BIZARRE
+// qui part vers le haut (accroche, bouton et repère s'effacent sur place), mots du manifeste et leurs
+// légendes.
+// Un pas par image, partagé : la boucle du DOM et celle du canvas (avant ses useFrame) appellent
+// `stepScroll` avec l'horodatage de l'image, le premier calcule, l'autre lit (DOM et canvas en phase).
+// Composition en 100svh (comme le CSS), canvas en 100lvh : sur téléphone, quand la barre d'adresse se
+// replie, le bas de l'écran reste couvert et les mots entrent par le vrai bas de l'écran.
+
+interface WordState {
+  /** Phase du trajet (-1 sous l'écran, 0 posé, 1 au-dessus). */
+  u: number;
+  /** Décalage vertical depuis la pose (px, positif vers le bas). */
+  shift: number;
+  visible: boolean;
+}
+
+export const scrollRuntime = {
+  /** Défilement lissé et cible (px), en écrans de composition ; vitesse (écrans / s, lissée). */
+  y: 0,
+  target: 0,
+  screens: 0,
+  velocity: 0,
+  /** Hauteur de composition (100svh), hauteur du canvas (100lvh), largeur (px). */
+  compose: 0,
+  view: 0,
+  width: 0,
+  /** Accroche, bouton et repère de l'accueil : montée (px, négatif : vers le haut) et opacité. */
+  heroRise: 0,
+  heroFade: 1,
+  /** Mot 0 = BIZARRE, puis les mots du manifeste. */
+  words: Array.from({ length: WORD_COUNT }, (_, i): WordState => ({ u: 0, shift: 0, visible: i === 0 })),
+  /** Accueil quitté (0 → 1) : lentille du liquide. Soulèvement visé de la fiole (rayons). */
+  away: 0,
+  lift: 0,
+  stamp: -1,
+  started: false,
+};
+
+interface Dom {
+  hero: HTMLElement | null;
+  heroWord: HTMLElement | null;
+  spacer: HTMLElement | null;
+  page: HTMLElement | null;
+  probe: HTMLElement | null;
+  lines: (HTMLElement | null)[];
+  titles: (HTMLElement | null)[];
+}
+
+type StyleKey = 'transform' | 'opacity' | 'visibility';
+
+let dom: Dom | null = null;
+let touch = false;
+let lastKick = Number.NEGATIVE_INFINITY;
+/** Dernières valeurs écrites par élément : n'écrire que ce qui change. */
+const written = new WeakMap<HTMLElement, Partial<Record<StyleKey, string>>>();
+
+function write(element: HTMLElement | null | undefined, key: StyleKey, value: string) {
+  if (!element) return;
+  let cache = written.get(element);
+  if (!cache) {
+    cache = {};
+    written.set(element, cache);
+  }
+  if (cache[key] === value) return;
+  cache[key] = value;
+  element.style[key] = value;
+}
+
+function measure() {
+  const r = scrollRuntime;
+  r.width = window.innerWidth;
+  r.compose = dom?.page?.clientHeight || window.innerHeight;
+  r.view = Math.max(r.compose, dom?.probe?.clientHeight || window.innerHeight);
+  r.target = window.scrollY;
+}
+
+function smoothstep(a: number, b: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Pas du défilement pour l'image `timestamp` (ms, horodatage du rAF) ; sans effet s'il est déjà fait. */
+export function stepScroll(timestamp: number) {
+  const r = scrollRuntime;
+  if (!dom || timestamp === r.stamp) return;
+  const dt = r.stamp < 0 ? 0 : Math.min(0.1, Math.max(0, (timestamp - r.stamp) / 1000));
+  r.stamp = timestamp;
+  const state = useBizarre.getState();
+  const m = useBizarreTuning.getState().manifesto;
+  const compose = Math.max(r.compose, 1);
+
+  // Lissage (inertie) ; gel, mouvement réduit et première image : la position tout de suite
+  const instant = !r.started || state.freeze || state.reducedMotion;
+  const previous = r.y;
+  r.y = instant ? r.target : r.target + (r.y - r.target) * Math.exp(-(touch ? m.smoothTouch : m.smooth) * dt);
+  if (Math.abs(r.y - r.target) < 0.05) r.y = r.target;
+  r.screens = r.y / compose;
+  const speed = dt > 0 ? (r.y - previous) / compose / dt : 0;
+  r.velocity = instant ? 0 : r.velocity + (speed - r.velocity) * (1 - Math.exp(-10 * dt));
+  r.away = smoothstep(0.04, 0.45, r.screens);
+  r.lift = Math.min(m.liftMax, Math.max(-m.liftMax, r.velocity * m.lift));
+
+  // Mots : BIZARRE part de sa pose déjà lancé (phase `heroStart`), les suivants suivent leur trajet
+  const layout = heroLayout(r.width, compose);
+  const { down, up } = wordTravel(layout, r.view);
+  const travel = Math.max(m.travel, 0.05);
+  const first = r.words[0];
+  first.u = m.heroStart + r.screens / travel;
+  first.shift = wordShift(first.u, down, up, m.hold) - wordShift(m.heroStart, down, up, m.hold);
+  first.visible = first.u < 1;
+  // Accroche, bouton, repère : effacés sur place en montant un peu (comme les légendes du manifeste)
+  const heroPhase = r.screens / travel;
+  r.heroFade = 1 - smoothstep(m.heroFadeFrom, Math.max(m.heroFadeTo, m.heroFadeFrom + 0.01), heroPhase);
+  r.heroRise = -Math.min(1, heroPhase / Math.max(m.heroFadeTo, 0.01)) * m.captionRise;
+  for (let i = 1; i < WORD_COUNT; i++) {
+    const w = r.words[i];
+    w.u = wordPhase(i, r.screens, m);
+    w.shift = wordShift(w.u, down, up, m.hold);
+    w.visible = Math.abs(w.u) < 1;
+  }
+
+  // Mot actif : coloris de la fiole, secousse et gerbe à chaque changement (pas au chargement)
+  const word = activeWord(r.screens, state.word, m);
+  if (word !== state.word) {
+    useBizarre.setState({ word });
+    if (r.started && m.kick && !state.freeze && !state.reducedMotion && timestamp - lastKick > m.kickGap * 1000) {
+      kickFlask();
+      lastKick = timestamp;
+    }
+  }
+  r.started = true;
+
+  // DOM : accueil (caché une fois sorti : plus de focus clavier hors de l'écran), légendes, mots du
+  // repli sans WebGL
+  write(dom.hero, 'transform', r.heroRise === 0 ? '' : `translate3d(0, ${r.heroRise.toFixed(2)}px, 0)`);
+  write(dom.hero, 'opacity', r.heroFade >= 1 ? '' : r.heroFade.toFixed(3));
+  write(dom.hero, 'visibility', r.heroFade <= 0 ? 'hidden' : '');
+  write(dom.heroWord, 'transform', first.shift === 0 ? '' : `translate3d(0, ${first.shift.toFixed(2)}px, 0)`);
+  const edge = Math.max(m.caption, 0.02);
+  for (let i = 1; i < WORD_COUNT; i++) {
+    const w = r.words[i];
+    const share = captionShare(w.u, m);
+    const rise = -Math.min(1, Math.max(-1, w.u / edge)) * m.captionRise;
+    write(dom.lines[i - 1], 'opacity', share.toFixed(3));
+    write(dom.lines[i - 1], 'transform', `translate3d(0, ${rise.toFixed(2)}px, 0)`);
+    write(dom.titles[i - 1], 'transform', `translate3d(0, ${w.shift.toFixed(2)}px, 0)`);
+  }
+}
+
+/** Remesure l'écran (le canvas l'appelle avant de tracer ce qui dépend de la composition). */
+export function measureScroll() {
+  if (dom) measure();
+}
+
+/** Hauteur de la composition (100svh) pour le canvas ; avant le branchement : celle du canvas. */
+export function composeHeight(canvasHeight: number) {
+  return scrollRuntime.compose > 0 ? scrollRuntime.compose : canvasHeight;
+}
+
+/** Branche le défilement sur le DOM de la page (BizarreClient) : écouteurs, boucle d'images. */
+export function attachScroll() {
+  const words = [...document.querySelectorAll<HTMLElement>('[data-bz-word]')];
+  dom = {
+    hero: document.querySelector<HTMLElement>('.bz-hero'),
+    heroWord: document.querySelector<HTMLElement>('.bz-hero-word'),
+    spacer: document.querySelector<HTMLElement>('.bz-scroll'),
+    page: document.querySelector<HTMLElement>('.bz-page'),
+    probe: document.querySelector<HTMLElement>('.bz-lvh'),
+    lines: MANIFESTO_WORDS.map((_, i) => words[i]?.querySelector<HTMLElement>('.bz-word__line') ?? null),
+    titles: MANIFESTO_WORDS.map((_, i) => words[i]?.querySelector<HTMLElement>('.bz-word__title') ?? null),
+  };
+  const r = scrollRuntime;
+  r.stamp = -1;
+  r.started = false;
+  measure();
+
+  // Longueur de la page selon les réglages (Leva en ?debug)
+  const setLength = () => {
+    const screens = 1 + manifestoScreens(useBizarreTuning.getState().manifesto);
+    dom?.spacer?.style.setProperty('--bz-screens', screens.toFixed(3));
+  };
+  setLength();
+  const unsubscribe = useBizarreTuning.subscribe((s, prev) => {
+    if (s.manifesto !== prev.manifesto) setLength();
+  });
+
+  const onScroll = () => {
+    r.target = window.scrollY;
+  };
+  const onPointer = (event: PointerEvent) => {
+    touch = event.pointerType !== 'mouse';
+  };
+  const onWheel = () => {
+    touch = false;
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', measure);
+  window.addEventListener('pointerdown', onPointer, { passive: true });
+  window.addEventListener('wheel', onWheel, { passive: true });
+
+  // Premier pas tout de suite : position restaurée au rechargement, mot et coloris avant la première image
+  stepScroll(performance.now());
+  let frame = 0;
+  const loop = (timestamp: number) => {
+    stepScroll(timestamp);
+    frame = requestAnimationFrame(loop);
+  };
+  frame = requestAnimationFrame(loop);
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime });
+
+  return () => {
+    cancelAnimationFrame(frame);
+    unsubscribe();
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', measure);
+    window.removeEventListener('pointerdown', onPointer);
+    window.removeEventListener('wheel', onWheel);
+    dom = null;
+  };
+}

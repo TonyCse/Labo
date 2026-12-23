@@ -77,6 +77,18 @@ export const WORD = {
 } as const;
 
 /**
+ * Manifeste (provisoire, mots et phrases de l'accueil) : chaque mot monte du bas de l'écran, ralentit
+ * à la place de BIZARRE (derrière la fiole, qui le montre au travers de son verre), puis repart vers
+ * le haut ; la fiole prend son coloris. Police et dégradé du mot BIZARRE.
+ */
+export const MANIFESTO_WORDS: ReadonlyArray<{ text: string; color: ColorKey; line: string }> = [
+  { text: 'CRÉATIF', color: 'lilas', line: 'Des idées qui pétillent, jamais des formules toutes faites.' },
+  { text: 'ENGAGÉ', color: 'jaune', line: 'Des marques qui prennent position, et le temps de bien faire.' },
+  { text: 'CURIEUX', color: 'bleu', line: 'On teste, on mesure, on recommence : c’est ça, un labo.' },
+  { text: 'AUDACIEUX', color: 'noir', line: 'Les mélanges improbables donnent les plus belles réactions.' },
+];
+
+/**
  * Verre du bouton selon le coloris (mesuré sur les maquettes) : part de la teinte réglée (`button.tint`),
  * voile gris, bande sous le bord (accent → ton clair, puis vers le blanc). Le noir garde un verre
  * presque blanc et une bande bleu-gris ; le jaune, un verre gris-vert. `glowWhite` : lueur du survol éclaircie
@@ -405,6 +417,50 @@ export const BZ_TUNING = {
     shakeSlosh: 0.12,
     burstTime: 1.8,
     burstBoost: 2.5,
+  },
+  manifesto: {
+    /**
+     * Chronologie, en hauteurs d'écran de défilement : premier mot posé (à la place de BIZARRE), écart
+     * entre deux mots posés, demi-trajet d'un mot (du bas de l'écran à sa place), défilement après le
+     * dernier mot posé. Vitesse à la pose (part de la vitesse moyenne : le mot ralentit derrière la
+     * fiole sans s'arrêter).
+     */
+    first: 1.15,
+    step: 1.35,
+    travel: 0.85,
+    tail: 0.12,
+    hold: 0.2,
+    /**
+     * Départ de BIZARRE : phase de son trajet en haut de la page (0 : il partirait au ralenti, comme un
+     * mot posé ; plus : il part tout de suite). Accroche, bouton et repère s'effacent sur place (comme les
+     * légendes) entre ces deux phases du défilement (part du demi-trajet).
+     */
+    heroStart: 0.3,
+    heroFadeFrom: 0.04,
+    heroFadeTo: 0.42,
+    /** Plus grande largeur d'un mot (part de l'écran) : un mot plus long que BIZARRE rapetisse. */
+    maxWidth: 0.9,
+    /** Lissage du défilement (1/s ; toucher : plus vif, le geste natif a déjà son inertie). */
+    smooth: 9,
+    smoothTouch: 16,
+    /** Légende : demi-largeur de sa fenêtre autour de la pose (part du demi-trajet), montée (px). */
+    caption: 0.32,
+    captionRise: 14,
+    /**
+     * Fiole : secousse et gerbe à chaque changement de mot (attente minimale entre deux, s),
+     * soulèvement selon la vitesse du défilement (rayons par écran / s, borné).
+     */
+    kick: true,
+    kickGap: 0.6,
+    lift: 0.05,
+    liftMax: 0.06,
+    /**
+     * Liquide : lentille du ballon plein (le fond y paraît renversé et agrandi), une fois l'accueil
+     * quitté : part du fond assombrissant le liquide, champ vu au travers (rayons), flou (px).
+     */
+    see: 0.4,
+    lens: 1.2,
+    lensBlur: 1.5,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

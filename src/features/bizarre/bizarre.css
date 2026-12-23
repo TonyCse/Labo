@@ -23,16 +23,18 @@
   --megrim: "Megrim", ui-sans-serif, system-ui, sans-serif;
 }
 
-/* Fond sur <html> : le canvas fixe passe dessous sinon */
+/* Fond sur <html> : le canvas fixe passe dessous sinon. La page défile (manifeste) au-dessus d'un
+   espaceur ; tout ce qui se voit est fixe et suit le défilement lissé (scroll.ts). Barre de défilement
+   masquée : la composition garde toute la largeur de l'écran. */
 html {
   background: var(--bz-bg);
   color: var(--bz-ink);
+  scrollbar-width: none;
+  overscroll-behavior: none;
 }
 
-html,
-body {
-  height: 100%;
-  overflow: hidden;
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
@@ -42,18 +44,35 @@ body {
 }
 
 /* Canvas caché jusqu'à ce que la scène soit prête (fiole chargée, shaders compilés : SceneReady), puis
-   fondu : le fond, le mot, le verre du bouton et la fiole paraissent ensemble */
+   fondu : le fond, le mot, le verre du bouton et la fiole paraissent ensemble. Haut de 100lvh : sur
+   téléphone, la barre d'adresse repliée découvre encore le canvas (composition en 100svh, en haut) */
 .bz-canvas {
   position: fixed;
   left: 0;
   top: 0;
   width: 100vw;
-  height: 100svh;
+  height: 100lvh;
   z-index: 0;
   opacity: 0;
   transition: opacity 0.7s ease;
-  /* Le doigt trace la traînée au lieu de déplacer la page */
-  touch-action: none;
+  /* Glissé vertical : la page défile ; horizontal : le doigt trace la traînée */
+  touch-action: pan-y;
+}
+
+/* Espaceur : la longueur du défilement (écrans, posée par la page puis par scroll.ts) */
+.bz-scroll {
+  height: calc(100svh * var(--bz-screens, 1));
+}
+
+/* Sonde de la hauteur du canvas (100lvh), mesurée par scroll.ts */
+.bz-lvh {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 100lvh;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 html[data-bz-ready] .bz-canvas {
@@ -73,6 +92,14 @@ html[data-bz-ready] .bz-canvas {
 .bz-page a,
 .bz-page button {
   pointer-events: auto;
+}
+
+/* Accueil : BIZARRE (repli sans WebGL) emporté par le défilement ; repère, accroche et bouton effacés
+   sur place (transform, opacité écrites par scroll.ts) */
+.bz-hero-word,
+.bz-hero {
+  position: absolute;
+  inset: 0;
 }
 
 .bz-page :focus-visible {
@@ -466,6 +493,71 @@ html[data-bz-freeze] *::after {
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 
+/* Manifeste : le mot visible est dans la scène WebGL (titre pour les lecteurs d'écran) ; légende à la
+   place de l'accroche, pastille du coloris du mot, fondue au défilement (opacité et transform écrites par
+   scroll.ts) */
+.bz-manifesto {
+  position: absolute;
+  inset: 0;
+}
+
+.bz-word__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Sans WebGL : le mot en CSS à la place de BIZARRE, déplacé par scroll.ts */
+html[data-bz-nogl] .bz-word__title {
+  left: calc(873.5 * var(--sx));
+  top: calc(var(--yb) - 117.5 * var(--sx));
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  translate: -50% -50%;
+  font-family: "Unbounded Variable", "Unbounded", sans-serif;
+  font-weight: 900;
+  font-size: calc(1373 * var(--sx) / 5.58 * min(1, 7.4 / var(--len)));
+  line-height: 1;
+  text-transform: uppercase;
+  color: transparent;
+  background: linear-gradient(#000 30%, rgb(0 0 0 / 0.64) 64%, rgb(0 0 0 / 0.02) 100%);
+  background-clip: text;
+}
+
+.bz-word__line {
+  position: absolute;
+  left: calc(828.5 * var(--sx));
+  top: calc(760 * var(--sy) - var(--cap));
+  width: min(92vw, calc(780 * var(--sx)));
+  margin: 0;
+  translate: -50% 0;
+  font-family: var(--megrim);
+  font-size: max(16px, calc(21 * var(--s)));
+  line-height: 1.4;
+  letter-spacing: 0.16em;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bz-word__dot {
+  display: inline-block;
+  width: 0.66em;
+  height: 0.66em;
+  margin-right: 0.75em;
+  border-radius: 50%;
+  background: var(--bz-accent);
+  vertical-align: -0.02em;
+}
+
 /* Portrait (largeur / hauteur ≤ 1,2) : mot sur 82 % de la largeur, ballon de rayon --r (27 % de la
    largeur, borné par la hauteur), haut des capitales du mot 0,05 rayon sous le centre du ballon ;
    accroche 0,4 rayon sous le ballon, bouton 76 px plus bas (centre, demi-hauteur 24 px) ; groupe de
@@ -484,6 +576,11 @@ html[data-bz-freeze] *::after {
 
   .bz-explore {
     top: calc(var(--ball-y) + 1.4 * var(--r) + 76px);
+  }
+
+  .bz-word__line {
+    top: calc(var(--ball-y) + 1.4 * var(--r) - var(--cap));
+    width: min(88vw, 34rem);
   }
 }
 
@@ -645,8 +742,31 @@ html[data-bz-nogl] .bz-flask-key {
 .bz-ghost[data-shape="secouer"] [data-icon="secouer"],
 .lab-cursor[data-shape="attraper"][data-grip="open"] [data-icon="attraper"],
 .lab-cursor[data-shape="attraper"][data-grip="closed"] [data-icon="saisir"],
-.lab-cursor[data-shape="glisser"] [data-icon="glisser"] {
+.lab-cursor[data-shape="glisser"] [data-icon="glisser"],
+.lab-cursor[data-shape="defiler"] [data-icon="defiler"] {
   display: block;
+}
+
+[data-icon="defiler"] {
+  animation: bz-cursor-down 1.3s ease-in-out infinite;
+}
+
+@keyframes bz-cursor-down {
+  0% {
+    translate: 0 -4px;
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  80% {
+    translate: 0 2px;
+    opacity: 1;
+  }
+  100% {
+    translate: 0 4px;
+    opacity: 0;
+  }
 }
 
 [data-icon="secouer"] {

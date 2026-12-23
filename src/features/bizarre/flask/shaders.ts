@@ -30,9 +30,15 @@ ${BACKGROUND_GLSL}
 #define WORD_TAPS 12
 #endif
 uniform mat4 uProj;
+// Atlas des mots ; deux mots a l'ecran au plus (l'un part, l'autre arrive) : rectangle a l'ecran (px)
+// et case dans l'atlas (UV) de chacun
 uniform sampler2D uWord;
 uniform vec4 uWordRect;
+uniform vec4 uWordUv;
 uniform float uWordOn;
+uniform vec4 uWordRect2;
+uniform vec4 uWordUv2;
+uniform float uWordOn2;
 
 vec3 toSrgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -45,15 +51,23 @@ vec2 projectPx(vec3 p) {
   return vec2((ndc.x * 0.5 + 0.5) * uView.x, (0.5 - ndc.y * 0.5) * uView.y);
 }
 
-// Texture du mot (lineaire, alpha droit) -> premultipliee
-vec4 wordTap(vec2 px) {
-  vec2 uv = vec2((px.x - uWordRect.x) / uWordRect.z, 1.0 - (px.y - uWordRect.y) / uWordRect.w);
+// Case d'un mot de l'atlas (lineaire, alpha droit) -> premultipliee ; lecture sans gradient (pas de
+// mipmaps) : aucune instruction de derivee dans les boucles de flou
+vec4 slotTap(vec2 px, vec4 rect, vec4 cell) {
+  vec2 uv = vec2((px.x - rect.x) / rect.z, 1.0 - (px.y - rect.y) / rect.w);
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
-  vec4 t = texture2D(uWord, uv);
+  vec4 t = texture2DLodEXT(uWord, cell.xy + uv * cell.zw, 0.0);
   return vec4(t.rgb * t.a, t.a);
 }
 
-// Fond (points) + mot au point px, sRGB ; soft : flou (px)
+// Mots au point px (premultiplies ; les deux ne se recouvrent jamais)
+vec4 wordTap(vec2 px) {
+  vec4 w = slotTap(px, uWordRect, uWordUv);
+  if (uWordOn2 > 0.5) w += slotTap(px, uWordRect2, uWordUv2) * (1.0 - w.a);
+  return w;
+}
+
+// Fond (points) + mots au point px, sRGB ; soft : flou (px)
 vec3 backdrop(vec2 px, float aa, float soft) {
   vec3 bg = backgroundColor(px, aa, soft);
   if (uWordOn < 0.5) return bg;
@@ -119,6 +133,8 @@ uniform float uSide;
 uniform float uSideWhite;
 uniform float uEdgeDark;
 uniform float uSee;
+uniform float uLens;
+uniform float uLensBlur;
 
 varying vec3 vLocal;
 varying vec3 vNormalView;
@@ -299,7 +315,11 @@ void main() {
     liqCol = mix(liqCol, uDark * 0.6, uEdgeDark * sideW * pulse(rho, 0.9, 0.927, ps) * smoothstep(0.1, 0.3, t));
     liqCol = mix(liqCol, mix(uMid, uLight, 0.15 + 0.5 * (1.0 - sideW)), smoothstep(0.925, 0.935, rho));
     if (uSee > 0.0) {
-      vec3 behind = backdrop(px, aa, 4.0);
+      // Ballon plein : lentille convergente, le fond y parait renverse (champ de uLens rayons autour du
+      // centre) ; il assombrit le liquide la ou il est sombre (lettres des mots)
+      bool lens = uLens > 0.0;
+      vec2 lensPx = lens ? uBallPx - q * (uLens * uBallRpx) : px;
+      vec3 behind = backdrop(lensPx, lens ? aa * uLens : aa, lens ? uLensBlur : 4.0);
       liqCol *= mix(1.0, clamp(luma(behind) / max(luma(uPaper), 1e-3), 0.0, 1.0), uSee);
     }
     col = mix(col, liqCol, liqCover);

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { COLOR_ORDER, type ColorKey, type QualityTier } from './config';
+import { COLOR_ORDER, MANIFESTO_WORDS, type ColorKey, type QualityTier } from './config';
 import { DEFAULT_PARAMS, paramsToSearch, writeRootDataset, type BizarreParams } from './params';
 
 // État de /bizarre (zustand, sans three) : paramètres de la planche, coloris affiché, réglages de
@@ -17,6 +17,8 @@ interface BizarreState extends BizarreParams {
   quality: QualityTier;
   /** Scène prête (fiole chargée, shaders compilés) : le canvas paraît (`html[data-bz-ready]`). */
   ready: boolean;
+  /** Mot du manifeste le plus proche de sa pose (0 : l'accueil, BIZARRE), écrit au défilement. */
+  word: number;
 }
 
 export const useBizarre = create<BizarreState>()(() => ({
@@ -29,7 +31,13 @@ export const useBizarre = create<BizarreState>()(() => ({
   reducedMotion: false,
   quality: 'high',
   ready: false,
+  word: 0,
 }));
+
+/** Coloris montré par la fiole : celui du mot du manifeste, sinon celui de l'accueil (`current`). */
+export function displayColor(s: { current: ColorKey; word: number }): ColorKey {
+  return s.word > 0 ? (MANIFESTO_WORDS[s.word - 1]?.color ?? s.current) : s.current;
+}
 
 /**
  * Change des paramètres de la planche : état, attributs de `<html>` (lus par le CSS) et URL
@@ -54,9 +62,13 @@ export function applyParams(patch: Partial<BizarreParams>, { writeUrl = true } =
   }
 }
 
-/** Coloris suivant (JAUNE → LILAS → BLEU → NOIR, en boucle). Un coloris imposé suit dans l'URL. */
+/**
+ * Coloris suivant (JAUNE → LILAS → BLEU → NOIR, en boucle). Un coloris imposé suit dans l'URL. Dans le
+ * manifeste, le coloris est celui du mot : rien ne change.
+ */
 export function nextColor() {
-  const { current, color } = useBizarre.getState();
+  const { current, color, word } = useBizarre.getState();
+  if (word > 0) return;
   const key = COLOR_ORDER[(COLOR_ORDER.indexOf(current) + 1) % COLOR_ORDER.length];
   if (color) {
     applyParams({ color: key });

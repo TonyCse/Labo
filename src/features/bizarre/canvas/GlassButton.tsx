@@ -7,6 +7,7 @@ import { colorRuntime } from '../colors';
 import { GLASS_BY_COLOR } from '../config';
 import { glassRuntime } from '../glass';
 import { isPartVisible } from '../params';
+import { scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms } from './backgroundGlsl';
@@ -101,6 +102,7 @@ export function GlassButton() {
           uFocusGap: { value: 5 },
           uFocusWidth: { value: 2 },
           uFocusColor: { value: new THREE.Vector3() },
+          uFade: { value: 1 },
         },
         depthTest: false,
         depthWrite: false,
@@ -162,16 +164,20 @@ export function GlassButton() {
       r.measured = button;
       r.dirty = true;
     }
-    // Attiré par le curseur contextuel (`translate` en ligne) : le verre suit le bouton
+    // Attiré par le curseur contextuel (`translate` en ligne) et soulevé par l'accueil qui s'efface au
+    // défilement (décalage écrit dans le DOM au début de l'image) : le verre suit le bouton. Boîte de
+    // repos retenue
     const pull = readTranslate(button);
+    const hero = scrollRuntime.heroRise;
     if (button && r.dirty) {
       const box = button.getBoundingClientRect();
-      r.rect = { x: box.left - pull.x, y: box.top - pull.y, w: box.width, h: box.height };
+      r.rect = { x: box.left - pull.x, y: box.top - pull.y - hero, w: box.width, h: box.height };
       r.dirty = false;
     }
     const state = useBizarre.getState();
     const visible = !!button && r.rect.w > 0 && isPartVisible(state.focus, 'bouton');
-    object.visible = visible;
+    // Effacé avec l'accroche : plus dessiné (le repli CSS reste réglé sur `visible`)
+    object.visible = visible && scrollRuntime.heroFade > 0.001;
     if (visible !== r.shown) {
       r.shown = visible;
       document.documentElement.toggleAttribute('data-bz-glass', visible);
@@ -200,7 +206,7 @@ export function GlassButton() {
 
     const { w, h } = r.rect;
     const x = r.rect.x + pull.x;
-    const y = r.rect.y + pull.y;
+    const y = r.rect.y + pull.y + hero;
     const cx = x + w / 2;
     const cy = y + h / 2 - lift;
     const u = material.uniforms;
@@ -260,6 +266,7 @@ export function GlassButton() {
     u.uFocusGap.value = t.focusGap;
     u.uFocusWidth.value = t.focusWidth;
     srgb(FOCUS_INK, u.uFocusColor.value as THREE.Vector3);
+    u.uFade.value = scrollRuntime.heroFade;
 
     // Le texte suit le verre (écrit seulement quand il change)
     const content = glassRuntime.content;

@@ -8,12 +8,14 @@ import { useBizarre } from '../store';
 /**
  * Alternative clavier et lecteur d'écran au clic sur la fiole (dessinée dans le canvas) : bouton
  * transparent posé sur le ballon tant qu'il a le focus (anneau autour du ballon) ; Espace ou Entrée
- * passe au coloris suivant. Le pointeur le traverse (le contact et le clic passent par le canvas).
+ * passe au coloris suivant à l'accueil, secoue la fiole dans le manifeste (le coloris y est celui du
+ * mot). Le pointeur le traverse (le contact et le clic passent par le canvas).
  */
 export function FlaskKey() {
   const button = useRef<HTMLButtonElement>(null);
   const helpId = useId();
   const color = useBizarre((s) => s.current);
+  const inManifesto = useBizarre((s) => s.word > 0);
 
   // Collé au ballon tant qu'il a le focus (centre et rayon écrits par la fiole à chaque image)
   useEffect(() => {
@@ -50,12 +52,12 @@ export function FlaskKey() {
         type="button"
         className="bz-flask-key"
         data-bz-part="fiole"
-        aria-label={`Fiole, coloris ${color} : passer au suivant`}
+        aria-label={inManifesto ? 'Fiole : secouer' : `Fiole, coloris ${color} : passer au suivant`}
         aria-describedby={helpId}
         onClick={pressFlask}
       />
       <span id={helpId} className="sr-only">
-        Espace ou Entrée : coloris suivant (jaune, lilas, bleu, noir).
+        {inManifesto ? 'Espace ou Entrée : secouer la fiole.' : 'Espace ou Entrée : coloris suivant (jaune, lilas, bleu, noir).'}
       </span>
     </>
   );

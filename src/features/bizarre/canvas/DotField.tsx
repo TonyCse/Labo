@@ -8,6 +8,7 @@ import { BZ_QUALITY, PAGE_BG, REF } from '../config';
 import { HALFTONE_ALPHABET, HALFTONE_MAPS, HALFTONE_OFFSET, HALFTONE_PITCH } from '../halftone.constants';
 import { clusterAnchors, heroLayout } from '../layout';
 import { isPartVisible } from '../params';
+import { composeHeight } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms, RADIUS_SCALE } from './backgroundGlsl';
@@ -143,15 +144,16 @@ export function DotField() {
     srgb(dots.inkColor, u.uInk.value as THREE.Vector3);
     u.uShowDots.value = isPartVisible(state.focus, 'fond') ? 1 : 0;
 
-    // Amas : centres selon la composition, taille selon le plus petit rapport à la maquette
+    // Amas : centres selon la composition (100svh), taille selon le plus petit rapport à la maquette
+    const compose = composeHeight(height);
     const sx = width / REF.width;
-    const sy = height / REF.height;
+    const sy = compose / REF.height;
     const scale = THREE.MathUtils.clamp(Math.min(sx, sy), clusters.minScale, 1.6) * clusters.size;
     const cache = anchorCache.current;
-    const key = `${width}x${height}x${scale}`;
+    const key = `${width}x${compose}x${scale}`;
     if (cache.key !== key) {
       cache.key = key;
-      cache.anchors = clusterAnchors(heroLayout(width, height), width, height, scale);
+      cache.anchors = clusterAnchors(heroLayout(width, compose), width, compose, scale);
     }
     const anchors = cache.anchors;
     const driftW = (Math.PI * 2) / Math.max(clusters.driftPeriod, 0.1);

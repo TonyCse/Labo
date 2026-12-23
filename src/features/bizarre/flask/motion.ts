@@ -28,6 +28,8 @@ export const flaskMotion = {
   slosh: { x: 0, v: 0 } as Spring,
   /** Goutte à la lèvre (0 → 1). */
   drop: 0,
+  /** Soulèvement par le défilement (rayons, ressort qui suit la vitesse de la page). */
+  lift: { x: 0, v: 0 } as Spring,
   /** Sorties : inclinaison ajoutée à la pose (°, sens horaire : le col plonge vers la droite), son
    *  accélération (rad/s²), décalage du centre du ballon (rayons, y vers le haut). */
   angle: 0,
@@ -62,13 +64,15 @@ export function burstEnvelope(age: number, duration: number) {
 
 /**
  * Pose : flottaison, inclinaison au contact (`contact`, `u` = position horizontale du pointeur sur la
- * fiole, -1 à gauche → 1 à droite), secousse. `dt` en s.
+ * fiole, -1 à gauche → 1 à droite), secousse, soulèvement visé par le défilement (`lift`, rayons). `dt`
+ * en s.
  */
-export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u: number, m: Motion) {
+export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u: number, m: Motion, lift = 0) {
   const f = flaskMotion;
   if (mode === 'frozen') {
     f.time = 0;
     f.hover = { x: 0, v: 0 };
+    f.lift = { x: 0, v: 0 };
     f.shakeAge = Number.POSITIVE_INFINITY;
     f.burstAge = Number.POSITIVE_INFINITY;
     f.angle = f.alpha = f.dx = f.dy = 0;
@@ -85,10 +89,13 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
   let hoverAlpha = 0;
   if (mode === 'reduced') {
     f.hover = { x: 0, v: 0 };
+    f.lift = { x: 0, v: 0 };
     f.shakeAge = Number.POSITIVE_INFINITY;
   } else {
     const target = contact ? m.hoverLeft + ((clamp(u, -1, 1) + 1) / 2) * (m.hoverRight - m.hoverLeft) : 0;
     hoverAlpha = stepSpring(f.hover, target, m.stiffness, contact ? m.damping : m.returnDamping, dt);
+    // La page qui défile entraîne un peu la fiole, qui revient en flottant (léger dépassement)
+    stepSpring(f.lift, lift, 26, 6, dt);
   }
 
   // Secousse du clic : oscillation amortie (et son accélération, qui fait ballotter le liquide)
@@ -110,7 +117,7 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
   // Rotation autour d'un pivot sous le centre du ballon : le centre suit l'arc
   const delta = f.angle * DEG;
   f.dx = drift + m.pivot * Math.sin(delta);
-  f.dy = bob + m.pivot * (Math.cos(delta) - 1);
+  f.dy = bob + m.pivot * (Math.cos(delta) - 1) + f.lift.x;
 }
 
 /**

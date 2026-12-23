@@ -4,15 +4,16 @@ import { useEffect, useState } from 'react';
 import { ContextCursor, type CursorContext } from '@/components/ui/ContextCursor';
 import { CursorIcons } from '@/components/ui/CursorIcons';
 import { useCursor } from '@/store/useCursor';
+import { scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 
 // Curseur contextuel de l'accueil, branché sur /bizarre : sur la fiole, « Secouer » (clic : coloris
-// suivant, avec une secousse) ; pas d'invitation à défiler (rien à faire défiler pour l'instant).
-// Styles propres à /bizarre (`bizarre.css`, verbe en Megrim).
+// suivant à l'accueil, secousse partout) ; « Défiler » après un temps sans geste, en haut de la page
+// seulement (invitation au manifeste). Styles propres à /bizarre (`bizarre.css`, verbe en Megrim).
 
 const BIZARRE_CURSOR: CursorContext = {
   sceneVerb: () => (useCursor.getState().target === 'flask' ? 'secouer' : null),
-  idleAllowed: () => false,
+  idleAllowed: () => useBizarre.getState().ready && scrollRuntime.screens < 0.05,
   reducedMotion: () => useBizarre.getState().reducedMotion,
 };
 

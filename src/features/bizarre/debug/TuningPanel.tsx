@@ -64,6 +64,9 @@ const UNIT_KEYS = new Set([
   'reflect',
   'reduced',
   'sloshDamping',
+  'hold',
+  'heroStart',
+  'maxWidth',
 ]);
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */

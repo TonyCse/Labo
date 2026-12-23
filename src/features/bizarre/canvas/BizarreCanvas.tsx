@@ -1,15 +1,16 @@
 'use client';
 
 import { PerformanceMonitor } from '@react-three/drei';
-import { Canvas } from '@react-three/fiber';
-import { Suspense } from 'react';
+import { addEffect, Canvas } from '@react-three/fiber';
+import { Suspense, useEffect } from 'react';
 import { lowerTier } from '@/lib/quality';
 import { BZ_QUALITY, CAMERA, PAGE_BG } from '../config';
 import { BizarreFlask } from '../flask/BizarreFlask';
 import { FlaskBubbles } from '../flask/FlaskBubbles';
 import { FlaskGround } from '../flask/FlaskGround';
+import { stepScroll } from '../scroll';
 import { useBizarre } from '../store';
-import { BizarreWord } from './BizarreWord';
+import { BizarreWords } from './BizarreWords';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
 import { ReadyStage, SceneReady } from './SceneReady';
@@ -30,6 +31,8 @@ function onDecline() {
 export default function BizarreCanvas() {
   const quality = useBizarre((s) => s.quality);
   const ready = useBizarre((s) => s.ready);
+  // Défilement calculé avant les useFrame de l'image (même pas que la boucle du DOM : en phase)
+  useEffect(() => addEffect(stepScroll), []);
   return (
     <div className="bz-canvas" aria-hidden="true">
       <Canvas
@@ -43,7 +46,7 @@ export default function BizarreCanvas() {
         <ReadyStage>
           <DotField />
           <GlassButton />
-          <BizarreWord />
+          <BizarreWords />
           <FlaskGround />
           <Suspense fallback={null}>
             <BizarreFlask />

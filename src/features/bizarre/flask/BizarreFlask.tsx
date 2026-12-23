@@ -12,6 +12,7 @@ import { colorRuntime } from '../colors';
 import { FLASK_BALL, LIQUID_BY_COLOR, WORD } from '../config';
 import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
+import { composeHeight, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
@@ -71,7 +72,11 @@ export function BizarreFlask() {
         uProj: { value: new THREE.Matrix4() },
         uWord: { value: null as THREE.Texture | null },
         uWordRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uWordUv: { value: new THREE.Vector4(0, 0, 1, 1) },
         uWordOn: { value: 0 },
+        uWordRect2: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uWordUv2: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uWordOn2: { value: 0 },
         uCamLocal: { value: new THREE.Vector3() },
         uUpLocal: { value: new THREE.Vector3(0, 1, 0) },
         uLevel: { value: 0 },
@@ -115,6 +120,8 @@ export function BizarreFlask() {
         uSideWhite: { value: 0 },
         uEdgeDark: { value: 0 },
         uSee: { value: 0 },
+        uLens: { value: 0 },
+        uLensBlur: { value: 0 },
       },
       transparent: true,
       blending: THREE.NoBlending,
@@ -160,17 +167,19 @@ export function BizarreFlask() {
   useFrame(({ size }, delta) => {
     const g = group.current;
     if (!g) return;
-    const { flask, flaskGlass: glass, liquid, motion } = useBizarreTuning.getState();
+    const { flask, flaskGlass: glass, liquid, motion, manifesto } = useBizarreTuning.getState();
     const state = useBizarre.getState();
     const width = size.width;
     const height = size.height;
+    // Composition en 100svh (le canvas, en 100lvh, peut être plus haut sur téléphone)
+    const compose = composeHeight(height);
     const dt = Math.min(delta, 1 / 30);
     const mode: MotionMode = state.freeze ? 'frozen' : state.reducedMotion ? 'reduced' : 'full';
     const neck = { length: flask.neckLength, width: flask.neckWidth };
     const lipY = neckY(flask.lipY, neck);
 
     // Repos : centre et rayon du ballon de la mise en page (silhouette perspective comprise)
-    const layout = heroLayout(width, height);
+    const layout = heroLayout(width, compose);
     const radiusPx = layout.flask.radius * flask.size;
     const rest = screenToWorld(layout.flask.x, layout.flask.y, width, height, 0);
     const distance = camera.position.z;
@@ -193,7 +202,7 @@ export function BizarreFlask() {
 
     // Pose animée : flottaison, contact du pointeur, secousse
     updateFlaskContact();
-    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion);
+    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion, scrollRuntime.lift);
     const ballX = layout.flask.x + flaskMotion.dx * radiusPx;
     const ballY = layout.flask.y - flaskMotion.dy * radiusPx;
     const at = screenToWorld(ballX, ballY, width, height, 0);
@@ -238,11 +247,16 @@ export function BizarreFlask() {
     u.uBallRpx.value = radiusPx;
     (u.uProj.value as THREE.Matrix4).copy(camera.projectionMatrix);
 
-    // Mot vu au travers
+    // Mots vus au travers (les deux à l'écran)
     u.uWord.value = wordRuntime.texture;
-    u.uWordOn.value = wordRuntime.visible && wordRuntime.texture ? 1 : 0;
-    const rect = wordRuntime.rect;
-    (u.uWordRect.value as THREE.Vector4).set(rect.left, rect.top, rect.width, rect.height);
+    const [slotA, slotB] = wordRuntime.slots;
+    const hasAtlas = !!wordRuntime.texture;
+    u.uWordOn.value = hasAtlas && slotA.on ? 1 : 0;
+    u.uWordOn2.value = hasAtlas && slotA.on && slotB.on ? 1 : 0;
+    (u.uWordRect.value as THREE.Vector4).set(slotA.rect.left, slotA.rect.top, slotA.rect.width, slotA.rect.height);
+    (u.uWordUv.value as THREE.Vector4).set(slotA.uv.x, slotA.uv.y, slotA.uv.w, slotA.uv.h);
+    (u.uWordRect2.value as THREE.Vector4).set(slotB.rect.left, slotB.rect.top, slotB.rect.width, slotB.rect.height);
+    (u.uWordUv2.value as THREE.Vector4).set(slotB.uv.x, slotB.uv.y, slotB.uv.w, slotB.uv.h);
 
     // Cavité, niveau (plan de la surface passant au-dessus du centre) ; direction écran perpendiculaire
     // au col (vers la droite)
@@ -304,7 +318,12 @@ export function BizarreFlask() {
     u.uSide.value = liquid.side;
     u.uSideWhite.value = liquid.sideWhite;
     u.uEdgeDark.value = liquid.edgeDark;
-    u.uSee.value = liquid.see;
+    // Une fois l'accueil quitté, le ballon plein montre le fond renversé (lentille) ; coupé en qualité
+    // basse (une lecture du fond floutée de plus sous le liquide)
+    const lens = state.quality === 'low' ? 0 : scrollRuntime.away * manifesto.see;
+    u.uSee.value = Math.max(liquid.see, lens);
+    u.uLens.value = lens > 0 ? manifesto.lens : 0;
+    u.uLensBlur.value = manifesto.lensBlur;
 
     const s = shell.uniforms;
     s.uReflect.value = glass.reflect;
