@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useSyncExternalStore } from 'react';
-import { prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
+import { detectQualityTier, prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
 import { showColor } from './colors';
 import { ControlPanel } from './debug/ControlPanel';
 import { Overlay } from './debug/Overlay';
@@ -13,6 +13,8 @@ import { applyParams, useBizarre } from './store';
 // le panneau ?debug.
 
 const BizarreCanvas = dynamic(() => import('./canvas/BizarreCanvas'), { ssr: false });
+// Panneau Leva des réglages : chargé seulement avec ?debug
+const TuningPanel = dynamic(() => import('./debug/TuningPanel'), { ssr: false });
 
 let webglSupport: boolean | null = null;
 const getWebGLSupport = () => (webglSupport ??= supportsWebGL2());
@@ -24,7 +26,7 @@ export function BizarreClient() {
   const debug = useBizarre((s) => s.debug);
 
   useEffect(() => {
-    useBizarre.setState({ reducedMotion: prefersReducedMotion() });
+    useBizarre.setState({ reducedMotion: prefersReducedMotion(), quality: detectQualityTier() });
     applyParams(parseParams(window.location.search), { writeUrl: false });
     showColor(useBizarre.getState().current, { instant: true });
     const unsubscribe = useBizarre.subscribe((s, prev) => {
@@ -43,6 +45,7 @@ export function BizarreClient() {
       {webgl && <BizarreCanvas />}
       {overlay && <Overlay />}
       {debug && <ControlPanel />}
+      {debug && <TuningPanel />}
     </>
   );
 }

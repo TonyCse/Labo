@@ -59,14 +59,14 @@ export const WORD = {
    * hauteur) ; `width` : proportions propres de la police, calée sur la largeur.
    */
   fit: 'box' as 'box' | 'width',
-  /** Dégradé vertical : [part de la hauteur des capitales (0 = haut), opacité du noir]. */
+  /** Dégradé vertical opaque : [part de la hauteur des capitales (0 = haut), part d'encre sur le papier]. */
   fade: [
     [0, 1],
     [0.3, 1],
     [0.43, 0.92],
     [0.64, 0.64],
     [0.85, 0.29],
-    [1, 0.02],
+    [1, 0.07],
   ] as ReadonlyArray<readonly [number, number]>,
   /** Couleur de l'encre. */
   ink: '#000000',
@@ -75,6 +75,69 @@ export const WORD = {
   /** Résolution maximale de la texture (rapport de pixels). */
   maxDpr: 2,
 } as const;
+
+export type QualityTier = 'low' | 'medium' | 'high';
+
+/** Qualité (détectée au chargement, réglable en ?debug) : résolution du fluide du curseur. */
+export const BZ_QUALITY: Record<QualityTier, { fluid: boolean; sim: number; dye: number; iterations: number }> = {
+  high: { fluid: true, sim: 128, dye: 256, iterations: 10 },
+  medium: { fluid: true, sim: 128, dye: 192, iterations: 8 },
+  low: { fluid: true, sim: 128, dye: 128, iterations: 6 },
+};
+
+/** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */
+export const BZ_TUNING = {
+  dots: {
+    /** Grille de la maquette : pas et phase (px CSS, depuis le haut à gauche). */
+    pitch: 18.3,
+    offsetX: 17.8,
+    offsetY: 9.7,
+    /** Point de base : rayon (px CSS) et teinte. */
+    baseRadius: 0.97,
+    baseColor: '#d2d2d2',
+    inkColor: '#050505',
+  },
+  clusters: {
+    /**
+     * Amas de trame relevés sur la maquette (`halftone.constants.ts`, `npm run bizarre:halftone`).
+     * Multiplicateurs du rayon des points et de la taille des amas.
+     */
+    dotScale: 1,
+    size: 1,
+    /** Respiration (part du rayon, période en s) et dérive (px, période en s). */
+    breath: 0.035,
+    breathPeriod: 11,
+    drift: 5,
+    driftPeriod: 19,
+    /** Scintillement : rayon de chaque point qui varie lentement (part du rayon, période en s). */
+    shimmer: 0.08,
+    shimmerPeriod: 7,
+    /** Échelle minimale des amas sur petit écran (la grille, elle, garde son pas). */
+    minScale: 0.55,
+  },
+  trail: {
+    /** Traînée du curseur : fluide 2D en mode « décalage » (rg : remous, a : densité). */
+    enabled: true,
+    /** Force du geste (1 = suit la vitesse du pointeur), rayon de la touche (% de l'écran). */
+    force: 0.9,
+    radius: 0.035,
+    /** Densité déposée pour 100 px parcourus, tourbillons, amortissements (1/s). */
+    emit: 2.5,
+    curl: 45,
+    velocityDissipation: 0.8,
+    dissipation: 0.45,
+    /** Rendu de la densité : gain, rayon maximal des points (px), encre, fumée (densité déchirée). */
+    gain: 2.2,
+    maxRadius: 3.2,
+    ink: 1,
+    breakup: 0.6,
+    /** Amas remués par le courant (part du décalage advecté). */
+    stir: 0.6,
+    /** Arrêt du fluide après ce temps sans geste (s). */
+    idle: 12,
+  },
+};
+export type BizarreTuning = typeof BZ_TUNING;
 
 /** Repère provisoire de la fiole (étape 5) : centre du ballon, rayon, inclinaison du col. */
 export const FLASK_PLACEHOLDER = { x: 830, y: 470, radius: 212, tilt: 27 } as const;

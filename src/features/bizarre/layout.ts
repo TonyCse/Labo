@@ -1,4 +1,5 @@
 import { FLASK_PLACEHOLDER, REF, WORD } from './config';
+import { HALFTONE_MAPS, HALFTONE_PITCH } from './halftone.constants';
 
 // Composition de l'accueil en px d'écran, partagée par le canvas (mot, fiole) ; le CSS
 // (`bizarre.css`, variables --yb, --sf, requête portrait) suit les mêmes règles : les garder alignés.
@@ -55,4 +56,27 @@ export function heroLayout(width: number, height: number): HeroLayout {
     capHeight,
     flask: { x: FLASK_PLACEHOLDER.x * sx, y: baseline - BALL_ABOVE_BASELINE * radius, radius },
   };
+}
+
+/**
+ * Centres des amas de trame à l'écran (ordre de HALFTONE_MAPS : grand amas, petit à gauche, à droite,
+ * au bout du mot). Paysage : la maquette mise à l'échelle. Portrait : autour de la composition,
+ * hors du chemin de la fiole et du texte (grand amas sous l'en-tête, deux de part et d'autre du
+ * ballon, le dernier sous le bouton). `scale` : échelle des amas.
+ */
+export function clusterAnchors(layout: HeroLayout, width: number, height: number, scale: number) {
+  if (!layout.portrait) {
+    const sx = width / REF.width;
+    const sy = height / REF.height;
+    return HALFTONE_MAPS.map((map) => ({ x: map.x * sx, y: map.y * sy }));
+  }
+  const { x, y, radius } = layout.flask;
+  const halfHeight = (i: number) => (HALFTONE_MAPS[i].rows.length * HALFTONE_PITCH * scale) / 2;
+  const buttonBottom = layout.baseline + PORTRAIT.taglineGap + PORTRAIT.buttonGap + 35;
+  return [
+    { x: width * 0.27, y: PORTRAIT.header + halfHeight(0) + 8 },
+    { x: (x - radius) / 2, y: y - radius * 0.35 },
+    { x: (x + radius + width) / 2, y: y - radius * 0.6 },
+    { x: width * 0.8, y: Math.min(height - halfHeight(3), (buttonBottom + height) / 2) },
+  ];
 }

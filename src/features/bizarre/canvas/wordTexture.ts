@@ -1,8 +1,9 @@
-import { WORD } from '../config';
+import { PAGE_BG, WORD } from '../config';
 import type { HeroLayout } from '../layout';
 
 // Dessin du mot BIZARRE dans un canvas 2D, à la résolution de l'écran, avec son dégradé vertical
-// (noir plein en haut, effacé au pied des lettres). Retourne la place du canvas à l'écran.
+// (noir plein en haut, presque blanc au pied des lettres). Dégradé opaque, comme sur la maquette :
+// les points du fond ne transparaissent pas. Retourne la place du canvas à l'écran.
 
 export interface WordPlacement {
   /** Rectangle du canvas à l'écran, en px CSS. */
@@ -12,9 +13,12 @@ export interface WordPlacement {
   height: number;
 }
 
-function inkWithAlpha(hex: string, alpha: number) {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+/** Encre posée sur le papier à `amount` (mélange sRGB, comme une opacité sur le fond blanc). */
+function inkOnPaper(ink: string, amount: number) {
+  const a = Number.parseInt(ink.slice(1), 16);
+  const b = Number.parseInt(PAGE_BG.slice(1), 16);
+  const channel = (shift: number) => Math.round(((b >> shift) & 255) * (1 - amount) + ((a >> shift) & 255) * amount);
+  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
 }
 
 export function drawWord(canvas: HTMLCanvasElement, layout: HeroLayout, dpr: number): WordPlacement {
@@ -46,7 +50,7 @@ export function drawWord(canvas: HTMLCanvasElement, layout: HeroLayout, dpr: num
   ctx.textBaseline = 'alphabetic';
   const baseline = pad / stretch + ascent;
   const gradient = ctx.createLinearGradient(0, baseline - ascent, 0, baseline);
-  for (const [at, alpha] of WORD.fade) gradient.addColorStop(at, inkWithAlpha(WORD.ink, alpha));
+  for (const [at, alpha] of WORD.fade) gradient.addColorStop(at, inkOnPaper(WORD.ink, alpha));
   ctx.fillStyle = gradient;
   ctx.fillText(WORD.text, pad + probe.actualBoundingBoxLeft * k, baseline);
 

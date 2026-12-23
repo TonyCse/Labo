@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { COLOR_ORDER, type ColorKey } from './config';
+import { COLOR_ORDER, type ColorKey, type QualityTier } from './config';
 import { DEFAULT_PARAMS, paramsToSearch, writeRootDataset, type BizarreParams } from './params';
 
 // État de /bizarre (zustand, sans three) : paramètres de la planche, coloris affiché, réglages de
@@ -14,6 +14,7 @@ interface BizarreState extends BizarreParams {
   overlayFit: boolean;
   overlayHidden: boolean;
   reducedMotion: boolean;
+  quality: QualityTier;
 }
 
 export const useBizarre = create<BizarreState>()(() => ({
@@ -24,6 +25,7 @@ export const useBizarre = create<BizarreState>()(() => ({
   overlayFit: true,
   overlayHidden: false,
   reducedMotion: false,
+  quality: 'high',
 }));
 
 /**

@@ -49,6 +49,8 @@ body {
   width: 100vw;
   height: 100svh;
   z-index: 0;
+  /* Le doigt trace la traînée au lieu de déplacer la page */
+  touch-action: none;
 }
 
 .bz-page {
