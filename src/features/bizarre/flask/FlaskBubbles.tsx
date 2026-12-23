@@ -36,6 +36,8 @@ uniform float uLife;
 uniform float uFoamLife;
 uniform float uPopTime;
 uniform float uFoamTop;
+uniform float uFlow;
+uniform float uHeave;
 uniform float uLevel;
 uniform float uBottom;
 uniform float uScale;
@@ -80,30 +82,63 @@ void main() {
   float pop = 0.0;
   // Tirage de l'aspect (lumiere, croissant sombre) : change a chaque nouvelle bulle
   float look = seed;
-  if (kind < 0.5 || (kind > 3.5 && kind < 4.5)) {
-    // Mousse et amas. Animes : cycle de vie (arrive par dessous en grossissant, monte jusqu'a sa pose,
-    // eclate ; la suivante nait un peu plus loin, d'une autre taille). Sinon : pose du tirage.
-    bool deep = kind > 3.5;
+  if (kind < 0.5) {
+    // Mousse. Animee : cycle de vie (nait par dessous en grossissant, s'ecarte du centre vers la paroi
+    // avec le courant qui monte de la colonne, grossit (les petites se vident dans les grosses), eclate ;
+    // la suivante nait un peu plus loin, d'une autre taille) ; la couche ondule d'un bloc. Sinon : pose
+    // du tirage.
     if (uLife > 0.5) {
-      float period = uFoamLife * aMotion.y * (deep ? 1.4 : 1.0);
+      float period = uFoamLife * aMotion.y;
       float cyc = uTime / period + seed;
       float n = floor(cyc);
       float life = cyc - n;
       float age = life * period;
       c.x += (hash(seed * 91.7 + n * 7.31) - 0.5) * r * 1.4;
       c.z += (hash(seed * 53.3 + n * 3.17) - 0.5) * r * 1.4;
-      r *= 0.75 + 0.5 * hash(seed * 17.9 + n * 5.71);
-      float grow = smoothstep(0.0, 0.5, age);
-      float rise = deep ? 0.06 + r : r * 0.7;
-      c.y -= rise * (1.0 - life) + (1.0 - grow) * r;
+      c.xz *= 1.0 + uFlow * (life - 0.5);
+      r *= (0.75 + 0.5 * hash(seed * 17.9 + n * 5.71)) * (0.85 + 0.3 * life);
+      float grow = smoothstep(0.0, 0.45, age);
+      c.y -= r * 0.7 * (1.0 - life) + (1.0 - grow) * r;
       r *= 0.3 + 0.7 * grow;
       pop = 1.0 - clamp((period - age) / uPopTime, 0.0, 1.0);
       look = fract(seed + n * 0.618);
     }
-    // Fremissent (nul a t = 0), suivent la surface qui penche et glissent avec le liquide
+    // Houle de la couche (d'un bloc, nulle a t = 0), fremissement, surface qui penche, glissement
+    c.y += uHeave * (sin(c.x * 9.0 + uTime * 1.7) - sin(c.x * 9.0) + 0.6 * (sin(c.z * 7.0 - uTime * 1.1) - sin(c.z * 7.0)));
     float ph = seed * 6.2832;
     c.x += uJiggle * 0.004 * (sin(uTime * 0.9 + ph) - sin(ph));
     c.y += uJiggle * 0.003 * (sin(uTime * 1.3 + ph * 1.7) - sin(ph * 1.7));
+    c.x += uSlide;
+    c.y += uSlope * c.x;
+    c = inCavity(c, r);
+  } else if (kind > 3.5 && kind < 4.5) {
+    // Amas sous la mousse : flux continu. Animees, les grosses bulles montent du haut de la colonne
+    // (resserrees vers l'axe, ralentissent en arrivant sous la mousse), s'ecartent sous elle en touchant
+    // la surface, puis y crevent ; la pose du tirage est le milieu du trajet.
+    if (uLife > 0.5) {
+      float period = uFoamLife * 0.5 * aMotion.y;
+      float cyc = uTime / period + seed;
+      float n = floor(cyc);
+      float life = cyc - n;
+      float age = life * period;
+      c.x += (hash(seed * 61.3 + n * 7.31) - 0.5) * r;
+      c.z += (hash(seed * 29.1 + n * 3.17) - 0.5) * r;
+      r *= 0.8 + 0.4 * hash(seed * 11.9 + n * 5.71);
+      vec3 rest = c;
+      float depth = 0.12 + 0.1 * hash(seed * 4.7 + n * 2.3);
+      float k1 = clamp(life / 0.6, 0.0, 1.0);
+      float up = 1.0 - (1.0 - k1) * (1.0 - k1);
+      c.xz = rest.xz * mix(0.45, 1.0, up);
+      c.y = rest.y - depth * (1.0 - up);
+      float k2 = clamp((life - 0.6) / 0.4, 0.0, 1.0);
+      c.xz *= 1.0 + 0.4 * k2;
+      c.y = mix(c.y, surfaceAt(c.x) - r * 0.6, k2 * k2);
+      r *= 0.4 + 0.6 * smoothstep(0.0, 0.3, age);
+      pop = 1.0 - clamp((period - age) / uPopTime, 0.0, 1.0);
+      look = fract(seed + n * 0.618);
+    }
+    float ph = seed * 6.2832;
+    c.x += uJiggle * 0.004 * (sin(uTime * 1.4 + ph) - sin(ph));
     c.x += uSlide;
     c.y += uSlope * c.x;
     c = inCavity(c, r);
@@ -116,12 +151,15 @@ void main() {
     float total = span + run;
     float travel = seed * total + aMotion.y * uTime;
     float y = mod(travel, total);
+    // Accelerent en montant (lentes pres du fond, vives sous la surface)
+    if (y < span) y = span * pow(y / span, 1.35);
     float k = min(y / span, 1.0);
     if (kind < 1.5) {
       c.xz *= mix(uCone, 1.0, k);
       r *= 0.65 + 0.5 * k;
     }
-    c.x += aMotion.w * (sin(uTime * 2.1 + seed * 20.0) - sin(seed * 20.0));
+    // Zigzag qui s'amplifie en montant
+    c.x += aMotion.w * (1.0 + 2.0 * k) * (sin(uTime * 2.6 + seed * 20.0) - sin(seed * 20.0));
     float top = surfaceAt(c.x) - bottom;
     fade = smoothstep(0.0, 0.06, k);
     if (uLife > 0.5) {
@@ -185,18 +223,38 @@ void main() {
     } else {
       r = 0.0;
     }
-  } else {
+  } else if (kind < 7.5) {
     // Goutte qui perle a la levre
     c = uDrop.xyz;
     r = uDrop.w;
+  } else {
+    // Petillement : micro-bulles sur le dessus de la mousse, qui naissent et crevent vite, ailleurs a
+    // chaque fois
+    if (uLife > 0.5) {
+      float period = uFoamLife * 0.22 * aMotion.y;
+      float cyc = uTime / period + seed;
+      float n = floor(cyc);
+      float age = (cyc - n) * period;
+      c.x += (hash(seed * 13.7 + n * 7.31) - 0.5) * 0.16;
+      c.z += (hash(seed * 31.3 + n * 3.17) - 0.5) * 0.12;
+      c.y += (hash(seed * 7.1 + n * 5.71) - 0.5) * 0.03;
+      r *= 0.3 + 0.7 * smoothstep(0.0, 0.15, age);
+      pop = 1.0 - clamp((period - age) / (uPopTime * 0.6), 0.0, 1.0);
+      look = fract(seed + n * 0.618);
+    }
+    c.y += uHeave * (sin(c.x * 9.0 + uTime * 1.7) - sin(c.x * 9.0));
+    c.x += uSlide;
+    c.y += uSlope * c.x;
+    c = inCavity(c, r);
   }
   // Quad agrandi : contour deforme (bosses, bas qui pend), eclatement (anneau qui s'elargit,
   // gouttelettes) ; la goutte de la levre pend
   float span2 = pop > 0.0 ? 2.0 : 1.0 + 2.0 * uDeform;
-  vec2 stretch = kind > 6.5 ? vec2(1.0, 1.22) : vec2(1.0);
+  bool hang = kind > 6.5 && kind < 7.5;
+  vec2 stretch = hang ? vec2(1.0, 1.22) : vec2(1.0);
   vec4 mv = modelViewMatrix * vec4(c, 1.0);
   mv.xy += position.xy * 2.0 * r * uScale * stretch * span2;
-  if (kind > 6.5) mv.y -= r * uScale * 0.22;
+  if (hang) mv.y -= r * uScale * 0.22;
   vUv = position.xy * 2.0 * span2;
   vKind = kind;
   vFade = r > 0.0 ? fade : 0.0;
@@ -261,9 +319,9 @@ float shapeAt(vec2 d, float ang, float seed, float amt) {
 }
 
 void main() {
-  bool foam = vKind < 0.5;
+  bool foam = vKind < 0.5 || vKind > 7.5;
   bool deep = vKind > 3.5 && vKind < 4.5;
-  bool drop = (vKind > 2.5 && vKind < 3.5) || vKind > 5.5;
+  bool drop = (vKind > 2.5 && vKind < 3.5) || (vKind > 5.5 && vKind < 7.5);
   // Forme : distance ramenee au contour deforme (1 sur le bord), coordonnees du disque unite
   float r0 = length(vUv);
   vec2 dir = vUv / max(r0, 1e-4);
@@ -376,6 +434,7 @@ export function FlaskBubbles() {
         spray: Math.round(tuning.spray * share),
         burst: Math.round(tuning.burst * share),
         burstSpray: Math.round(tuning.burstSpray * share),
+        fizz: Math.round(tuning.fizz * share),
       },
       { foam: tuning.foamSize, column: tuning.columnSize, foamHeight: tuning.foamHeight, columnSpread: tuning.columnSpread },
     );
@@ -395,6 +454,7 @@ export function FlaskBubbles() {
     tuning.spray,
     tuning.burst,
     tuning.burstSpray,
+    tuning.fizz,
     tuning.foamSize,
     tuning.columnSize,
     tuning.foamHeight,
@@ -416,6 +476,8 @@ export function FlaskBubbles() {
           uFoamLife: { value: 6 },
           uPopTime: { value: 0.2 },
           uFoamTop: { value: 0.05 },
+          uFlow: { value: 0 },
+          uHeave: { value: 0 },
           uLevel: { value: 0 },
           uBottom: { value: -0.5 },
           uScale: { value: 1 },
@@ -468,6 +530,8 @@ export function FlaskBubbles() {
     u.uFoamLife.value = bubbles.life;
     u.uPopTime.value = bubbles.popTime;
     u.uFoamTop.value = bubbles.foamHeight * 0.6;
+    u.uFlow.value = bubbles.flow;
+    u.uHeave.value = bubbles.heave;
     u.uLevel.value = flask.level;
     u.uBottom.value = -MODEL.outerRadius * flaskGlass.wall * 0.86;
     u.uScale.value = flaskRuntime.scale;

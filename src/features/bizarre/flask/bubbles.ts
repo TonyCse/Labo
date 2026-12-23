@@ -7,7 +7,7 @@
 // FlaskBubbles). Unités du modèle, repère du liquide : origine au centre du ballon, y selon la verticale
 // du monde (la surface reste horizontale quand la fiole penche).
 
-export const BUBBLE_KIND = { foam: 0, column: 1, scatter: 2, spray: 3, cluster: 4, burst: 5, burstSpray: 6, lipDrop: 7 } as const;
+export const BUBBLE_KIND = { foam: 0, column: 1, scatter: 2, spray: 3, cluster: 4, burst: 5, burstSpray: 6, lipDrop: 7, fizz: 8 } as const;
 
 export interface BubbleCounts {
   foam: number;
@@ -17,6 +17,8 @@ export interface BubbleCounts {
   spray: number;
   burst: number;
   burstSpray: number;
+  /** Micro-bulles qui pétillent sur le dessus de la mousse. */
+  fizz: number;
 }
 
 export interface BubbleSizes {
@@ -124,7 +126,7 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
       z: Math.sin(angle) * rho,
       r: sizes.column * (0.45 + random() * 0.75),
       kind: BUBBLE_KIND.column,
-      speed: 0.08 + random() * 0.07,
+      speed: 0.12 + random() * 0.1,
       phase: random(),
       wobble: 0.004 + random() * 0.008,
     });
@@ -140,7 +142,7 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
       z: Math.sin(angle) * rho,
       r: sizes.column * (0.15 + random() * 0.3),
       kind: BUBBLE_KIND.scatter,
-      speed: 0.05 + random() * 0.04,
+      speed: 0.08 + random() * 0.07,
       phase: random(),
       wobble: 0.003 + random() * 0.004,
     });
@@ -187,6 +189,21 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
       phase: random(),
       wobble: (random() - 0.5) * 0.3,
     });
+  }
+
+  // Pétillement : micro-bulles sur le dessus de la mousse (animées : naissent et crèvent vite, ailleurs
+  // à chaque fois ; vitesse = part de leur durée de vie)
+  for (let i = 0; i < counts.fizz; i++) {
+    const rho = (disc - sizes.foam) * Math.sqrt(random());
+    const angle = random() * Math.PI * 2;
+    const x = Math.cos(angle) * rho;
+    const z = Math.sin(angle) * rho * 0.9;
+    const y = level + sizes.foamHeight * (0.4 + 0.6 * random()) + sizes.foam * 0.6;
+    const r = sizes.column * (0.15 + random() * 0.2);
+    const speed = 0.6 + 0.8 * random();
+    const phase = random();
+    if (Math.hypot(x, y, z) > inner - r * 2) continue;
+    list.push({ x, y, z, r, kind: BUBBLE_KIND.fizz, speed, phase, wobble: 0 });
   }
 
   // Goutte à la lèvre (position et rayon donnés par le shader)

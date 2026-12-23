@@ -304,7 +304,7 @@ export const BZ_TUNING = {
      * colonne ; hauteur de la mousse ; demi-largeur de la colonne en haut, part au fond (cône).
      */
     foam: 260,
-    cluster: 26,
+    cluster: 34,
     column: 60,
     scatter: 40,
     spray: 12,
@@ -316,15 +316,20 @@ export const BZ_TUNING = {
     /** Gerbe du clic : bulles qui montent du fond, gouttes projetées au-dessus de la mousse. */
     burst: 64,
     burstSpray: 18,
+    /** Pétillement : micro-bulles qui naissent et crèvent vite sur le dessus de la mousse. */
+    fizz: 70,
     /** Vitesse de l'animation, frémissement de la mousse. */
     speed: 1,
     jiggle: 1,
     /**
-     * Cycle de vie (animées) : durée de vie moyenne d'une bulle de mousse (s ; amas × 1,4), durée de
-     * l'éclatement (s).
+     * Cycle de vie (animées) : durée de vie moyenne d'une bulle de mousse (s ; trajet des amas × 0,5,
+     * pétillement × 0,22), durée de l'éclatement (s) ; la mousse s'écarte du centre vers la paroi
+     * (`flow` : part du rayon sur une vie) et ondule d'un bloc (`heave` : amplitude, unités du modèle).
      */
-    life: 6,
+    life: 4.5,
     popTime: 0.22,
+    flow: 0.25,
+    heave: 0.006,
     /**
      * Aspect (bulles « venimeuses ») : déformation du contour (bosses qui ondulent, bas qui pend ; 0 :
      * rondes), gel coloré de la mousse (épaisseur), traits noirs côté ombre, reflets blancs, intérieur
