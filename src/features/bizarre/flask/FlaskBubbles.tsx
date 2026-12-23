@@ -15,11 +15,12 @@ import { MODEL } from './geometry';
 import { burstEnvelope, flaskMotion } from './motion';
 
 // Bulles de la fiole : billboards instanciés dans le repère du liquide (centre du ballon, verticale du
-// monde), dessinés entre le corps de la fiole et sa surface. Bulles de verre : intérieur transparent qui
-// éclaircit ce qu'il y a derrière, liseré fin et vif, reflets blancs nets (point, arc de fenêtre). Mousse :
-// film coloré, un peu de liquide drainé au fond, croissant sombre sur certaines ; amas sous la surface :
-// croissant presque noir côté ombre, foyer lumineux opposé ; colonne et éparses : contour clair, presque
-// vides. Animées, rien ne stagne : mousse et amas vivent un cycle (arrivée par dessous en grossissant,
+// monde), dessinés entre le corps de la fiole et sa surface. Bulles « venimeuses » : contour mou et
+// bosselé qui ondule (harmoniques tirées par bulle, bas qui pend comme une goutte de gel), intérieur
+// transparent, reflets blancs nets en traits brisés. Mousse : poches de verre bordées d'un gel vif épais
+// et irrégulier, pleines de liquide sous la ligne d'eau, traits noirs épais côté ombre ; amas sous la
+// surface : trait presque noir côté ombre, foyer lumineux opposé ; colonne et éparses : contours cassés
+// en traits clairs, presque vides. Animées, rien ne stagne : mousse et amas vivent un cycle (arrivée par dessous en grossissant,
 // montée, éclatement : le film se déchire en anneau et projette des gouttelettes ; la suivante naît un
 // peu plus loin), colonne et éparses éclatent en touchant la surface, des gouttes sautent au-dessus de la
 // mousse. Figées (`?freeze`, mouvement réduit) : pose de repos du tirage. Elles suivent la surface qui
@@ -45,6 +46,7 @@ uniform float uSlide;
 uniform float uCavity;
 uniform float uBurstAge;
 uniform vec4 uDrop;
+uniform float uDeform;
 varying vec2 vUv;
 varying float vKind;
 varying float vFade;
@@ -188,8 +190,9 @@ void main() {
     c = uDrop.xyz;
     r = uDrop.w;
   }
-  // Eclatement : quad agrandi (anneau qui s'elargit, gouttelettes) ; la goutte de la levre pend
-  float span2 = pop > 0.0 ? 2.0 : 1.0;
+  // Quad agrandi : contour deforme (bosses, bas qui pend), eclatement (anneau qui s'elargit,
+  // gouttelettes) ; la goutte de la levre pend
+  float span2 = pop > 0.0 ? 2.0 : 1.0 + 2.0 * uDeform;
   vec2 stretch = kind > 6.5 ? vec2(1.0, 1.22) : vec2(1.0);
   vec4 mv = modelViewMatrix * vec4(c, 1.0);
   mv.xy += position.xy * 2.0 * r * uScale * stretch * span2;
@@ -209,6 +212,8 @@ uniform vec3 uDark;
 uniform vec3 uMid;
 uniform vec3 uLight;
 uniform vec3 uAccent;
+uniform float uTime;
+uniform float uDeform;
 uniform float uFilm;
 uniform float uOutline;
 uniform float uRimLight;
@@ -241,29 +246,47 @@ vec2 turn(vec2 p, float a) {
   return vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y);
 }
 
+// Variation le long du contour (0 a 1), periodique en angle, propre a chaque bulle, qui ondule
+float wave(float ang, float seed, float k) {
+  return 0.5 + 0.5 * sin(ang * 2.0 + seed * k + uTime * 0.6) * cos(ang * 3.0 - seed * (k + 7.0) - uTime * 0.4);
+}
+
+// Contour mou : harmoniques tirees par bulle qui ondulent, bas affaisse (goutte de gel qui pend)
+float shapeAt(vec2 d, float ang, float seed, float amt) {
+  float s = (0.45 + 0.55 * fract(seed * 3.71)) * 0.5 * cos(2.0 * ang + seed * 17.0 + uTime * 0.9)
+    + fract(seed * 5.13) * 0.35 * cos(3.0 * ang + seed * 29.0 - uTime * 1.3)
+    + fract(seed * 9.37) * 0.2 * cos(5.0 * ang + seed * 41.0 + uTime * 1.7);
+  float sag = 0.6 * fract(seed * 2.17) * smoothstep(0.2, 1.0, -d.y);
+  return 1.0 + amt * (s + sag);
+}
+
 void main() {
-  float r = length(vUv);
-  float aa = max(fwidth(r), 1e-3);
   bool foam = vKind < 0.5;
   bool deep = vKind > 3.5 && vKind < 4.5;
   bool drop = (vKind > 2.5 && vKind < 3.5) || vKind > 5.5;
-  // Tons : film colore (vif), interieur clair ; le coloris peut blanchir la mousse
+  // Forme : distance ramenee au contour deforme (1 sur le bord), coordonnees du disque unite
+  float r0 = length(vUv);
+  vec2 dir = vUv / max(r0, 1e-4);
+  float ang = atan(vUv.y, vUv.x);
+  float amt = uDeform * (foam ? 1.15 : (deep ? 0.8 : (drop ? 0.45 : 1.2)));
+  float r = r0 / shapeAt(dir, ang, vSeed, amt);
+  vec2 q = dir * r;
+  float aa = max(fwidth(r), 1e-3);
+  // Tons : gel colore (vif), gel eclaire, interieur clair ; le coloris peut blanchir la mousse
   vec3 film = mix(mix(uAccent, uMid, 0.3), vec3(1.0), 0.6 * uFoamWhite);
+  vec3 gelLit = mix(film, mix(uLight, vec3(1.0), 0.5), 0.6);
   vec3 pale = mix(mix(uLight, vec3(1.0), 0.6), vec3(1.0), uFoamWhite);
   // Lumiere en haut a gauche, un peu tournee d'une bulle a l'autre
   vec2 L = turn(normalize(vec2(-0.55, 0.85)), (vSeed - 0.5) * 0.9);
-  vec2 dir = vUv / max(r, 1e-3);
   float facing = dot(dir, L);
   vec4 o = vec4(0.0);
 
   if (vPop > 0.0) {
     // Eclatement : le film se dechire en anneau qui s'elargit, gouttelettes projetees vers le haut
     float p = vPop;
-    float ang = atan(vUv.y, vUv.x);
-    float tear = 0.5 + 0.5 * sin(ang * 3.0 + vSeed * 31.0) * cos(ang * 5.0 - vSeed * 17.0);
-    float keep = smoothstep(p - 0.15, p + 0.15, tear);
+    float keep = smoothstep(p - 0.15, p + 0.15, wave(ang, vSeed * 3.0, 31.0));
     float outerR = 1.0 + 0.3 * p;
-    o = over(o, foam ? film : pale, band(r, outerR - mix(0.12, 0.04, p), outerR, aa) * keep * (1.0 - p));
+    o = over(o, foam ? film : pale, band(r, outerR - mix(0.16, 0.05, p), outerR, aa) * keep * (1.0 - p));
     o = over(o, vec3(1.0), uRimLight * (1.0 - smoothstep(0.0, 0.35, p)) * band(r, 0.8, 0.95, aa) * smoothstep(0.2, 0.8, facing));
     for (int i = 0; i < 5; i++) {
       float fi = float(i);
@@ -281,45 +304,52 @@ void main() {
   float body = 1.0 - smoothstep(1.0 - 2.0 * aa, 1.0, r);
   // 1 cote ombre, 1 cote lumiere
   float shade = 1.0 - smoothstep(-0.85, -0.05, facing);
-  float lit = smoothstep(0.35, 0.9, facing);
+  float lit = smoothstep(0.2, 0.8, facing);
   if (drop) {
     // Goutte de liquide : pleine, eclairee en haut a gauche, bord sombre dessous
-    float l = clamp(0.5 + 0.5 * dot(vUv, L), 0.0, 1.0);
+    float l = clamp(0.5 + 0.5 * dot(q, L), 0.0, 1.0);
     vec3 c = mix(mix(uDark, uMid, 0.55), mix(uLight, vec3(1.0), 0.35), l);
     o = over(o, mix(c, vec3(1.0), 0.5 * uFoamWhite), body);
-    o = over(o, uDark * 0.45, 0.7 * uOutline * band(r, 0.78, 1.0, aa) * shade);
+    o = over(o, uDark * 0.3, 0.8 * uOutline * band(r, 0.75, 1.0, aa) * shade);
   } else if (foam) {
-    // Mousse : verre teinte qui eclaircit ce qu'il y a derriere (plus dense au bord : Fresnel), liquide
-    // draine au fond (sature), lisere vif plus large cote ombre ; sous la ligne d'eau, interieur du
-    // liquide et croissant sombre ; reflets blancs en arcs brises cote lumiere
+    // Mousse : poches de verre presque transparentes au-dessus de l'eau (on voit le fond), pleines de
+    // liquide dessous ; gel epais et irregulier sur le contour (plus epais en bas, il coule), eclaire
+    // cote lumiere ; traits noirs epais cote ombre sous l'eau et sur certaines ; reflets blancs en
+    // traits brises qui suivent le contour, trait courbe a l'interieur
     float fr = r * r;
-    float sub = smoothstep(-0.1, 0.1, vWater - vUv.y);
-    vec3 fill = mix(mix(uLight, vec3(1.0), 0.35 + 0.45 * uFoamWhite), mix(uMid, uLight, 0.45), sub);
-    o = over(o, fill, uFoamInner * mix(0.45, 0.95, fr) * body);
-    o = over(o, film, 0.85 * uFilm * smoothstep(0.0, 0.85, -dot(vUv, L)) * body);
-    o = over(o, film, uFilm * band(r, mix(0.88, 0.74, shade), 0.99, aa) * body);
-    float darkOne = max(step(0.6, fract(vSeed * 7.13)), sub);
-    o = over(o, uDark * 0.2, uOutline * darkOne * band(r, mix(0.95, 0.8, shade), 0.995, aa) * shade);
-    float seg = smoothstep(-0.2, 0.3, sin(atan(dir.y, dir.x) * 4.0 + vSeed * 23.0));
-    o = over(o, vec3(1.0), uRimLight * band(r, 0.72, 0.86, aa) * lit * mix(0.35, 1.0, seg));
+    float sub = smoothstep(-0.12, 0.12, vWater - vUv.y);
+    vec3 inside = mix(pale, mix(uMid, uLight, 0.45), sub);
+    o = over(o, inside, mix(uFoamInner * mix(0.15, 0.6, fr * fr), 0.85, sub) * body);
+    float thick = uFilm * (0.1 + 0.22 * wave(ang, vSeed, 11.0) + 0.12 * smoothstep(0.0, 0.9, -dir.y));
+    o = over(o, film, band(r, 1.0 - thick, 0.995, aa) * body);
+    o = over(o, gelLit, 0.7 * band(r, 1.0 - 0.7 * thick, 0.97, aa) * smoothstep(0.1, 0.8, facing));
+    float darkOne = max(step(0.55, fract(vSeed * 7.13)), sub);
+    float dthick = 0.08 + 0.18 * wave(ang, vSeed, 23.0);
+    o = over(o, uDark * 0.12, uOutline * darkOne * band(r, 1.0 - dthick, 0.995, aa) * shade);
+    float seg = smoothstep(0.35, 0.6, wave(ang, vSeed, 5.0));
+    o = over(o, vec3(1.0), uRimLight * band(r, 0.64, 0.84, aa) * smoothstep(-0.15, 0.6, facing) * seg);
+    o = over(o, vec3(1.0), 0.9 * uRimLight * band(r, 0.38, 0.52, aa) * smoothstep(0.55, 0.85, wave(ang, vSeed, 13.0)) * smoothstep(-0.1, 0.6, facing));
   } else if (deep) {
     // Amas sous la surface : interieur plus clair que le liquide, foyer lumineux oppose a la lumiere
-    // (la bulle fait lentille), croissant presque noir cote ombre, lisere clair cote lumiere
-    o = over(o, mix(mix(uMid, uLight, 0.6), vec3(1.0), 0.15), uInner * mix(0.6, 1.0, r * r) * body);
-    o = over(o, pale, 0.6 * band(r, 0.42, 0.66, 1.5 * aa) * smoothstep(0.35, 0.85, -facing));
-    o = over(o, uDark * 0.08, uOutline * band(r, mix(0.96, 0.66, shade), 0.995, aa) * step(0.02, shade));
-    o = over(o, mix(uLight, vec3(1.0), 0.6), uRimLight * band(r, 0.88, 0.98, aa) * smoothstep(-0.2, 0.5, facing));
+    // (la bulle fait lentille), trait noir epais et irregulier cote ombre, lisere clair cote lumiere
+    o = over(o, mix(mix(uMid, uLight, 0.6), vec3(1.0), 0.1), uInner * mix(0.7, 1.0, r * r) * body);
+    o = over(o, pale, 0.6 * band(r, 0.4, 0.62, 1.5 * aa) * smoothstep(0.35, 0.85, -facing));
+    float dthick = 0.1 + 0.28 * wave(ang, vSeed, 23.0);
+    o = over(o, uDark * 0.06, uOutline * band(r, 1.0 - dthick * shade, 0.995, aa) * step(0.02, shade));
+    o = over(o, mix(uLight, vec3(1.0), 0.6), uRimLight * band(r, 0.86, 0.98, aa) * smoothstep(-0.2, 0.5, facing));
   } else {
-    // Colonne, eparses, gerbe : presque vides, contour clair cote lumiere, fin et sombre cote ombre,
-    // foyer lumineux oppose
-    o = over(o, pale, uInner * 0.45 * mix(0.3, 1.0, r * r * r) * body);
+    // Colonne, eparses, gerbe : presque vides, contour casse en traits clairs (gribouillis), fins et
+    // sombres cote ombre, trait courbe a l'interieur, foyer lumineux oppose
+    o = over(o, pale, uInner * 0.5 * mix(0.3, 1.0, r * r * r) * body);
     o = over(o, pale, 0.5 * band(r, 0.45, 0.62, 1.5 * aa) * smoothstep(0.4, 0.9, -facing));
-    o = over(o, mix(uLight, vec3(1.0), 0.7), uRimLight * band(r, 0.86, 0.98, aa) * (1.0 - shade));
-    o = over(o, uDark * 0.3, 0.7 * uOutline * band(r, 0.88, 0.99, aa) * shade);
+    float seg = smoothstep(0.35, 0.6, wave(ang, vSeed, 7.0));
+    o = over(o, mix(uLight, vec3(1.0), 0.8), uRimLight * band(r, 0.76, 0.98, aa) * mix(0.15, 1.0, seg) * (1.0 - 0.5 * shade));
+    o = over(o, uDark * 0.3, 0.6 * uOutline * band(r, 0.88, 0.99, aa) * shade * (1.0 - seg));
+    o = over(o, vec3(1.0), 0.85 * uRimLight * band(r, 0.42, 0.56, aa) * smoothstep(0.55, 0.85, wave(ang, vSeed, 19.0)));
   }
-  // Reflets nets : point blanc cote lumiere, petit eclat oppose, arc de fenetre
-  float spec = disc(vUv - L * 0.52, drop ? 0.2 : 0.12, aa);
-  spec = max(spec, 0.7 * disc(vUv + L * 0.6, 0.055, aa));
+  // Reflets nets : point blanc cote lumiere, petit eclat oppose, arc de fenetre (deformes avec la bulle)
+  float spec = disc(q - L * 0.52, drop ? 0.2 : 0.12, aa);
+  spec = max(spec, 0.7 * disc(q + L * 0.6, 0.055, aa));
   if (!drop) spec = max(spec, 0.8 * band(r, 0.6, 0.7, aa) * smoothstep(0.86, 0.95, dot(dir, turn(L, 0.6))));
   o = over(o, vec3(1.0), uRimLight * spec * body);
   // Bulle de moins de 2 px de rayon : effacee (sinon un carre gris)
@@ -400,6 +430,7 @@ export function FlaskBubbles() {
           uMid: { value: new THREE.Vector3() },
           uLight: { value: new THREE.Vector3() },
           uAccent: { value: new THREE.Vector3() },
+          uDeform: { value: 0 },
           uFilm: { value: 1 },
           uOutline: { value: 1 },
           uRimLight: { value: 1 },
@@ -453,6 +484,7 @@ export function FlaskBubbles() {
     srgb(colorRuntime.light, u.uLight.value as THREE.Vector3);
     srgb(colorRuntime.accent, u.uAccent.value as THREE.Vector3);
     u.uFilm.value = bubbles.film;
+    u.uDeform.value = bubbles.deform;
     u.uOutline.value = bubbles.outline;
     u.uRimLight.value = bubbles.rimLight;
     u.uInner.value = bubbles.inner;

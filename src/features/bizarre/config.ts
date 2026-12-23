@@ -326,9 +326,11 @@ export const BZ_TUNING = {
     life: 6,
     popTime: 0.22,
     /**
-     * Aspect (bulles de verre) : film coloré et liseré vif de la mousse, croissant sombre côté ombre,
-     * reflets blancs, intérieur des bulles sous la surface et de la mousse.
+     * Aspect (bulles « venimeuses ») : déformation du contour (bosses qui ondulent, bas qui pend ; 0 :
+     * rondes), gel coloré de la mousse (épaisseur), traits noirs côté ombre, reflets blancs, intérieur
+     * des bulles sous la surface et de la mousse.
      */
+    deform: 0.32,
     film: 0.85,
     outline: 1,
     rimLight: 1,

@@ -58,6 +58,7 @@ const UNIT_KEYS = new Set([
   'inner',
   'foamInner',
   'film',
+  'deform',
   'neckRefract',
   'glow',
   'reflect',
