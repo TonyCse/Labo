@@ -1,0 +1,473 @@
+@import "tailwindcss" source(none);
+/* Utilitaires générés depuis /bizarre seulement (pas depuis le Labo) */
+@source "./";
+
+/* Bizarre Studio (/bizarre), univers 1. Mise en page de la maquette docs/da-v3 (1670 × 942, référence :
+   bleu = lilas), au pixel près à cette taille, proportionnelle ailleurs.
+   Unités : --sx / --sy = 1 px de maquette en largeur / hauteur d'écran ; --s = le plus petit des deux
+   (tailles) ; --sf = échelle de la fiole (réduite en portrait, mais pas autant que le texte).
+   Portrait : voir la requête en fin de fichier (mêmes règles que layout.ts, côté canvas).
+   Megrim : capitales = 0,7 em ; avec line-height 1, le haut des capitales est à 0,14 em du haut de la
+   ligne (--cap). Aucun texte sous 16 px. */
+
+:root {
+  --bz-bg: #fefefe;
+  --bz-ink: #050505;
+  --bz-accent: #b9fd0f;
+  --sx: calc(100vw / 1670);
+  --sy: calc(100svh / 942);
+  --s: min(var(--sx), var(--sy));
+  --sf: max(var(--s), calc(var(--sy) * 0.45));
+  /* Ligne de base du mot ; le ballon est centré 194 px de maquette (× --sf) au-dessus */
+  --yb: calc(664 * var(--sy));
+  --cap: 0.14em;
+  --megrim: "Megrim", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Fond sur <html> : le canvas fixe passe dessous sinon */
+html {
+  background: var(--bz-bg);
+  color: var(--bz-ink);
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.bz-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100svh;
+  z-index: 0;
+}
+
+.bz-page {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100svh;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.bz-page a,
+.bz-page button {
+  pointer-events: auto;
+}
+
+.bz-page :focus-visible {
+  outline: 2px solid var(--bz-ink);
+  outline-offset: 4px;
+}
+
+/* Logo provisoire (« Bizarre » en grotesque grasse, « Labs » en script) : remplacé par le fichier de
+   la cliente. Maquette : capitales de « Bizarre » de y 26 à 50, logo de x 87 à 243. */
+.bz-logo {
+  position: absolute;
+  left: calc(87 * var(--sx));
+  top: calc(26 * var(--sy) - 0.2em);
+  display: flex;
+  align-items: baseline;
+  color: var(--bz-ink);
+  text-decoration: none;
+  font-size: max(18px, calc(33.5 * var(--s)));
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.bz-logo__bold {
+  display: inline-block;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  transform: scaleX(0.86);
+  transform-origin: left;
+  margin-right: -0.32em;
+}
+
+.bz-logo__script {
+  font-family: "Yellowtail", cursive;
+  font-size: 1.08em;
+  margin-left: 0.06em;
+}
+
+/* Navigation : capitales de y 25 à 44, CONTACT finit à x 1609, 59 px entre les mots */
+.bz-nav {
+  position: absolute;
+  right: calc(60 * var(--sx));
+  top: calc(25 * var(--sy) - var(--cap));
+  display: flex;
+  align-items: center;
+  gap: calc(58 * var(--sx));
+  font-family: var(--megrim);
+  font-size: max(16px, calc(27.9 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.bz-nav__link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--bz-ink);
+  text-decoration: none;
+}
+
+.bz-nav__link:last-child {
+  margin-right: -0.05em;
+}
+
+.bz-nav__dot {
+  width: max(10px, calc(22 * var(--s)));
+  height: max(10px, calc(22 * var(--s)));
+  margin-right: calc(6 * var(--s));
+  border-radius: 50%;
+  background: var(--bz-accent);
+}
+
+/* Repère vertical : + (y 324), EXPE. (capitales 355), 001 (375), + (407), + (435), filet (466 → 583) */
+.bz-mark {
+  position: absolute;
+  left: calc(50 * var(--sx));
+  top: calc(324 * var(--sy));
+  font-family: var(--megrim);
+  font-size: max(16px, calc(24.3 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.bz-mark__label {
+  margin: 0;
+}
+
+.bz-mark__label > span[aria-hidden] {
+  position: absolute;
+  left: 0;
+  white-space: nowrap;
+}
+
+.bz-mark__label > span[aria-hidden]:nth-of-type(2) {
+  top: calc(31 * var(--sy) - var(--cap));
+}
+
+.bz-mark__label > span[aria-hidden]:nth-of-type(3) {
+  top: calc(51 * var(--sy) - var(--cap));
+}
+
+.bz-cross {
+  position: absolute;
+  left: 0;
+  width: max(9px, calc(15 * var(--s)));
+  height: max(9px, calc(15 * var(--s)));
+}
+
+.bz-cross::before,
+.bz-cross::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--bz-ink);
+}
+
+.bz-cross::before {
+  height: max(1.5px, calc(2.6 * var(--s)));
+}
+
+.bz-cross::after {
+  width: max(1.5px, calc(2.6 * var(--s)));
+}
+
+.bz-mark__cross1 {
+  top: 0;
+}
+
+.bz-mark__cross2 {
+  top: calc(83 * var(--sy));
+}
+
+.bz-mark__cross3 {
+  top: calc(111 * var(--sy));
+}
+
+.bz-mark__rule {
+  position: absolute;
+  left: calc(7 * var(--s));
+  top: calc(142 * var(--sy));
+  width: max(1px, calc(1.6 * var(--s)));
+  height: calc(117 * var(--sy));
+  background: var(--bz-ink);
+}
+
+/* Titre : le mot visible est dans la scène WebGL ; sans WebGL, repli en CSS au même endroit */
+.bz-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+html[data-bz-nogl] .bz-title {
+  left: calc(187 * var(--sx));
+  top: calc(546.5 * var(--sy));
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  transform: translateY(-50%);
+  font-family: "Unbounded Variable", "Unbounded", sans-serif;
+  font-weight: 900;
+  font-size: calc(1373 * var(--sx) / 5.58);
+  line-height: 1;
+  text-transform: uppercase;
+  color: transparent;
+  background: linear-gradient(#000 30%, rgb(0 0 0 / 0.64) 64%, rgb(0 0 0 / 0.02) 100%);
+  background-clip: text;
+}
+
+/* Accroche : centrée sur x 828,5, capitales de y 760 à 778, interlettrage large */
+.bz-tagline {
+  position: absolute;
+  left: calc(828.5 * var(--sx));
+  top: calc(760 * var(--sy) - var(--cap));
+  margin: 0;
+  padding-left: 0.25em;
+  transform: translateX(-50%);
+  font-family: var(--megrim);
+  font-size: max(16px, calc(26.4 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Bouton : pilule de x 612 à 1050, y 812 à 882 ; texte de x 668 à 940, flèche de 979 à 1014.
+   Corps en verre provisoire (pointillés) : le Liquid Glass arrive à l'étape 4. */
+.bz-explore {
+  position: absolute;
+  left: calc(831 * var(--sx));
+  top: calc(847 * var(--sy));
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: max(14px, calc(34 * var(--s)));
+  height: max(48px, calc(70 * var(--s)));
+  padding: 0 max(18px, calc(36 * var(--s))) 0 max(26px, calc(56 * var(--s)));
+  border: 1.5px dashed rgb(0 0 0 / 0.28);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.7);
+  color: var(--bz-ink);
+  font-family: var(--megrim);
+  font-size: max(16px, calc(25.7 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.19em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bz-explore__arrow {
+  width: max(22px, calc(36 * var(--s)));
+  height: auto;
+  flex: none;
+}
+
+/* Repère provisoire de la fiole (étape 5) : ballon centré en (830, 470), rayon 212 */
+.bz-flask-ph {
+  position: absolute;
+  left: calc(830 * var(--sx));
+  top: calc(var(--yb) - 194 * var(--sf));
+  width: calc(1040 * var(--sf));
+  height: calc(1040 * var(--sf));
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  color: rgb(0 0 0 / 0.45);
+}
+
+.bz-flask-ph svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: rgb(0 0 0 / 0.28);
+  stroke-width: 1.5px;
+  stroke-dasharray: 6 6;
+  vector-effect: non-scaling-stroke;
+}
+
+.bz-flask-ph svg * {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Dans le haut du ballon (le centre tombe sur le A noir du mot) */
+.bz-flask-ph__label {
+  position: absolute;
+  left: 50%;
+  top: 33%;
+  transform: translateX(-50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.85);
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+/* Focus (?focus=) : seuls les éléments demandés restent visibles */
+html[data-bz-focus]:not([data-bz-focus~="typo"]) [data-bz-part="typo"],
+html[data-bz-focus]:not([data-bz-focus~="bouton"]) [data-bz-part="bouton"],
+html[data-bz-focus]:not([data-bz-focus~="fiole"]) [data-bz-part="fiole"] {
+  visibility: hidden;
+}
+
+/* Gel (?freeze=1) : animations et transitions CSS arrêtées */
+html[data-bz-freeze] *,
+html[data-bz-freeze] *::before,
+html[data-bz-freeze] *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
+/* Overlay de la maquette (?overlay=1) */
+.bz-overlay {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100svh;
+  z-index: 900;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+
+.bz-overlay img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+/* Outils de la planche (barre de l'overlay, panneau ?debug) */
+.bz-tool {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  border: 1px solid rgb(0 0 0 / 0.14);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.12);
+  color: #111;
+  font: 16px/1.2 ui-sans-serif, system-ui, sans-serif;
+}
+
+.bz-overlay-bar {
+  left: 12px;
+  bottom: 12px;
+}
+
+.bz-panel {
+  right: 12px;
+  bottom: 12px;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.bz-tool__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.bz-tool__title {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.bz-tool__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.bz-tool__field output {
+  min-width: 3.2em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-tool__button,
+.bz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid rgb(0 0 0 / 0.2);
+  border-radius: 999px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bz-chip[aria-pressed="true"] {
+  border-color: #111;
+  background: #111;
+  color: #fff;
+}
+
+.bz-chip__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
+}
+
+/* Portrait (largeur / hauteur ≤ 1,2) : mot sur 82 % de la largeur, fiole à 27 % de la largeur,
+   groupe fiole + mot + accroche + bouton centré sous l'en-tête (80 px), marge basse 24 px ;
+   accroche 56 px sous la ligne de base, bouton 76 px plus bas. Même calcul dans layout.ts. */
+@media (max-aspect-ratio: 6/5) {
+  :root {
+    --sf: calc(100vw * 0.27 / 212);
+    --yb: calc(50svh + 38.544vw - 50px);
+  }
+
+  .bz-tagline {
+    top: calc(var(--yb) + 56px - var(--cap));
+  }
+
+  .bz-explore {
+    top: calc(var(--yb) + 132px);
+  }
+}
+
+/* Petits écrans : le repère vertical gênerait le mot */
+@media (max-width: 40rem) {
+  .bz-mark {
+    display: none;
+  }
+
+  .bz-nav {
+    gap: 18px;
+  }
+}

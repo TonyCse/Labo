@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* /bizarre a sa propre feuille : ses classes ne doivent pas générer d'utilitaires ici */
+@source not "../features/bizarre";
 
 /* Sombre : thème choisi, ou espace du tunnel (html[data-space]) */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-space], [data-space] *));

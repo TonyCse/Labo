@@ -1,0 +1,96 @@
+// Bizarre Studio, univers 1 (/bizarre) : réglages visuels. Maquettes `docs/da-v3/` (1670 × 942) ;
+// mesures relevées sur la maquette bleue, identique à la lilas (référence de composition).
+// Aucun import de three : ce module sert aussi au DOM et au script d'amorçage.
+
+/** Maquette de référence, en px. */
+export const REF = { width: 1670, height: 942 } as const;
+
+export type ColorKey = 'jaune' | 'lilas' | 'bleu' | 'noir';
+
+/** Ordre des coloris au clic sur la fiole (en boucle). */
+export const COLOR_ORDER: readonly ColorKey[] = ['jaune', 'lilas', 'bleu', 'noir'];
+
+export interface Coloris {
+  label: string;
+  /** Point de la nav, liseré du verre, lueur au sol, halo du bouton. */
+  accent: string;
+  /** Liquide : bords épais (absorption), cœur, parties traversées par la lumière. */
+  dark: string;
+  mid: string;
+  light: string;
+}
+
+/** Palette échantillonnée sur les maquettes, à ajuster à l'overlay. */
+export const PALETTE: Record<ColorKey, Coloris> = {
+  jaune: { label: 'Jaune citron', accent: '#B9FD0F', dark: '#72B901', mid: '#A0EF04', light: '#CDFC4E' },
+  lilas: { label: 'Lilas', accent: '#D187FE', dark: '#A14DC0', mid: '#C164E8', light: '#CA73F7' },
+  bleu: { label: 'Bleu', accent: '#0061FE', dark: '#002EC1', mid: '#004EFC', light: '#03A3FE' },
+  noir: { label: 'Noir encre', accent: '#061335', dark: '#09111F', mid: '#202D43', light: '#384761' },
+};
+
+/** Durée d'un changement de coloris (interpolation OKLCH), en secondes. */
+export const COLOR_TRANSITION = 0.7;
+
+/** Éléments isolables par `?focus=` (`page` = tout). */
+export const FOCUS_PARTS = ['fond', 'typo', 'bouton', 'fiole'] as const;
+export type FocusPart = (typeof FOCUS_PARTS)[number];
+
+/** Fond de page (maquette : #FEFEFE). */
+export const PAGE_BG = '#FEFEFE';
+
+/** Caméra de la scène (la fiole est à z = 0). */
+export const CAMERA = { fov: 30, z: 10 } as const;
+
+/**
+ * Mot géant BIZARRE, dans la scène WebGL (réfracté par la fiole). Texture canvas 2D en résolution
+ * de l'écran, régénérée au redimensionnement.
+ */
+export const WORD = {
+  text: 'BIZARRE',
+  // Ratfern Heavy (licence commerciale à acheter) n'est pas encore fournie : Unbounded en attendant
+  family: '"Unbounded Variable", "Unbounded", sans-serif',
+  weight: 900,
+  /** Interlettrage, en em. */
+  tracking: -0.025,
+  /** Encre du mot dans la maquette (px) : bords gauche / droit, haut des capitales, ligne de base. */
+  box: { left: 187, right: 1560, capTop: 429, baseline: 664 },
+  /**
+   * `box` : proportions du mot de la maquette (la police provisoire, plus large, est un peu étirée en
+   * hauteur) ; `width` : proportions propres de la police, calée sur la largeur.
+   */
+  fit: 'box' as 'box' | 'width',
+  /** Dégradé vertical : [part de la hauteur des capitales (0 = haut), opacité du noir]. */
+  fade: [
+    [0, 1],
+    [0.3, 1],
+    [0.43, 0.92],
+    [0.64, 0.64],
+    [0.85, 0.29],
+    [1, 0.02],
+  ] as ReadonlyArray<readonly [number, number]>,
+  /** Couleur de l'encre. */
+  ink: '#000000',
+  /** Profondeur du plan (derrière la fiole). */
+  depth: -1.2,
+  /** Résolution maximale de la texture (rapport de pixels). */
+  maxDpr: 2,
+} as const;
+
+/** Repère provisoire de la fiole (étape 5) : centre du ballon, rayon, inclinaison du col. */
+export const FLASK_PLACEHOLDER = { x: 830, y: 470, radius: 212, tilt: 27 } as const;
+
+/**
+ * Recalage de l'overlay : la maquette est posée sur la composition de référence (bleu) par
+ * x' = scale × x + tx, y' = scale × y + ty (px de la maquette). Ajusté par moindres carrés sur la
+ * nav, le logo, le mot, l'accroche et le bouton. Écart restant : lilas ≤ 4 px, jaune ≤ 7 px,
+ * noir jusqu'à 43 px (son accroche et son bouton sont plus haut).
+ */
+export const MOCKUP_FIT: Record<ColorKey, { scale: number; tx: number; ty: number }> = {
+  bleu: { scale: 1, tx: 0, ty: 0 },
+  lilas: { scale: 0.9994, tx: -0.3, ty: 1 },
+  jaune: { scale: 1.0222, tx: 0.7, ty: 0.9 },
+  noir: { scale: 1.0613, tx: 11.9, ty: -3.8 },
+};
+
+/** Maquettes servies pour l'overlay (WebP). */
+export const MOCKUP_URL = (color: ColorKey) => `/bizarre/mockups/${color}.webp`;

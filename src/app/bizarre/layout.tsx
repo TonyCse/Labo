@@ -1,0 +1,32 @@
+import '@fontsource/megrim/400.css';
+import '@fontsource/yellowtail/400.css';
+import '@fontsource-variable/unbounded';
+import type { Metadata, Viewport } from 'next';
+import { BOOT_SCRIPT } from '@/features/bizarre/params';
+import '@/features/bizarre/bizarre.css';
+
+// Layout racine de /bizarre (Bizarre Studio, univers 1), indépendant de celui du Labo : ni canvas,
+// ni en-tête, ni défilement du parcours. Page non indexée tant qu'elle est en validation.
+
+export const metadata: Metadata = {
+  title: 'Bizarre Studio — Des idées en ébullition',
+  description: 'Bizarre Studio, agence de communication : des idées en ébullition.',
+  robots: { index: false, follow: false, googleBot: { index: false, follow: false } },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#FEFEFE',
+};
+
+export default function BizarreLayout({ children }: LayoutProps<'/bizarre'>) {
+  return (
+    <html lang="fr" suppressHydrationWarning>
+      <head>
+        {/* Attributs de <html> (focus, coloris, gel) avant le premier rendu : pas de flash.
+            Script en ligne et synchrone (next/script « beforeInteractive » ne s'exécute qu'après). */}
+        <script id="bz-boot" dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}

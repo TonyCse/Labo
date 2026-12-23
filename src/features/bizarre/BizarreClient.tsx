@@ -1,0 +1,48 @@
+'use client';
+
+import dynamic from 'next/dynamic';
+import { useEffect, useSyncExternalStore } from 'react';
+import { prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
+import { showColor } from './colors';
+import { ControlPanel } from './debug/ControlPanel';
+import { Overlay } from './debug/Overlay';
+import { parseParams } from './params';
+import { applyParams, useBizarre } from './store';
+
+// Partie client de /bizarre : lit les paramètres de l'URL, monte le canvas (sans SSR), l'overlay et
+// le panneau ?debug.
+
+const BizarreCanvas = dynamic(() => import('./canvas/BizarreCanvas'), { ssr: false });
+
+let webglSupport: boolean | null = null;
+const getWebGLSupport = () => (webglSupport ??= supportsWebGL2());
+const noopSubscribe = () => () => {};
+
+export function BizarreClient() {
+  const webgl = useSyncExternalStore(noopSubscribe, getWebGLSupport, () => null);
+  const overlay = useBizarre((s) => s.overlay);
+  const debug = useBizarre((s) => s.debug);
+
+  useEffect(() => {
+    useBizarre.setState({ reducedMotion: prefersReducedMotion() });
+    applyParams(parseParams(window.location.search), { writeUrl: false });
+    showColor(useBizarre.getState().current, { instant: true });
+    const unsubscribe = useBizarre.subscribe((s, prev) => {
+      if (s.current !== prev.current) showColor(s.current, { instant: s.freeze || s.reducedMotion });
+    });
+    if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarre: useBizarre });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (webgl !== null) document.documentElement.toggleAttribute('data-bz-nogl', !webgl);
+  }, [webgl]);
+
+  return (
+    <>
+      {webgl && <BizarreCanvas />}
+      {overlay && <Overlay />}
+      {debug && <ControlPanel />}
+    </>
+  );
+}
