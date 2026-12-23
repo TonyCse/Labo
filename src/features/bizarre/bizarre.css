@@ -41,6 +41,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Canvas caché jusqu'à ce que la scène soit prête (fiole chargée, shaders compilés : SceneReady), puis
+   fondu : le fond, le mot, le verre du bouton et la fiole paraissent ensemble */
 .bz-canvas {
   position: fixed;
   left: 0;
@@ -48,8 +50,14 @@ body {
   width: 100vw;
   height: 100svh;
   z-index: 0;
+  opacity: 0;
+  transition: opacity 0.7s ease;
   /* Le doigt trace la traînée au lieu de déplacer la page */
   touch-action: none;
+}
+
+html[data-bz-ready] .bz-canvas {
+  opacity: 1;
 }
 
 .bz-page {
@@ -225,7 +233,8 @@ body {
 
 html[data-bz-nogl] .bz-title {
   left: calc(187 * var(--sx));
-  top: calc(546.5 * var(--sy));
+  /* Milieu des capitales (235 px de maquette de haut, à l'échelle de la largeur) */
+  top: calc(var(--yb) - 117.5 * var(--sx));
   width: auto;
   height: auto;
   margin: 0;
@@ -303,13 +312,20 @@ html[data-bz-nogl] .bz-title {
   outline-offset: 5px;
 }
 
-/* Verre WebGL en place : l'anneau de focus est dessiné par le canvas */
-html[data-bz-glass] .bz-explore:focus-visible {
+/* Verre WebGL en place (et canvas paru) : l'anneau de focus est dessiné par le canvas */
+html[data-bz-glass][data-bz-ready] .bz-explore:focus-visible {
   outline: none;
 }
 
-/* Sans le verre (pas de WebGL, ou canvas pas encore prêt) : pilule en CSS du même esprit */
-html:not([data-bz-glass]) .bz-explore {
+/* Sans le verre (pas de WebGL, ou canvas pas encore prêt) : pilule en CSS du même esprit, sous le
+   contenu (le transform du bouton en fait un contexte d'empilement) ; elle s'efface pendant le fondu
+   du canvas */
+.bz-explore::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: linear-gradient(
     180deg,
     rgb(255 255 255 / 0.95) 0%,
@@ -323,6 +339,16 @@ html:not([data-bz-glass]) .bz-explore {
     0 5px 14px -3px color-mix(in oklab, var(--bz-accent) 70%, transparent),
     0 0 28px color-mix(in oklab, var(--bz-accent) 30%, transparent),
     0 10px 24px -8px rgb(0 0 0 / 0.12);
+  transition: opacity 0.7s ease;
+}
+
+/* Effacée puis retirée du rendu (sinon sa couche, même transparente, change le lissage du texte) */
+html[data-bz-glass][data-bz-ready] .bz-explore::before {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.7s ease,
+    visibility 0s 0.7s;
 }
 
 /* Focus (?focus=) : seuls les éléments demandés restent visibles */
@@ -440,20 +466,24 @@ html[data-bz-freeze] *::after {
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 
-/* Portrait (largeur / hauteur ≤ 1,2) : mot sur 82 % de la largeur, fiole à 27 % de la largeur,
-   groupe fiole + mot + accroche + bouton centré sous l'en-tête (80 px), marge basse 24 px ;
-   accroche 56 px sous la ligne de base, bouton 76 px plus bas. Même calcul dans layout.ts. */
+/* Portrait (largeur / hauteur ≤ 1,2) : mot sur 82 % de la largeur, ballon de rayon --r (27 % de la
+   largeur, borné par la hauteur), haut des capitales du mot 0,05 rayon sous le centre du ballon ;
+   accroche 0,4 rayon sous le ballon, bouton 76 px plus bas (centre, demi-hauteur 24 px) ; groupe de
+   la lèvre (1,94 rayon au-dessus du centre) au bas du bouton centré entre l'en-tête (80 px) et la
+   marge basse (24 px). Même calcul dans layout.ts (PORTRAIT). */
 @media (max-aspect-ratio: 6/5) {
   :root {
-    --yb: calc(50svh + 38.463vw - 50px);
+    --r: min(27vw, calc((100svh - 204px) / 3.34));
+    --ball-y: calc(50svh - 22px + 0.27 * var(--r));
+    --yb: calc(var(--ball-y) + 0.05 * var(--r) + 235 * var(--sx));
   }
 
   .bz-tagline {
-    top: calc(var(--yb) + 56px - var(--cap));
+    top: calc(var(--ball-y) + 1.4 * var(--r) - var(--cap));
   }
 
   .bz-explore {
-    top: calc(var(--yb) + 132px);
+    top: calc(var(--ball-y) + 1.4 * var(--r) + 76px);
   }
 }
 
@@ -468,11 +498,115 @@ html[data-bz-freeze] *::after {
   }
 }
 
+/* Fiole au clavier (dom/FlaskKey) : bouton transparent, posé sur le ballon tant qu'il a le focus ;
+   le pointeur le traverse */
+.bz-flask-key {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  pointer-events: none !important;
+  opacity: 0;
+}
+
+.bz-page .bz-flask-key:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--bz-ink);
+  outline-offset: 6px;
+  box-shadow: 0 0 0 10px color-mix(in oklab, var(--bz-accent) 22%, transparent);
+}
+
+html[data-bz-nogl] .bz-flask-key {
+  display: none;
+}
+
+/* Toucher (dom/BizarreGhost) : pastille fantôme « Secouer » près de la fiole, une fois, puis effacée */
+.bz-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.9;
+  transition:
+    opacity 0.45s cubic-bezier(0.2, 0.9, 0.3, 1),
+    scale 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.bz-ghost[data-on="true"] {
+  opacity: 1;
+  scale: 1;
+}
+
+.bz-ghost__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgb(254 254 254 / 0.88) 0%,
+    color-mix(in oklab, var(--bz-accent) 14%, rgb(254 254 254 / 0.9)) 100%
+  );
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 0 0 1px rgb(5 5 5 / 0.08),
+    0 2px 0 -0.5px var(--bz-accent),
+    0 12px 28px -14px rgb(5 5 5 / 0.45);
+  color: var(--bz-ink);
+  white-space: nowrap;
+}
+
+.bz-ghost__verb {
+  font-family: var(--megrim);
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: 0.19em;
+  text-transform: uppercase;
+}
+
+/* Appui qui pulse */
+.bz-ghost__tap {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1.5px solid var(--bz-ink);
+  opacity: 0.7;
+  animation: bz-ghost-tap 1.3s ease-out infinite;
+}
+
+@keyframes bz-ghost-tap {
+  0% {
+    scale: 0.6;
+    opacity: 0.8;
+  }
+  70%,
+  100% {
+    scale: 1.5;
+    opacity: 0;
+  }
+}
+
 /* Curseur contextuel (components/ui/ContextCursor, dom/BizarreCursor) : point net dans une lentille de
    verre au repos, pastille de verre avec verbe (Megrim) et icône animée sur la fiole, lentille agrandie
    sur les liens et boutons. Mêmes règles que le Labo (globals.css), aux couleurs de /bizarre.
-   Première apparition de la lentille, puis de la pastille : 70 à 110 ms d'image une seule fois par
-   session du navigateur (le GPU compile ses shaders de dessin ; rien à la visite suivante). */
+   Première apparition de la lentille, puis de la pastille : le GPU compile les shaders de leurs
+   backdrop-filter (50 à 110 ms d'image) ; fait pendant le chargement par deux copies de chauffe. */
 .lab-cursor {
   display: none;
 }
@@ -480,6 +614,16 @@ html[data-bz-freeze] *::after {
 .lab-cursor__progress,
 .lab-cursor__note {
   display: none;
+}
+
+/* Copies de chauffe du curseur (dom/BizarreCursor) : invisibles, mais dessinées */
+.lab-cursor.bz-cursor-warm {
+  opacity: 0.01;
+  transition: none;
+}
+
+.bz-cursor-warm .lab-cursor__ring {
+  transform: translate(48px, 48px);
 }
 
 .lab-cursor__icon {
@@ -498,6 +642,7 @@ html[data-bz-freeze] *::after {
 }
 
 .lab-cursor[data-shape="secouer"] [data-icon="secouer"],
+.bz-ghost[data-shape="secouer"] [data-icon="secouer"],
 .lab-cursor[data-shape="attraper"][data-grip="open"] [data-icon="attraper"],
 .lab-cursor[data-shape="attraper"][data-grip="closed"] [data-icon="saisir"],
 .lab-cursor[data-shape="glisser"] [data-icon="glisser"] {

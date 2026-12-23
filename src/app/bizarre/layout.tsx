@@ -25,6 +25,9 @@ export default function BizarreLayout({ children }: LayoutProps<'/bizarre'>) {
         {/* Attributs de <html> (focus, coloris, gel) avant le premier rendu : pas de flash.
             Script en ligne et synchrone (next/script « beforeInteractive » ne s'exécute qu'après). */}
         <script id="bz-boot" dangerouslySetInnerHTML={{ __html: BOOT_SCRIPT }} />
+        {/* Modèle de la fiole (FLASK_MODEL_URL) demandé dès le HTML : la scène paraît quand il est là.
+            `fetch` + crossOrigin : même mode que le chargeur de three, la réponse préchargée est reprise. */}
+        <link rel="preload" href="/models/flask/flask.glb" as="fetch" crossOrigin="anonymous" />
       </head>
       <body>{children}</body>
     </html>

@@ -103,11 +103,15 @@ export const LIQUID_BY_COLOR: Record<ColorKey, { whiten: number; shift: number; 
 
 export type QualityTier = 'low' | 'medium' | 'high';
 
-/** Qualité (détectée au chargement, réglable en ?debug) : résolution du fluide du curseur. */
-export const BZ_QUALITY: Record<QualityTier, { fluid: boolean; sim: number; dye: number; iterations: number }> = {
-  high: { fluid: true, sim: 128, dye: 256, iterations: 10 },
-  medium: { fluid: true, sim: 128, dye: 192, iterations: 8 },
-  low: { fluid: true, sim: 128, dye: 128, iterations: 6 },
+/**
+ * Qualité : détectée au chargement (téléphone : medium), baissée d'un cran quand les images ralentissent
+ * (PerformanceMonitor), réglable en ?debug. Résolution du canvas (`dpr` : bornes), fluide du curseur ;
+ * bulles (part dessinée) dans FlaskBubbles, dispersion coupée en basse qualité (fiole).
+ */
+export const BZ_QUALITY: Record<QualityTier, { dpr: [number, number]; fluid: boolean; sim: number; dye: number; iterations: number }> = {
+  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10 },
+  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8 },
+  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6 },
 };
 
 /** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */

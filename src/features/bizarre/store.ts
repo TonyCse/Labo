@@ -15,6 +15,8 @@ interface BizarreState extends BizarreParams {
   overlayHidden: boolean;
   reducedMotion: boolean;
   quality: QualityTier;
+  /** Scène prête (fiole chargée, shaders compilés) : le canvas paraît (`html[data-bz-ready]`). */
+  ready: boolean;
 }
 
 export const useBizarre = create<BizarreState>()(() => ({
@@ -26,6 +28,7 @@ export const useBizarre = create<BizarreState>()(() => ({
   overlayHidden: false,
   reducedMotion: false,
   quality: 'high',
+  ready: false,
 }));
 
 /**

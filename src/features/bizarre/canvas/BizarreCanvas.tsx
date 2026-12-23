@@ -1,36 +1,56 @@
 'use client';
 
+import { PerformanceMonitor } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
 import { Suspense } from 'react';
-import { CAMERA, PAGE_BG } from '../config';
+import { lowerTier } from '@/lib/quality';
+import { BZ_QUALITY, CAMERA, PAGE_BG } from '../config';
 import { BizarreFlask } from '../flask/BizarreFlask';
 import { FlaskBubbles } from '../flask/FlaskBubbles';
 import { FlaskGround } from '../flask/FlaskGround';
+import { useBizarre } from '../store';
 import { BizarreWord } from './BizarreWord';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
+import { ReadyStage, SceneReady } from './SceneReady';
 
 // Canvas unique de /bizarre (fixe, sous le DOM). `flat` : pas de tone mapping, le blanc #FEFEFE et
 // le noir du mot sortent exacts.
 
+/**
+ * Images trop lentes (plus de 3 mesures sur 4 sous 40 i/s, sur 2,5 s) : qualité baissée d'un cran,
+ * jamais remontée (pas d'oscillation). Mesuré une fois la scène prête seulement : le chargement et la
+ * pause de compilation compteraient comme des images lentes.
+ */
+function onDecline() {
+  const { quality } = useBizarre.getState();
+  if (quality !== 'low') useBizarre.setState({ quality: lowerTier(quality) });
+}
+
 export default function BizarreCanvas() {
+  const quality = useBizarre((s) => s.quality);
+  const ready = useBizarre((s) => s.ready);
   return (
     <div className="bz-canvas" aria-hidden="true">
       <Canvas
         flat
-        dpr={[1, 2]}
+        dpr={BZ_QUALITY[quality].dpr}
         gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
         camera={{ fov: CAMERA.fov, near: 0.1, far: 100, position: [0, 0, CAMERA.z] }}
       >
         <color attach="background" args={[PAGE_BG]} />
-        <DotField />
-        <GlassButton />
-        <BizarreWord />
-        <FlaskGround />
-        <Suspense fallback={null}>
-          <BizarreFlask />
-          <FlaskBubbles />
-        </Suspense>
+        {ready && <PerformanceMonitor onDecline={onDecline} flipflops={2} />}
+        <ReadyStage>
+          <DotField />
+          <GlassButton />
+          <BizarreWord />
+          <FlaskGround />
+          <Suspense fallback={null}>
+            <BizarreFlask />
+            <FlaskBubbles />
+            <SceneReady />
+          </Suspense>
+        </ReadyStage>
       </Canvas>
     </div>
   );

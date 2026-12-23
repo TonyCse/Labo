@@ -9,15 +9,16 @@ import { srgb } from '../canvas/srgb';
 import { screenToWorld } from '../canvas/viewMap';
 import { wordRuntime } from '../canvas/wordRuntime';
 import { colorRuntime } from '../colors';
-import { LIQUID_BY_COLOR } from '../config';
+import { FLASK_BALL, LIQUID_BY_COLOR, WORD } from '../config';
 import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
-import { nextColor, useBizarre } from '../store';
+import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
 import { buildFlaskGeometry, MODEL, neckY } from './geometry';
-import { flaskMotion, kickFlask, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
+import { flaskMotion, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
 import { attachFlaskPointer, flaskPointer, updateFlaskContact } from './pointer';
+import { pressFlask } from './press';
 import { FLASK_BODY_FS, FLASK_SHELL_FS, FLASK_VS } from './shaders';
 
 // Fiole de /bizarre : le modèle de l'accueil posé sur la composition (ballon centré sur le « AR »),
@@ -38,12 +39,9 @@ const down = new THREE.Vector3();
 const lipPoint = new THREE.Vector3();
 const surfaceUp = new THREE.Vector3();
 
-/** Clic sur la fiole : coloris suivant ; secousse et gerbe de bulles sauf au gel et en mouvement réduit. */
-function pressFlask() {
-  const { freeze, reducedMotion } = useBizarre.getState();
-  nextColor();
-  if (!freeze && !reducedMotion) kickFlask();
-}
+/** Maquette : hauteur des capitales du mot et haut des capitales sous le centre du ballon, en rayons. */
+const REF_CAP = (WORD.box.baseline - WORD.box.capTop) / FLASK_BALL.radius;
+const REF_CAP_TOP = (WORD.box.capTop - FLASK_BALL.y) / FLASK_BALL.radius;
 
 export function BizarreFlask() {
   const source = useFlaskMesh();
@@ -185,7 +183,8 @@ export function BizarreFlask() {
     flaskRuntime.lipX = ((lipPoint.x + 1) / 2) * width;
     flaskRuntime.lipY = ((1 - lipPoint.y) / 2) * height;
     flaskRuntime.radius = radiusPx;
-    flaskRuntime.visible = visible;
+    // Avant l'arrivée de la scène (canvas caché) : ni contact, ni sol
+    flaskRuntime.visible = visible && state.ready;
 
     // Pose animée : flottaison, contact du pointeur, secousse
     updateFlaskContact();
@@ -250,8 +249,13 @@ export function BizarreFlask() {
     (u.uNeckPerp.value as THREE.Vector2).set(axis.y, -axis.x).normalize();
 
     // Verre, buée, liquide
-    (u.uAirScale.value as THREE.Vector2).set(glass.airScale, glass.airScaleY);
-    (u.uAirShift.value as THREE.Vector2).set(glass.airShiftX, glass.airShiftY);
+    // Vue par la partie vide rapportée au mot : mêmes lettres, au même endroit du verre, quelle que soit
+    // la taille du mot par rapport au ballon (portrait, écran très large) ; 1670 × 942 : réglages tels quels
+    const wordRatio = layout.capHeight / layout.flask.radius / REF_CAP;
+    const capTop = (layout.baseline - layout.capHeight - layout.flask.y) / radiusPx;
+    const refCapTop = REF_CAP_TOP / flask.size;
+    (u.uAirScale.value as THREE.Vector2).set(glass.airScale * wordRatio, glass.airScaleY * wordRatio);
+    (u.uAirShift.value as THREE.Vector2).set(glass.airShiftX * wordRatio, capTop + wordRatio * (glass.airShiftY - refCapTop));
     u.uAirCurve.value = glass.airCurve;
     // Qualité basse : dispersion coupée (une lecture du fond au lieu de trois)
     u.uDispersion.value = state.quality === 'low' ? 0 : glass.dispersion;
