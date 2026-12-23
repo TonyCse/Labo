@@ -1,0 +1,158 @@
+// Bulles de la fiole (sans three) : mousse à la surface, amas de grosses bulles juste dessous, colonne
+// qui monte du fond, bulles éparses, quelques gouttes au-dessus de la mousse. Tirage déterministe (même
+// image à chaque chargement, pour l'overlay et `?freeze`). Unités du modèle, repère du liquide : origine
+// au centre du ballon, y selon la verticale du monde (la surface reste horizontale quand la fiole penche).
+
+export const BUBBLE_KIND = { foam: 0, column: 1, scatter: 2, spray: 3, cluster: 4 } as const;
+
+export interface BubbleCounts {
+  foam: number;
+  cluster: number;
+  column: number;
+  scatter: number;
+  spray: number;
+}
+
+export interface BubbleSizes {
+  foam: number;
+  column: number;
+  /** Hauteur de la mousse au-dessus de la surface, demi-largeur de la colonne en haut. */
+  foamHeight: number;
+  columnSpread: number;
+}
+
+export interface BubbleLayout {
+  /** x, y, z, rayon. */
+  bubbles: Float32Array;
+  /** Nature, vitesse de montée, phase, oscillation. */
+  motion: Float32Array;
+  count: number;
+}
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Bubble {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  kind: number;
+  speed: number;
+  phase: number;
+  wobble: number;
+}
+
+/** Tirage avec distance minimale (disque de Poisson) : ajoute à `out` les bulles qui tiennent. */
+function poisson(out: Bubble[], count: number, overlap: number, draw: () => Bubble | null) {
+  let attempts = 0;
+  const start = out.length;
+  while (out.length - start < count && attempts < count * 80) {
+    attempts++;
+    const b = draw();
+    if (!b) continue;
+    let fits = true;
+    for (let i = start; i < out.length; i++) {
+      const o = out[i];
+      if (Math.hypot(o.x - b.x, o.y - b.y, o.z - b.z) < (o.r + b.r) * overlap) {
+        fits = false;
+        break;
+      }
+    }
+    if (fits) out.push(b);
+  }
+}
+
+/**
+ * Disposition des bulles pour une cavité de rayon `inner` et une surface à `level`. Mousse : disque de
+ * Poisson sur le disque de la surface, plus dense contre le verre (ménisque), empilée sur
+ * `foamHeight` ; amas : grosses bulles serrées juste sous la surface, au-dessus de la colonne ;
+ * colonne : cône qui s'évase en montant (le vertex shader le resserre vers le fond) ; éparses : volume
+ * du liquide.
+ */
+export function layoutBubbles(inner: number, level: number, counts: BubbleCounts, sizes: BubbleSizes, seed = 7): BubbleLayout {
+  const random = mulberry32(seed);
+  const list: Bubble[] = [];
+  const disc = Math.sqrt(Math.max(inner * inner - level * level, 0.01));
+
+  // Mousse : masse serrée (les bulles se chevauchent un peu)
+  poisson(list, counts.foam, 0.68, () => {
+    const r = sizes.foam * (0.55 + 0.65 * random());
+    const rho = (disc - r * 0.9) * Math.sqrt(random()) ** 0.5;
+    const angle = random() * Math.PI * 2;
+    const x = Math.cos(angle) * rho;
+    const z = Math.sin(angle) * rho;
+    const y = level + r * 0.35 + sizes.foamHeight * random() ** 1.5;
+    // La cavité se resserre au-dessus de la surface : la bulle doit y tenir
+    if (Math.hypot(x, y, z) > inner - r * 0.9) return null;
+    return { x, y, z, r, kind: BUBBLE_KIND.foam, speed: 0, phase: random(), wobble: 0 };
+  });
+
+  // Amas sous la mousse, au-dessus de la colonne
+  poisson(list, counts.cluster, 0.85, () => {
+    const r = sizes.foam * (0.6 + 0.6 * random());
+    const rho = sizes.columnSpread * 1.6 * Math.sqrt(random());
+    const angle = random() * Math.PI * 2;
+    const y = level - r * 1.1 - 0.12 * random() ** 1.8;
+    return { x: Math.cos(angle) * rho, y, z: Math.sin(angle) * rho, r, kind: BUBBLE_KIND.cluster, speed: 0, phase: random(), wobble: 0 };
+  });
+
+  // Colonne : position en haut du cône (resserrée vers le fond par le vertex shader)
+  for (let i = 0; i < counts.column; i++) {
+    const rho = sizes.columnSpread * Math.sqrt(random());
+    const angle = random() * Math.PI * 2;
+    list.push({
+      x: Math.cos(angle) * rho,
+      y: 0,
+      z: Math.sin(angle) * rho,
+      r: sizes.column * (0.45 + random() * 0.75),
+      kind: BUBBLE_KIND.column,
+      speed: 0.06 + random() * 0.05,
+      phase: random(),
+      wobble: 0.004 + random() * 0.008,
+    });
+  }
+
+  // Éparses : petites bulles dans tout le liquide
+  for (let i = 0; i < counts.scatter; i++) {
+    const rho = Math.sqrt(random()) * 0.42;
+    const angle = random() * Math.PI * 2;
+    list.push({
+      x: Math.cos(angle) * rho,
+      y: 0,
+      z: Math.sin(angle) * rho,
+      r: sizes.column * (0.15 + random() * 0.3),
+      kind: BUBBLE_KIND.scatter,
+      speed: 0.03 + random() * 0.03,
+      phase: random(),
+      wobble: 0.003 + random() * 0.004,
+    });
+  }
+
+  // Gouttes au-dessus de la mousse
+  for (let i = 0; i < counts.spray; i++) {
+    const x = (random() - 0.5) * disc * 1.2;
+    const z = (random() - 0.5) * disc * 0.8;
+    const y = level + sizes.foamHeight + sizes.foam * (1 + random() * 2.5);
+    if (Math.hypot(x, y, z) > inner * 0.9) continue;
+    list.push({ x, y, z, r: sizes.column * (0.12 + random() * 0.22), kind: BUBBLE_KIND.spray, speed: 0, phase: random(), wobble: 0 });
+  }
+
+  // Du plus loin au plus proche (la caméra regarde vers -z) : mélange correct
+  list.sort((a, b) => a.z - b.z);
+  const bubbles = new Float32Array(list.length * 4);
+  const motion = new Float32Array(list.length * 4);
+  list.forEach((b, i) => {
+    bubbles.set([b.x, b.y, b.z, b.r], i * 4);
+    motion.set([b.kind, b.speed, b.phase, b.wobble], i * 4);
+  });
+  return { bubbles, motion, count: list.length };
+}

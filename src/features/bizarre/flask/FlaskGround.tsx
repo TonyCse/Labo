@@ -1,0 +1,101 @@
+'use client';
+
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
+import { srgb } from '../canvas/srgb';
+import { colorRuntime } from '../colors';
+import { useBizarreTuning } from '../tuning';
+import { flaskRuntime } from './flaskRuntime';
+
+// Lumière au sol sous la fiole : lueur elliptique floue de la couleur du liquide (lumière passée au
+// travers) et ombre de contact plus sombre au centre. Quad en px d'écran, dessiné après le mot et avant
+// la fiole (qui le recouvre).
+
+const GROUND_VS = /* glsl */ `
+uniform vec2 uView;
+uniform vec4 uQuad;
+varying vec2 vPx;
+void main() {
+  vec2 f = position.xy + 0.5;
+  vPx = uQuad.xy + vec2(f.x, 1.0 - f.y) * uQuad.zw;
+  vec2 ndc = vec2(vPx.x / uView.x * 2.0 - 1.0, 1.0 - vPx.y / uView.y * 2.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+}`;
+
+const GROUND_FS = /* glsl */ `
+uniform vec2 uGlowCenter;
+uniform vec2 uGlowSize;
+uniform float uGlow;
+uniform vec3 uGlowColor;
+uniform vec2 uShadowCenter;
+uniform vec2 uShadowSize;
+uniform float uShadow;
+uniform vec3 uShadowColor;
+varying vec2 vPx;
+void main() {
+  // Lueur : gaussienne large, plus serree au-dessus (le ballon la cache)
+  vec2 d = (vPx - uGlowCenter) / uGlowSize;
+  d.y *= d.y < 0.0 ? 1.6 : 1.0;
+  float glow = uGlow * exp(-0.5 * dot(d, d));
+  vec2 e = (vPx - uShadowCenter) / uShadowSize;
+  float shade = uShadow * exp(-0.5 * dot(e, e));
+  // Premultiplie (sRGB) : lueur puis ombre de contact par-dessus
+  vec3 col = uGlowColor * glow * (1.0 - shade) + uShadowColor * shade;
+  gl_FragColor = vec4(col, glow + shade * (1.0 - glow));
+}`;
+
+const toneA = new THREE.Vector3();
+const toneB = new THREE.Vector3();
+
+export function FlaskGround() {
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: GROUND_VS,
+        fragmentShader: GROUND_FS,
+        uniforms: {
+          uView: { value: new THREE.Vector2(1, 1) },
+          uQuad: { value: new THREE.Vector4() },
+          uGlowCenter: { value: new THREE.Vector2() },
+          uGlowSize: { value: new THREE.Vector2(1, 1) },
+          uGlow: { value: 0 },
+          uGlowColor: { value: new THREE.Vector3() },
+          uShadowCenter: { value: new THREE.Vector2() },
+          uShadowSize: { value: new THREE.Vector2(1, 1) },
+          uShadow: { value: 0 },
+          uShadowColor: { value: new THREE.Vector3() },
+        },
+        transparent: true,
+        premultipliedAlpha: true,
+        blending: THREE.NormalBlending,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    [],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+
+  useFrame(({ size }) => {
+    const { ground } = useBizarreTuning.getState();
+    const u = material.uniforms;
+    const R = flaskRuntime.radius;
+    const bottom = flaskRuntime.y + R;
+    (u.uView.value as THREE.Vector2).set(size.width, size.height);
+    (u.uQuad.value as THREE.Vector4).set(flaskRuntime.x - 3 * R, bottom - 0.6 * R, 6 * R, 1.4 * R);
+    (u.uGlowCenter.value as THREE.Vector2).set(flaskRuntime.x + ground.glowX * R, bottom + ground.glowY * R);
+    (u.uGlowSize.value as THREE.Vector2).set(ground.glowWidth * R, ground.glowHeight * R);
+    u.uGlow.value = flaskRuntime.visible ? ground.glow : 0;
+    (u.uGlowColor.value as THREE.Vector3).copy(srgb(colorRuntime.mid, toneA)).lerp(srgb(colorRuntime.light, toneB), 0.52);
+    (u.uShadowCenter.value as THREE.Vector2).set(flaskRuntime.x, bottom + 0.06 * R);
+    (u.uShadowSize.value as THREE.Vector2).set(ground.shadowWidth * R, ground.shadowHeight * R);
+    u.uShadow.value = flaskRuntime.visible ? ground.shadow : 0;
+    srgb(colorRuntime.dark, u.uShadowColor.value as THREE.Vector3);
+  });
+
+  return (
+    <mesh material={material} renderOrder={0} frustumCulled={false}>
+      <planeGeometry args={[1, 1]} />
+    </mesh>
+  );
+}

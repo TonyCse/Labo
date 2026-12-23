@@ -6,6 +6,7 @@ import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
 import { useBizarre } from '../store';
 import { worldPerPixel } from './viewMap';
+import { wordRuntime } from './wordRuntime';
 import { drawWord } from './wordTexture';
 
 // Mot géant BIZARRE : plan texturé derrière la fiole (dans la scène, donc réfracté par le verre).
@@ -61,6 +62,8 @@ export function BizarreWord() {
     // Taille du canvas changée : la texture GPU (stockage immuable) doit être recréée
     texture.dispose();
     texture.needsUpdate = true;
+    wordRuntime.texture = texture;
+    wordRuntime.rect = { ...place };
     const k = worldPerPixel(size.height, WORD.depth);
     target.scale.set(place.width * k, place.height * k, 1);
     target.position.set(
@@ -69,6 +72,17 @@ export function BizarreWord() {
       WORD.depth,
     );
   }, [fontReady, size, dpr, texture]);
+
+  useEffect(() => {
+    wordRuntime.visible = visible && fontReady;
+  }, [visible, fontReady]);
+  useEffect(
+    () => () => {
+      wordRuntime.visible = false;
+      wordRuntime.texture = null;
+    },
+    [],
+  );
 
   return (
     <mesh ref={mesh} material={material} visible={visible && fontReady} renderOrder={-1}>

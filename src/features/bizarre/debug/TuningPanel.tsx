@@ -18,14 +18,71 @@ function numberControl(value: number) {
 }
 
 /** Réglages de 0 à 1, quelle que soit leur valeur par défaut. */
-const UNIT_KEYS = new Set(['ink', 'stir', 'breakup', 'shimmer', 'frost', 'tint', 'edgeTint', 'rim', 'band', 'halo', 'shadow', 'hoverGlow', 'bottomLight']);
+const UNIT_KEYS = new Set([
+  'ink',
+  'stir',
+  'breakup',
+  'shimmer',
+  'frost',
+  'tint',
+  'edgeTint',
+  'rim',
+  'band',
+  'halo',
+  'shadow',
+  'hoverGlow',
+  'bottomLight',
+  'fog',
+  'fogLow',
+  'fogSide',
+  'neckFog',
+  'bandTint',
+  'see',
+  'edgeDark',
+  'deep',
+  'whiten',
+  'side',
+  'bandLine',
+  'rampDark',
+  'rampMid',
+  'rampLight',
+  'rampWhite',
+  'ring',
+  'arcs',
+  'streaks',
+  'edgeLine',
+  'sideWhite',
+  'cone',
+  'outline',
+  'rimLight',
+  'inner',
+  'foamInner',
+  'glow',
+  'reflect',
+]);
+
+/** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
+const RANGES: Record<string, [number, number]> = {
+  tilt: [0, 60],
+  lean: [-20, 60],
+  level: [-0.5, 0.5],
+  glowX: [-0.6, 0.6],
+  wall: [0.8, 1],
+  airScale: [0.3, 4],
+  airScaleY: [0.3, 4],
+  airShiftX: [-1.5, 1.5],
+  airShiftY: [-1.5, 1.5],
+  airCurve: [-1, 1],
+};
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {
   const defaults = BZ_TUNING[section] as Record<string, unknown>;
   const schema: DynamicSchema = {};
   for (const [key, value] of Object.entries(defaults)) {
     const onChange = (v: unknown) => patchBizarreTuning(section, { [key]: v } as Partial<BizarreTuning[S]>);
-    if (typeof value === 'number' && UNIT_KEYS.has(key)) {
+    if (typeof value === 'number' && key in RANGES) {
+      schema[key] = { value, min: RANGES[key][0], max: RANGES[key][1], step: 0.005, onChange };
+    } else if (typeof value === 'number' && UNIT_KEYS.has(key)) {
       schema[key] = { value, min: 0, max: 1, step: 0.005, onChange };
     } else if (typeof value === 'number') {
       schema[key] = { ...numberControl(value), onChange };

@@ -1,7 +1,7 @@
 import { BizarreClient } from './BizarreClient';
 import { Header } from './dom/Header';
 import { ExploreButton } from './dom/ExploreButton';
-import { ExpeMark, FlaskPlaceholder, Tagline } from './dom/Hero';
+import { ExpeMark, Tagline } from './dom/Hero';
 
 // Accueil de Bizarre Studio (univers 1) : DOM rendu côté serveur au-dessus du canvas.
 
@@ -17,7 +17,6 @@ export function BizarrePage() {
             Bizarre
           </h1>
           <ExpeMark />
-          <FlaskPlaceholder />
           <Tagline />
           <ExploreButton />
         </main>

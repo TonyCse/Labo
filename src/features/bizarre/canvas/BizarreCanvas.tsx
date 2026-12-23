@@ -1,7 +1,11 @@
 'use client';
 
 import { Canvas } from '@react-three/fiber';
+import { Suspense } from 'react';
 import { CAMERA, PAGE_BG } from '../config';
+import { BizarreFlask } from '../flask/BizarreFlask';
+import { FlaskBubbles } from '../flask/FlaskBubbles';
+import { FlaskGround } from '../flask/FlaskGround';
 import { BizarreWord } from './BizarreWord';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
@@ -22,6 +26,11 @@ export default function BizarreCanvas() {
         <DotField />
         <GlassButton />
         <BizarreWord />
+        <FlaskGround />
+        <Suspense fallback={null}>
+          <BizarreFlask />
+          <FlaskBubbles />
+        </Suspense>
       </Canvas>
     </div>
   );

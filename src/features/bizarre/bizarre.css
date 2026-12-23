@@ -5,7 +5,7 @@
 /* Bizarre Studio (/bizarre), univers 1. Mise en page de la maquette docs/da-v3 (1670 × 942, référence :
    bleu = lilas), au pixel près à cette taille, proportionnelle ailleurs.
    Unités : --sx / --sy = 1 px de maquette en largeur / hauteur d'écran ; --s = le plus petit des deux
-   (tailles) ; --sf = échelle de la fiole (réduite en portrait, mais pas autant que le texte).
+   (tailles). La fiole est dessinée dans le canvas (layout.ts).
    Portrait : voir la requête en fin de fichier (mêmes règles que layout.ts, côté canvas).
    Megrim : capitales = 0,7 em ; avec line-height 1, le haut des capitales est à 0,14 em du haut de la
    ligne (--cap). Aucun texte sous 16 px. */
@@ -17,8 +17,7 @@
   --sx: calc(100vw / 1670);
   --sy: calc(100svh / 942);
   --s: min(var(--sx), var(--sy));
-  --sf: max(var(--s), calc(var(--sy) * 0.45));
-  /* Ligne de base du mot ; le ballon est centré 194 px de maquette (× --sf) au-dessus */
+  /* Ligne de base du mot */
   --yb: calc(664 * var(--sy));
   --cap: 0.14em;
   --megrim: "Megrim", ui-sans-serif, system-ui, sans-serif;
@@ -326,46 +325,6 @@ html:not([data-bz-glass]) .bz-explore {
     0 10px 24px -8px rgb(0 0 0 / 0.12);
 }
 
-/* Repère provisoire de la fiole (étape 5) : ballon centré en (830, 470), rayon 212 */
-.bz-flask-ph {
-  position: absolute;
-  left: calc(830 * var(--sx));
-  top: calc(var(--yb) - 194 * var(--sf));
-  width: calc(1040 * var(--sf));
-  height: calc(1040 * var(--sf));
-  transform: translate(-50%, -50%);
-  display: grid;
-  place-items: center;
-  color: rgb(0 0 0 / 0.45);
-}
-
-.bz-flask-ph svg {
-  position: absolute;
-  inset: 0;
-  fill: none;
-  stroke: rgb(0 0 0 / 0.28);
-  stroke-width: 1.5px;
-  stroke-dasharray: 6 6;
-  vector-effect: non-scaling-stroke;
-}
-
-.bz-flask-ph svg * {
-  vector-effect: non-scaling-stroke;
-}
-
-/* Dans le haut du ballon (le centre tombe sur le A noir du mot) */
-.bz-flask-ph__label {
-  position: absolute;
-  left: 50%;
-  top: 33%;
-  transform: translateX(-50%);
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.85);
-  font-size: 16px;
-  white-space: nowrap;
-}
-
 /* Focus (?focus=) : seuls les éléments demandés restent visibles */
 html[data-bz-focus]:not([data-bz-focus~="typo"]) [data-bz-part="typo"],
 html[data-bz-focus]:not([data-bz-focus~="bouton"]) [data-bz-part="bouton"],
@@ -486,8 +445,7 @@ html[data-bz-freeze] *::after {
    accroche 56 px sous la ligne de base, bouton 76 px plus bas. Même calcul dans layout.ts. */
 @media (max-aspect-ratio: 6/5) {
   :root {
-    --sf: calc(100vw * 0.27 / 212);
-    --yb: calc(50svh + 38.544vw - 50px);
+    --yb: calc(50svh + 38.463vw - 50px);
   }
 
   .bz-tagline {

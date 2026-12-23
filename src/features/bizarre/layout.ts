@@ -1,8 +1,9 @@
-import { FLASK_PLACEHOLDER, REF, WORD } from './config';
+import { FLASK_BALL, REF, WORD } from './config';
 import { HALFTONE_MAPS, HALFTONE_PITCH } from './halftone.constants';
 
 // Composition de l'accueil en px d'écran, partagée par le canvas (mot, fiole) ; le CSS
-// (`bizarre.css`, variables --yb, --sf, requête portrait) suit les mêmes règles : les garder alignés.
+// (`bizarre.css`, variable --yb, requête portrait) suit les mêmes règles : les garder alignés (en
+// portrait, --yb dépend de la place du ballon au-dessus de la ligne de base).
 // Paysage : la maquette mise à l'échelle (x selon la largeur, y selon la hauteur). Portrait : mot
 // sur 82 % de la largeur, fiole à 27 % de la largeur, groupe centré sous l'en-tête.
 
@@ -12,8 +13,8 @@ export const PORTRAIT_RATIO = 1.2;
 /** Portrait : écarts ligne de base → accroche → bouton, et marges (px). */
 export const PORTRAIT = { header: 80, bottom: 24, taglineGap: 56, buttonGap: 76, flaskWidth: 0.27 } as const;
 
-/** Ballon de la maquette : centre à 0,915 rayon au-dessus de la ligne de base du mot. */
-const BALL_ABOVE_BASELINE = (WORD.box.baseline - FLASK_PLACEHOLDER.y) / FLASK_PLACEHOLDER.radius;
+/** Ballon de la maquette : centre à 0,909 rayon au-dessus de la ligne de base du mot. */
+const BALL_ABOVE_BASELINE = (WORD.box.baseline - FLASK_BALL.y) / FLASK_BALL.radius;
 /** Du centre du ballon au haut de la lèvre (col incliné), en rayons. */
 const LIP_ABOVE_BALL = 1.94;
 
@@ -45,7 +46,7 @@ export function heroLayout(width: number, height: number): HeroLayout {
     const below = PORTRAIT.taglineGap + PORTRAIT.buttonGap + PORTRAIT.bottom;
     baseline = (PORTRAIT.header + height - PORTRAIT.bottom) / 2 + (above - below) / 2;
   } else {
-    radius = FLASK_PLACEHOLDER.radius * Math.max(Math.min(sx, sy), sy * 0.45);
+    radius = FLASK_BALL.radius * Math.max(Math.min(sx, sy), sy * 0.45);
     baseline = WORD.box.baseline * sy;
   }
   return {
@@ -54,7 +55,7 @@ export function heroLayout(width: number, height: number): HeroLayout {
     wordLeft: WORD.box.left * sx,
     wordWidth,
     capHeight,
-    flask: { x: FLASK_PLACEHOLDER.x * sx, y: baseline - BALL_ABOVE_BASELINE * radius, radius },
+    flask: { x: FLASK_BALL.x * sx, y: baseline - BALL_ABOVE_BASELINE * radius, radius },
   };
 }
 

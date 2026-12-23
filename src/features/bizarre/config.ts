@@ -89,6 +89,18 @@ export const GLASS_BY_COLOR: Record<ColorKey, { tint: number; shade: number; ban
   noir: { tint: 0.05, shade: 0.015, bandMix: 1, bandLift: 0.2, glowWhite: 0.9 },
 };
 
+/**
+ * Liquide et mousse de la fiole par coloris (relevés sur les maquettes, en fondu au changement de
+ * coloris) : blanchiment du fond (× `liquid.whiten`), avance de la rampe (part de la profondeur), mousse
+ * éclaircie vers le blanc (0 à 1).
+ */
+export const LIQUID_BY_COLOR: Record<ColorKey, { whiten: number; shift: number; foam: number }> = {
+  jaune: { whiten: 1.6, shift: 0.05, foam: 0.3 },
+  lilas: { whiten: 1.9, shift: 0.2, foam: 0.45 },
+  bleu: { whiten: 1, shift: 0, foam: 0 },
+  noir: { whiten: 1.7, shift: 0.12, foam: 0.55 },
+};
+
 export type QualityTier = 'low' | 'medium' | 'high';
 
 /** Qualité (détectée au chargement, réglable en ?debug) : résolution du fluide du curseur. */
@@ -192,11 +204,128 @@ export const BZ_TUNING = {
     focusGap: 5,
     focusWidth: 2,
   },
+  flask: {
+    /**
+     * Pose de la fiole : col incliné dans le plan de l'écran (°, vers la droite) et vers l'objectif (°,
+     * on voit l'ouverture). Taille : multiplie le rayon du ballon de la mise en page.
+     */
+    tilt: 25,
+    lean: 22,
+    size: 1,
+    /** Col (allongement, échelle radiale) et lèvre roulée (rayon, épaisseur, hauteur ; unités du modèle). */
+    neckLength: 0.85,
+    neckWidth: 0.78,
+    lipRadius: 0.178,
+    lipTube: 0.045,
+    lipY: 1.37,
+    /** Niveau du liquide : hauteur de la surface au-dessus du centre du ballon (unités du modèle). */
+    level: -0.035,
+  },
+  flaskGlass: {
+    /** Paroi : rayon intérieur du ballon / rayon extérieur (bande de verre de la silhouette). */
+    wall: 0.955,
+    /**
+     * Vue à travers la partie vide (comme la maquette, pas une loupe) : fond réduit (px de fond par px
+     * d'écran, en x et en y), décalé (rayons, depuis le centre du ballon), plus serré vers les bords
+     * (courbure) ; dispersion (part de l'échelle). Ajusté sur les lettres de la maquette bleue.
+     */
+    airScale: 1.75,
+    airScaleY: 1.9,
+    airShiftX: 0.28,
+    airShiftY: 0.66,
+    airCurve: 0,
+    dispersion: 0.015,
+    /**
+     * Buée de la partie vide : voile en haut, près de la surface et sur les côtés (0 à 1), flou du
+     * fond (px), teinte.
+     */
+    fog: 0.65,
+    fogLow: 0.25,
+    fogSide: 0.85,
+    fogBlur: 7,
+    fogColor: '#e0e1e4',
+    /** Contre la paroi : anneau gris (force, teinte), arcs blancs des fenêtres (force). */
+    ring: 0.75,
+    ringColor: '#7a8292',
+    arcs: 1,
+    /** Col : fond assombri (teinte, part), reflets verticaux (force). */
+    neckGray: '#dcdcdc',
+    neckFog: 0.85,
+    streaks: 1,
+    /** Bords : filet saturé, teinte de la bande et du liseré, filet blanc (0 à 1). */
+    edgeLine: 1,
+    bandTint: 1,
+    bandLine: 0.9,
+    /** Reflets des sources du studio (fenêtre, bande) : force globale, réflectance de face, intensités. */
+    reflect: 1,
+    f0: 0.04,
+    window: 3,
+    strip: 0,
+  },
+  liquid: {
+    /**
+     * Rampe de la surface au fond (profondeur 0 à 1) : sous la mousse, le ton sombre assombri (`deep`),
+     * puis sombre, moyen, clair et presque blanc aux profondeurs `rampDark`… `rampWhite` ; blanc mêlé
+     * au ton clair (`whiten`).
+     */
+    deep: 0.3,
+    rampDark: 0.2,
+    rampMid: 0.5,
+    rampLight: 0.7,
+    rampWhite: 0.98,
+    whiten: 0.35,
+    /** Flancs lumineux (force, part de blanc), anneau sombre contre la paroi, part du fond vue au travers. */
+    side: 1,
+    sideWhite: 0.15,
+    edgeDark: 0.85,
+    see: 0,
+  },
+  bubbles: {
+    /**
+     * Nombre (qualité haute ; moins en moyenne et basse) : mousse, amas sous la mousse, colonne,
+     * éparses, gouttes au-dessus de la mousse. Tailles (rayon, unités du modèle) : mousse et amas,
+     * colonne ; hauteur de la mousse ; demi-largeur de la colonne en haut, part au fond (cône).
+     */
+    foam: 260,
+    cluster: 26,
+    column: 60,
+    scatter: 40,
+    spray: 12,
+    foamSize: 0.036,
+    columnSize: 0.034,
+    foamHeight: 0.075,
+    columnSpread: 0.16,
+    cone: 0.8,
+    /** Vitesse de l'animation, frémissement de la mousse. */
+    speed: 1,
+    jiggle: 1,
+    /** Contour (sombre, blanc côté lumière), liseré blanc, intérieur des bulles et de la mousse. */
+    outline: 1,
+    rimLight: 1,
+    inner: 0.35,
+    foamInner: 0.6,
+  },
+  ground: {
+    /** Lueur au sol (couleur du liquide) : force, demi-largeur et demi-hauteur (rayons du ballon). */
+    glow: 0.85,
+    glowWidth: 0.9,
+    glowHeight: 0.13,
+    /** Centre : sous le bas du ballon (rayons), décalage horizontal (rayons). */
+    glowY: 0.12,
+    glowX: -0.12,
+    /** Ombre de contact (ton sombre) : force, demi-largeur, demi-hauteur (rayons). */
+    shadow: 0.3,
+    shadowWidth: 0.35,
+    shadowHeight: 0.07,
+  },
 };
 export type BizarreTuning = typeof BZ_TUNING;
 
-/** Repère provisoire de la fiole (étape 5) : centre du ballon, rayon, inclinaison du col. */
-export const FLASK_PLACEHOLDER = { x: 830, y: 470, radius: 212, tilt: 27 } as const;
+/**
+ * Ballon de la maquette (1670 × 942) : centre et rayon de la silhouette (px), entre le bleu (829,5 ;
+ * 477 ; 210,6) et le lilas (830 ; 470,5 une fois recalé ; 207) ; `tilt` : inclinaison apparente du col (°).
+ */
+export const FLASK_BALL = { x: 830, y: 474, radius: 209, tilt: 25 } as const;
 
 /**
  * Recalage de l'overlay : la maquette est posée sur la composition de référence (bleu) par
