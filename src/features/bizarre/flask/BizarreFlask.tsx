@@ -87,6 +87,7 @@ export function BizarreFlask() {
         uAirScale: { value: new THREE.Vector2(1, 1) },
         uAirShift: { value: new THREE.Vector2() },
         uAirCurve: { value: 0 },
+        uEdgeWarp: { value: 0 },
         uDispersion: { value: 0 },
         uFogColor: { value: new THREE.Vector3(1, 1, 1) },
         uFog: { value: 0 },
@@ -98,6 +99,7 @@ export function BizarreFlask() {
         uArcs: { value: 0 },
         uNeckGray: { value: new THREE.Vector3() },
         uNeckFog: { value: 0 },
+        uNeckRefract: { value: 0 },
         uStreaks: { value: 0 },
         uEdgeLine: { value: 0 },
         uBandTint: { value: 0 },
@@ -126,7 +128,10 @@ export function BizarreFlask() {
         uReflect: { value: 1 },
         uF0: { value: 0.04 },
         uWindow: { value: 0 },
+        uWindow2: { value: 0 },
+        uMullion: { value: 0 },
         uStrip: { value: 0 },
+        uGlint: { value: 0 },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -257,6 +262,7 @@ export function BizarreFlask() {
     (u.uAirScale.value as THREE.Vector2).set(glass.airScale * wordRatio, glass.airScaleY * wordRatio);
     (u.uAirShift.value as THREE.Vector2).set(glass.airShiftX * wordRatio, capTop + wordRatio * (glass.airShiftY - refCapTop));
     u.uAirCurve.value = glass.airCurve;
+    u.uEdgeWarp.value = glass.edgeWarp;
     // Qualité basse : dispersion coupée (une lecture du fond au lieu de trois)
     u.uDispersion.value = state.quality === 'low' ? 0 : glass.dispersion;
     srgb(glass.fogColor, u.uFogColor.value as THREE.Vector3);
@@ -269,6 +275,7 @@ export function BizarreFlask() {
     u.uArcs.value = glass.arcs;
     srgb(glass.neckGray, u.uNeckGray.value as THREE.Vector3);
     u.uNeckFog.value = glass.neckFog;
+    u.uNeckRefract.value = glass.neckRefract;
     u.uStreaks.value = glass.streaks;
     u.uEdgeLine.value = glass.edgeLine;
     u.uBandTint.value = glass.bandTint;
@@ -303,7 +310,10 @@ export function BizarreFlask() {
     s.uReflect.value = glass.reflect;
     s.uF0.value = glass.f0;
     s.uWindow.value = glass.window;
+    s.uWindow2.value = glass.window2;
+    s.uMullion.value = glass.mullion;
     s.uStrip.value = glass.strip;
+    s.uGlint.value = glass.glint;
   }, -1.5);
 
   return (

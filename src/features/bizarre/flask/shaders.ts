@@ -91,6 +91,7 @@ uniform float uBallRpx;
 uniform vec2 uAirScale;
 uniform vec2 uAirShift;
 uniform float uAirCurve;
+uniform float uEdgeWarp;
 uniform float uDispersion;
 uniform vec3 uFogColor;
 uniform float uFog;
@@ -102,6 +103,7 @@ uniform float uRing;
 uniform float uArcs;
 uniform vec3 uNeckGray;
 uniform float uNeckFog;
+uniform float uNeckRefract;
 uniform float uStreaks;
 uniform float uEdgeLine;
 uniform float uBandTint;
@@ -183,20 +185,26 @@ float arc(float rho, float phi, vec4 a, float s) {
 }
 
 // Vue a travers la partie vide du ballon (comme la maquette) : fond reduit (scale > 1 : plus de fond
-// dans le meme espace), decale, plus serre vers les bords (courbure)
+// dans le meme espace), decale, plus serre vers les bords (courbure) ; contre la paroi, le verre
+// epais vu en biais resserre encore le fond (lentille du bord : les lettres s'y courbent)
 vec2 airMap(vec2 q, vec2 scale) {
-  vec2 m = q * scale * (1.0 + uAirCurve * dot(q, q));
+  float e = smoothstep(0.62, 0.95, length(q));
+  vec2 m = q * scale * (1.0 + uAirCurve * dot(q, q) + uEdgeWarp * e * e);
   return uBallPx + (m + uAirShift) * uBallRpx;
 }
 
 vec3 airView(vec2 q, float aa, float blur) {
   vec2 s = uAirScale;
   float sa = max(s.x, s.y);
+  // Dispersion moindre contre la paroi (le fond y est resserre : points de la trame irises sinon)
+  float disp = uDispersion * (1.0 - 0.7 * smoothstep(0.62, 0.95, length(q)));
+  // (test sur l'uniform : un branchement variable autour des boucles de lecture du mot fait douter le
+  // compilateur des derivees)
   if (uDispersion <= 0.0) return backdrop(airMap(q, s), aa * sa, blur);
   return vec3(
-    backdrop(airMap(q, s * (1.0 - uDispersion)), aa * sa, blur).r,
+    backdrop(airMap(q, s * (1.0 - disp)), aa * sa, blur).r,
     backdrop(airMap(q, s), aa * sa, blur).g,
-    backdrop(airMap(q, s * (1.0 + uDispersion)), aa * sa, blur).b
+    backdrop(airMap(q, s * (1.0 + disp)), aa * sa, blur).b
   );
 }
 
@@ -327,9 +335,12 @@ void main() {
       float aN = abs(sN);
       float sp = 0.02;
       float streak = pulse(sN, -0.62, -0.44, 0.05) + 0.8 * pulse(sN, 0.14, 0.22, sp) + 0.7 * pulse(sN, 0.53, 0.58, sp);
-      // Interieur du col : toujours le fond assombri (meme la ou le regard plonge dans le ballon) ;
-      // liquide qui y monte en ballottant : ton moyen eclairci au milieu, sombre contre les bords
-      vec3 neckCol = mix(backdrop(px, aa, 1.5), uNeckGray, uNeckFog);
+      // Interieur du col : le fond au travers du tube (refracte, resserre vers les bords), voile
+      // leger (meme la ou le regard plonge dans le ballon) ; liquide qui y monte en ballottant : ton
+      // moyen eclairci au milieu, sombre contre les bords
+      vec2 perpPx = vec2(uNeckPerp.x, -uNeckPerp.y);
+      vec2 npx = px + perpPx * (uNeckRefract * uBallRpx * sN * aN);
+      vec3 neckCol = mix(backdrop(npx, aa, 1.0), uNeckGray, uNeckFog);
       // (couche mince au fond du col, vue par la tranche : couverte des la moindre epaisseur)
       float neckLiq = smoothstep(0.0, 0.003, span(CL));
       if (neckLiq > 0.0) {
@@ -338,7 +349,7 @@ void main() {
       }
       neckCol = mix(neckCol, vec3(1.0), uStreaks * clamp(streak, 0.0, 1.0) * (1.0 - 0.5 * neckLiq));
       neckCol = mix(neckCol, mix(uAccent, vec3(1.0), 0.45), 0.6 * uEdgeLine * pulse(aN, 0.68, 0.72, sp));
-      vec3 neckEdge = mix(sN < 0.0 ? edgeBlue : edgeMuted, uDark, neckLiq);
+      vec3 neckEdge = mix(sN < 0.0 ? edgeBlue : mix(edgeBlue, edgeMuted, 0.35), uDark, neckLiq);
       neckCol = mix(neckCol, neckEdge, uEdgeLine * pulse(aN, 0.81, 0.875, sp));
       neckCol = mix(neckCol, rimCol, uBandTint * smoothstep(0.885, 0.915, aN));
       col = mix(ballCol, neckCol, neckW);
@@ -352,14 +363,18 @@ export const FLASK_SHELL_FS = /* glsl */ `
 uniform float uReflect;
 uniform float uF0;
 uniform float uWindow;
+uniform float uWindow2;
+uniform float uMullion;
 uniform float uStrip;
+uniform float uGlint;
 
 varying vec3 vLocal;
 varying vec3 vNormalView;
 varying vec3 vView;
 
-// Boite lumineuse vue dans la direction r (projection gnomonique autour de son axe)
-float softBox(vec3 r, vec3 axis, vec2 halfSize, float soft) {
+// Fenetre a croisillons vue dans la direction r (projection gnomonique autour de son axe) : boite
+// lumineuse moins deux barres (bar : demi-largeur)
+float windowPanes(vec3 r, vec3 axis, vec2 halfSize, float soft, float bar) {
   vec3 d = normalize(axis);
   vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), d));
   vec3 w = cross(d, u);
@@ -367,11 +382,24 @@ float softBox(vec3 r, vec3 axis, vec2 halfSize, float soft) {
   if (cd <= 0.0) return 0.0;
   vec2 p = vec2(dot(r, u), dot(r, w)) / cd;
   vec2 e = 1.0 - smoothstep(halfSize - soft, halfSize + soft, abs(p));
-  return e.x * e.y;
+  vec2 m = bar > 0.0 ? smoothstep(bar - soft, bar + soft, abs(p)) : vec2(1.0);
+  return e.x * e.y * m.x * m.y;
 }
 
-// Reflets blancs des sources du studio (espace de vue) : fenetre en haut a gauche, bande a droite ;
-// le reste du studio est deja dans les profils du corps
+float hash1(float n) {
+  return fract(sin(n * 12.9898 + 1.618) * 43758.5453);
+}
+
+// Bruit de valeur 1D, periodique (n cases sur un tour)
+float ringNoise(float x, float n) {
+  float i = floor(x);
+  float f = x - i;
+  return mix(hash1(mod(i, n)), hash1(mod(i + 1.0, n)), f * f * (3.0 - 2.0 * f));
+}
+
+// Reflets blancs des sources du studio (espace de vue) : grande fenetre a croisillons en haut a gauche,
+// plus petite en haut a droite, bande a droite ; eclats brises le long de la silhouette (verre epais vu
+// en biais) ; le reste du studio est deja dans les profils du corps
 void main() {
   vec3 n = normalize(vNormalView);
   vec3 v = normalize(-vView);
@@ -379,8 +407,14 @@ void main() {
   float c = clamp(dot(n, v), 0.0, 1.0);
   float fresnel = uF0 + (1.0 - uF0) * pow(1.0 - c, 5.0);
   vec3 r = reflect(-v, n);
-  float lights = uWindow * softBox(r, vec3(-0.55, 0.6, 0.6), vec2(0.42, 0.34), 0.03);
-  lights += uStrip * softBox(r, vec3(0.85, 0.15, 0.5), vec2(0.07, 0.7), 0.02);
-  float spec = clamp(lights * fresnel * uReflect, 0.0, 1.0);
+  float lights = uWindow * windowPanes(r, vec3(-0.67, 0.74, -0.1), vec2(0.45, 0.35), 0.05, uMullion);
+  lights += uWindow2 * windowPanes(r, vec3(0.77, 0.63, 0.0), vec2(0.25, 0.22), 0.05, uMullion);
+  lights += uStrip * windowPanes(r, vec3(0.85, 0.15, 0.5), vec2(0.07, 0.7), 0.02, 0.0);
+  float spec = lights * fresnel;
+  // Eclats : traits blancs brises, seulement en biais (bord de la silhouette)
+  float ang = atan(n.y, n.x) / 6.2832 + 0.5;
+  float streaks = smoothstep(0.55, 0.8, ringNoise(ang * 48.0, 48.0)) * mix(0.5, 1.0, ringNoise(ang * 13.0 + 3.0, 13.0));
+  spec += uGlint * smoothstep(0.55, 0.85, 1.0 - c) * streaks * (0.6 + 0.4 * max(n.y, 0.0));
+  spec = clamp(spec * uReflect, 0.0, 1.0);
   gl_FragColor = vec4(vec3(spec), spec);
 }`;

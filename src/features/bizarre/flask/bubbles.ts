@@ -1,9 +1,11 @@
 // Bulles de la fiole (sans three) : mousse à la surface, amas de grosses bulles juste dessous, colonne
 // qui monte du fond, bulles éparses, quelques gouttes au-dessus de la mousse ; gerbe du clic (bulles
 // qui montent du fond, gouttes projetées), goutte à la lèvre (placée par le shader). Tirage
-// déterministe (même image à chaque chargement, pour l'overlay et `?freeze`). Unités du modèle, repère
-// du liquide : origine au centre du ballon, y selon la verticale du monde (la surface reste horizontale
-// quand la fiole penche).
+// déterministe (même image à chaque chargement, pour l'overlay et `?freeze`) : c'est la pose de repos ;
+// animées, mousse et amas vivent un cycle (arrivée par dessous, montée, éclatement, nouvelle bulle un peu
+// plus loin), colonne et éparses éclatent à la surface, les gouttes sautent au-dessus de la mousse (cf.
+// FlaskBubbles). Unités du modèle, repère du liquide : origine au centre du ballon, y selon la verticale
+// du monde (la surface reste horizontale quand la fiole penche).
 
 export const BUBBLE_KIND = { foam: 0, column: 1, scatter: 2, spray: 3, cluster: 4, burst: 5, burstSpray: 6, lipDrop: 7 } as const;
 
@@ -28,7 +30,10 @@ export interface BubbleSizes {
 export interface BubbleLayout {
   /** x, y, z, rayon. */
   bubbles: Float32Array;
-  /** Nature, vitesse de montée (ou d'envol), phase (ou retard), oscillation (ou dérive). */
+  /**
+   * Nature, vitesse de montée (ou d'envol ; mousse et amas : part de la durée de vie), phase (ou
+   * retard), oscillation (ou dérive).
+   */
   motion: Float32Array;
   count: number;
 }
@@ -87,9 +92,9 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
   const list: Bubble[] = [];
   const disc = Math.sqrt(Math.max(inner * inner - level * level, 0.01));
 
-  // Mousse : masse serrée (les bulles se chevauchent un peu)
+  // Mousse : masse serrée (les bulles se chevauchent un peu), tailles très inégales
   poisson(list, counts.foam, 0.68, () => {
-    const r = sizes.foam * (0.55 + 0.65 * random());
+    const r = sizes.foam * (0.45 + 0.85 * random() ** 1.4);
     const rho = (disc - r * 0.9) * Math.sqrt(random()) ** 0.5;
     const angle = random() * Math.PI * 2;
     const x = Math.cos(angle) * rho;
@@ -97,7 +102,7 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
     const y = level + r * 0.35 + sizes.foamHeight * random() ** 1.5;
     // La cavité se resserre au-dessus de la surface : la bulle doit y tenir
     if (Math.hypot(x, y, z) > inner - r * 0.9) return null;
-    return { x, y, z, r, kind: BUBBLE_KIND.foam, speed: 0, phase: random(), wobble: 0 };
+    return { x, y, z, r, kind: BUBBLE_KIND.foam, speed: 0.6 + 0.8 * random(), phase: random(), wobble: 0 };
   });
 
   // Amas sous la mousse, au-dessus de la colonne
@@ -106,7 +111,7 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
     const rho = sizes.columnSpread * 1.6 * Math.sqrt(random());
     const angle = random() * Math.PI * 2;
     const y = level - r * 1.1 - 0.12 * random() ** 1.8;
-    return { x: Math.cos(angle) * rho, y, z: Math.sin(angle) * rho, r, kind: BUBBLE_KIND.cluster, speed: 0, phase: random(), wobble: 0 };
+    return { x: Math.cos(angle) * rho, y, z: Math.sin(angle) * rho, r, kind: BUBBLE_KIND.cluster, speed: 0.7 + 0.6 * random(), phase: random(), wobble: 0 };
   });
 
   // Colonne : position en haut du cône (resserrée vers le fond par le vertex shader)
@@ -119,7 +124,7 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
       z: Math.sin(angle) * rho,
       r: sizes.column * (0.45 + random() * 0.75),
       kind: BUBBLE_KIND.column,
-      speed: 0.06 + random() * 0.05,
+      speed: 0.08 + random() * 0.07,
       phase: random(),
       wobble: 0.004 + random() * 0.008,
     });
@@ -135,19 +140,23 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
       z: Math.sin(angle) * rho,
       r: sizes.column * (0.15 + random() * 0.3),
       kind: BUBBLE_KIND.scatter,
-      speed: 0.03 + random() * 0.03,
+      speed: 0.05 + random() * 0.04,
       phase: random(),
       wobble: 0.003 + random() * 0.004,
     });
   }
 
-  // Gouttes au-dessus de la mousse
+  // Gouttes au-dessus de la mousse (animées : sautent du haut de la mousse et y retombent ; vitesse
+  // d'envol, dérive)
   for (let i = 0; i < counts.spray; i++) {
     const x = (random() - 0.5) * disc * 1.2;
     const z = (random() - 0.5) * disc * 0.8;
     const y = level + sizes.foamHeight + sizes.foam * (1 + random() * 2.5);
+    const r = sizes.column * (0.12 + random() * 0.22);
+    const speed = 0.28 + random() * 0.3;
+    const wobble = (random() - 0.5) * 0.12;
     if (Math.hypot(x, y, z) > inner * 0.9) continue;
-    list.push({ x, y, z, r: sizes.column * (0.12 + random() * 0.22), kind: BUBBLE_KIND.spray, speed: 0, phase: random(), wobble: 0 });
+    list.push({ x, y, z, r, kind: BUBBLE_KIND.spray, speed, phase: random(), wobble });
   }
 
   // Gerbe du clic : petites bulles près du fond, au centre, qui montent vite en s'écartant

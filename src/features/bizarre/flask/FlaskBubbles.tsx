@@ -15,11 +15,15 @@ import { MODEL } from './geometry';
 import { burstEnvelope, flaskMotion } from './motion';
 
 // Bulles de la fiole : billboards instanciés dans le repère du liquide (centre du ballon, verticale du
-// monde), dessinés entre le corps de la fiole et sa surface. Mousse (et gouttes) : masse bleue saturée,
-// liseré blanc franc côté lumière, bleu sombre dessous. Sous la surface (amas, colonne, éparses) :
-// intérieur plus clair que le liquide, contour presque noir côté ombre, blanc côté lumière. Points
-// spéculaires. La colonne monte en s'évasant, tout bouge doucement (figé en `?freeze` et en mouvement
-// réduit). Elles suivent la surface qui ballotte ; gerbe au clic (et le reste s'agite), goutte à la lèvre.
+// monde), dessinés entre le corps de la fiole et sa surface. Bulles de verre : intérieur transparent qui
+// éclaircit ce qu'il y a derrière, liseré fin et vif, reflets blancs nets (point, arc de fenêtre). Mousse :
+// film coloré, un peu de liquide drainé au fond, croissant sombre sur certaines ; amas sous la surface :
+// croissant presque noir côté ombre, foyer lumineux opposé ; colonne et éparses : contour clair, presque
+// vides. Animées, rien ne stagne : mousse et amas vivent un cycle (arrivée par dessous en grossissant,
+// montée, éclatement : le film se déchire en anneau et projette des gouttelettes ; la suivante naît un
+// peu plus loin), colonne et éparses éclatent en touchant la surface, des gouttes sautent au-dessus de la
+// mousse. Figées (`?freeze`, mouvement réduit) : pose de repos du tirage. Elles suivent la surface qui
+// ballotte ; gerbe au clic (et tout s'accélère), goutte à la lèvre.
 
 const QUALITY_SHARE: Record<QualityTier, number> = { high: 1, medium: 0.75, low: 0.5 };
 
@@ -27,6 +31,10 @@ const BUBBLE_VS = /* glsl */ `
 attribute vec4 aBubble;
 attribute vec4 aMotion;
 uniform float uTime;
+uniform float uLife;
+uniform float uFoamLife;
+uniform float uPopTime;
+uniform float uFoamTop;
 uniform float uLevel;
 uniform float uBottom;
 uniform float uScale;
@@ -40,6 +48,9 @@ uniform vec4 uDrop;
 varying vec2 vUv;
 varying float vKind;
 varying float vFade;
+varying float vPop;
+varying float vSeed;
+varying float vWater;
 
 // Surface du liquide (plan qui penche avec le ballottement)
 float surfaceAt(float x) {
@@ -54,53 +65,115 @@ vec3 inCavity(vec3 c, float r) {
   return c;
 }
 
+float hash(float n) {
+  return fract(sin(n * 12.9898 + 4.1414) * 43758.5453);
+}
+
 void main() {
   vec3 c = aBubble.xyz;
   float r = aBubble.w;
   float kind = aMotion.x;
+  float seed = aMotion.z;
   float fade = 1.0;
-  if (kind < 0.5 || (kind > 2.5 && kind < 4.5)) {
-    // Mousse, amas et gouttes : fremissent sur place (nul a t = 0), suivent la surface qui penche et
-    // glissent avec le liquide
-    float ph = aMotion.z * 6.2832;
+  float pop = 0.0;
+  // Tirage de l'aspect (lumiere, croissant sombre) : change a chaque nouvelle bulle
+  float look = seed;
+  if (kind < 0.5 || (kind > 3.5 && kind < 4.5)) {
+    // Mousse et amas. Animes : cycle de vie (arrive par dessous en grossissant, monte jusqu'a sa pose,
+    // eclate ; la suivante nait un peu plus loin, d'une autre taille). Sinon : pose du tirage.
+    bool deep = kind > 3.5;
+    if (uLife > 0.5) {
+      float period = uFoamLife * aMotion.y * (deep ? 1.4 : 1.0);
+      float cyc = uTime / period + seed;
+      float n = floor(cyc);
+      float life = cyc - n;
+      float age = life * period;
+      c.x += (hash(seed * 91.7 + n * 7.31) - 0.5) * r * 1.4;
+      c.z += (hash(seed * 53.3 + n * 3.17) - 0.5) * r * 1.4;
+      r *= 0.75 + 0.5 * hash(seed * 17.9 + n * 5.71);
+      float grow = smoothstep(0.0, 0.5, age);
+      float rise = deep ? 0.06 + r : r * 0.7;
+      c.y -= rise * (1.0 - life) + (1.0 - grow) * r;
+      r *= 0.3 + 0.7 * grow;
+      pop = 1.0 - clamp((period - age) / uPopTime, 0.0, 1.0);
+      look = fract(seed + n * 0.618);
+    }
+    // Fremissent (nul a t = 0), suivent la surface qui penche et glissent avec le liquide
+    float ph = seed * 6.2832;
     c.x += uJiggle * 0.004 * (sin(uTime * 0.9 + ph) - sin(ph));
     c.y += uJiggle * 0.003 * (sin(uTime * 1.3 + ph * 1.7) - sin(ph * 1.7));
     c.x += uSlide;
     c.y += uSlope * c.x;
     c = inCavity(c, r);
   } else if (kind < 2.5) {
-    // Colonne et eparses : montent du fond a la surface, en boucle ; la colonne s'evase en montant
+    // Colonne et eparses : montent du fond a la surface, en boucle ; la colonne s'evase en montant.
+    // Animees, la course se prolonge de la duree de l'eclatement (la bulle creve a la surface).
     float bottom = kind < 1.5 ? uBottom : uBottom * 0.75;
     float span = max(uLevel - bottom, 1e-3);
-    float y = mod(aMotion.z * span + aMotion.y * uTime, span);
-    float k = y / span;
-    c.y = bottom + y;
+    float run = uLife * aMotion.y * uPopTime;
+    float total = span + run;
+    float travel = seed * total + aMotion.y * uTime;
+    float y = mod(travel, total);
+    float k = min(y / span, 1.0);
     if (kind < 1.5) {
       c.xz *= mix(uCone, 1.0, k);
       r *= 0.65 + 0.5 * k;
     }
-    c.x += aMotion.w * (sin(uTime * 2.1 + aMotion.z * 20.0) - sin(aMotion.z * 20.0));
+    c.x += aMotion.w * (sin(uTime * 2.1 + seed * 20.0) - sin(seed * 20.0));
     float top = surfaceAt(c.x) - bottom;
-    fade = smoothstep(0.0, 0.06, k) * (1.0 - smoothstep(0.93, 1.0, (y + r) / max(top, 1e-3)));
-    if (y + r > top) r = 0.0;
+    fade = smoothstep(0.0, 0.06, k);
+    if (uLife > 0.5) {
+      if (y + r > top) {
+        pop = (y + r - top) / max(run, 1e-4);
+        y = top - r;
+        if (pop >= 1.0) r = 0.0;
+      }
+      look = fract(seed + floor(travel / total) * 0.618);
+    } else {
+      fade *= 1.0 - smoothstep(0.93, 1.0, (y + r) / max(top, 1e-3));
+      if (y + r > top) r = 0.0;
+    }
+    c.y = bottom + y;
+  } else if (kind < 3.5) {
+    // Gouttes au-dessus de la mousse. Animees : sautent du haut de la mousse et y retombent, de temps
+    // en temps (eclaboussures des bulles qui crevent)
+    if (uLife > 0.5) {
+      float period = 1.2 + 2.4 * hash(seed * 13.1);
+      float cyc = uTime / period + seed;
+      float n = floor(cyc);
+      float age = (cyc - n) * period;
+      float v = aMotion.y * (0.75 + 0.5 * hash(seed * 7.7 + n * 1.93));
+      float h = v * age - 1.25 * age * age;
+      c.x += (hash(seed * 3.3 + n * 4.07) - 0.5) * 0.12 + aMotion.w * age;
+      c.y = uLevel + uFoamTop + max(h, 0.0);
+      fade = smoothstep(0.0, 0.012, h);
+      if (h <= 0.0) r = 0.0;
+    }
+    c.x += uSlide;
+    c.y += uSlope * c.x;
+    c = inCavity(c, r);
   } else if (kind < 5.5) {
     // Gerbe du clic : montent vite du fond en s'ecartant, crevent a la surface
-    float age = uBurstAge - aMotion.z * 0.35;
+    float age = uBurstAge - seed * 0.35;
     if (age > 0.0 && age < 3.0) {
       c.xz *= 1.0 + age * 1.4;
       c.y += aMotion.y * age + 0.45 * age * age;
-      c.x += aMotion.w * sin(age * 9.0 + aMotion.z * 20.0);
+      c.x += aMotion.w * sin(age * 9.0 + seed * 20.0);
       r *= 0.7 + 0.5 * min(age * 2.0, 1.0);
       c = inCavity(c, r);
       float top = surfaceAt(c.x);
-      fade = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(top - r * 2.5, top - r * 0.5, c.y));
-      if (c.y > top) r = 0.0;
+      fade = smoothstep(0.0, 0.08, age);
+      if (c.y + r > top) {
+        pop = (c.y + r - top) / (r * 4.0 + 1e-4);
+        c.y = top - r;
+        if (pop >= 1.0) r = 0.0;
+      }
     } else {
       r = 0.0;
     }
   } else if (kind < 6.5) {
     // Gouttes projetees par la gerbe : parabole au-dessus de la mousse
-    float age = uBurstAge - 0.12 - aMotion.z * 0.3;
+    float age = uBurstAge - 0.12 - seed * 0.3;
     float h = aMotion.y * age - 1.25 * age * age;
     if (age > 0.0 && h > 0.0) {
       c.x += aMotion.w * age + uSlide;
@@ -115,14 +188,19 @@ void main() {
     c = uDrop.xyz;
     r = uDrop.w;
   }
-  // La goutte s'etire un peu vers le bas (elle pend)
+  // Eclatement : quad agrandi (anneau qui s'elargit, gouttelettes) ; la goutte de la levre pend
+  float span2 = pop > 0.0 ? 2.0 : 1.0;
   vec2 stretch = kind > 6.5 ? vec2(1.0, 1.22) : vec2(1.0);
   vec4 mv = modelViewMatrix * vec4(c, 1.0);
-  mv.xy += position.xy * 2.0 * r * uScale * stretch;
+  mv.xy += position.xy * 2.0 * r * uScale * stretch * span2;
   if (kind > 6.5) mv.y -= r * uScale * 0.22;
-  vUv = position.xy * 2.0;
+  vUv = position.xy * 2.0 * span2;
   vKind = kind;
   vFade = r > 0.0 ? fade : 0.0;
+  vPop = pop;
+  vSeed = look;
+  // Ligne d'eau dans le repere de la bulle (en rayons ; > 0 : centre sous la surface)
+  vWater = r > 0.0 ? (surfaceAt(c.x) - c.y) / r : 0.0;
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -130,6 +208,8 @@ const BUBBLE_FS = /* glsl */ `
 uniform vec3 uDark;
 uniform vec3 uMid;
 uniform vec3 uLight;
+uniform vec3 uAccent;
+uniform float uFilm;
 uniform float uOutline;
 uniform float uRimLight;
 uniform float uInner;
@@ -138,42 +218,112 @@ uniform float uFoamWhite;
 varying vec2 vUv;
 varying float vKind;
 varying float vFade;
+varying float vPop;
+varying float vSeed;
+varying float vWater;
+
+// Couche par-dessus, en premultiplie
+vec4 over(vec4 dst, vec3 c, float a) {
+  return vec4(c * a, a) + dst * (1.0 - a);
+}
+
+float band(float x, float a, float b, float s) {
+  return smoothstep(a - s, a + s, x) * (1.0 - smoothstep(b - s, b + s, x));
+}
+
+float disc(vec2 p, float rad, float s) {
+  return 1.0 - smoothstep(rad - s, rad + s, length(p));
+}
+
+vec2 turn(vec2 p, float a) {
+  float cs = cos(a);
+  float sn = sin(a);
+  return vec2(cs * p.x - sn * p.y, sn * p.x + cs * p.y);
+}
+
 void main() {
   float r = length(vUv);
-  if (r > 1.0) discard;
-  float aa = max(fwidth(r) * 1.2, 1e-3);
-  float outer = 1.0 - smoothstep(1.0 - aa, 1.0, r);
-  bool foam = vKind < 0.5 || (vKind > 2.5 && vKind < 3.5) || vKind > 5.5;
-  // Lumiere en haut a gauche : croissant blanc de ce cote, contour sombre de l'autre
-  float facing = dot(vUv / max(r, 1e-3), normalize(vec2(-0.55, 0.85)));
-  float inner0 = foam ? 0.55 : 0.7;
-  float crescent = smoothstep(inner0, inner0 + 0.12, r) * (1.0 - smoothstep(0.88, 0.96, r)) * smoothstep(0.15, 0.65, facing);
-  float shadowSide = smoothstep(0.7, 0.86, r) * smoothstep(0.1, -0.5, facing);
-  vec3 c;
-  float a;
-  if (foam) {
-    // Masse claire et brillante : interieur bleu eclairci vers le haut a gauche
-    float lift = clamp(0.5 + 0.5 * dot(vUv, normalize(vec2(-0.55, 0.85))), 0.0, 1.0);
-    c = mix(mix(uMid, uLight, 0.25 + 0.45 * lift), vec3(1.0), uFoamWhite);
-    a = uFoamInner * mix(0.55, 1.0, smoothstep(0.3, 0.85, r)) * outer;
-    c = mix(c, mix(uDark, uMid, 0.3), shadowSide * uOutline);
-    a = max(a, shadowSide * uOutline);
-  } else {
-    // Sous la surface : interieur plus clair que le liquide, contour bleu nuit cote ombre
-    c = mix(uMid, uLight, 0.5);
-    a = uInner * (1.0 - smoothstep(0.5, 0.85, r)) * outer;
-    float ring = (smoothstep(0.72, 0.88, r) * 0.35 + shadowSide) * outer * uOutline;
-    c = mix(c, uDark * 0.25, min(ring, 1.0));
-    a = max(a, min(ring, 1.0));
+  float aa = max(fwidth(r), 1e-3);
+  bool foam = vKind < 0.5;
+  bool deep = vKind > 3.5 && vKind < 4.5;
+  bool drop = (vKind > 2.5 && vKind < 3.5) || vKind > 5.5;
+  // Tons : film colore (vif), interieur clair ; le coloris peut blanchir la mousse
+  vec3 film = mix(mix(uAccent, uMid, 0.3), vec3(1.0), 0.6 * uFoamWhite);
+  vec3 pale = mix(mix(uLight, vec3(1.0), 0.6), vec3(1.0), uFoamWhite);
+  // Lumiere en haut a gauche, un peu tournee d'une bulle a l'autre
+  vec2 L = turn(normalize(vec2(-0.55, 0.85)), (vSeed - 0.5) * 0.9);
+  vec2 dir = vUv / max(r, 1e-3);
+  float facing = dot(dir, L);
+  vec4 o = vec4(0.0);
+
+  if (vPop > 0.0) {
+    // Eclatement : le film se dechire en anneau qui s'elargit, gouttelettes projetees vers le haut
+    float p = vPop;
+    float ang = atan(vUv.y, vUv.x);
+    float tear = 0.5 + 0.5 * sin(ang * 3.0 + vSeed * 31.0) * cos(ang * 5.0 - vSeed * 17.0);
+    float keep = smoothstep(p - 0.15, p + 0.15, tear);
+    float outerR = 1.0 + 0.3 * p;
+    o = over(o, foam ? film : pale, band(r, outerR - mix(0.12, 0.04, p), outerR, aa) * keep * (1.0 - p));
+    o = over(o, vec3(1.0), uRimLight * (1.0 - smoothstep(0.0, 0.35, p)) * band(r, 0.8, 0.95, aa) * smoothstep(0.2, 0.8, facing));
+    for (int i = 0; i < 5; i++) {
+      float fi = float(i);
+      float a = 1.5708 + (fract(vSeed * 7.31 + fi * 0.382) - 0.5) * 2.6;
+      float d = (0.9 + 0.8 * p) * (0.8 + 0.3 * fract(vSeed * 13.7 + fi * 0.61));
+      vec2 pc = vec2(cos(a), sin(a)) * d - vec2(0.0, 0.7 * p * p);
+      float s = (0.07 + 0.05 * fract(vSeed * 5.3 + fi * 0.27)) * (1.0 - 0.4 * p);
+      o = over(o, film, disc(vUv - pc, s, aa) * (1.0 - smoothstep(0.65, 1.0, p)));
+    }
+    gl_FragColor = o * vFade * (1.0 - smoothstep(0.35, 0.7, aa));
+    return;
   }
-  c = mix(c, vec3(1.0), crescent * uRimLight);
-  a = max(a, crescent * uRimLight);
-  // Points speculaires
-  float spec = 1.0 - smoothstep(0.12, 0.2, length(vUv - vec2(-0.36, 0.45)));
-  spec = max(spec, 0.6 * (1.0 - smoothstep(0.06, 0.12, length(vUv - vec2(0.34, -0.42)))));
-  c = mix(c, vec3(1.0), spec);
-  a = max(a, spec);
-  gl_FragColor = vec4(c * a, a) * vFade;
+
+  if (r > 1.0) discard;
+  float body = 1.0 - smoothstep(1.0 - 2.0 * aa, 1.0, r);
+  // 1 cote ombre, 1 cote lumiere
+  float shade = 1.0 - smoothstep(-0.85, -0.05, facing);
+  float lit = smoothstep(0.35, 0.9, facing);
+  if (drop) {
+    // Goutte de liquide : pleine, eclairee en haut a gauche, bord sombre dessous
+    float l = clamp(0.5 + 0.5 * dot(vUv, L), 0.0, 1.0);
+    vec3 c = mix(mix(uDark, uMid, 0.55), mix(uLight, vec3(1.0), 0.35), l);
+    o = over(o, mix(c, vec3(1.0), 0.5 * uFoamWhite), body);
+    o = over(o, uDark * 0.45, 0.7 * uOutline * band(r, 0.78, 1.0, aa) * shade);
+  } else if (foam) {
+    // Mousse : verre teinte qui eclaircit ce qu'il y a derriere (plus dense au bord : Fresnel), liquide
+    // draine au fond (sature), lisere vif plus large cote ombre ; sous la ligne d'eau, interieur du
+    // liquide et croissant sombre ; reflets blancs en arcs brises cote lumiere
+    float fr = r * r;
+    float sub = smoothstep(-0.1, 0.1, vWater - vUv.y);
+    vec3 fill = mix(mix(uLight, vec3(1.0), 0.35 + 0.45 * uFoamWhite), mix(uMid, uLight, 0.45), sub);
+    o = over(o, fill, uFoamInner * mix(0.45, 0.95, fr) * body);
+    o = over(o, film, 0.85 * uFilm * smoothstep(0.0, 0.85, -dot(vUv, L)) * body);
+    o = over(o, film, uFilm * band(r, mix(0.88, 0.74, shade), 0.99, aa) * body);
+    float darkOne = max(step(0.6, fract(vSeed * 7.13)), sub);
+    o = over(o, uDark * 0.2, uOutline * darkOne * band(r, mix(0.95, 0.8, shade), 0.995, aa) * shade);
+    float seg = smoothstep(-0.2, 0.3, sin(atan(dir.y, dir.x) * 4.0 + vSeed * 23.0));
+    o = over(o, vec3(1.0), uRimLight * band(r, 0.72, 0.86, aa) * lit * mix(0.35, 1.0, seg));
+  } else if (deep) {
+    // Amas sous la surface : interieur plus clair que le liquide, foyer lumineux oppose a la lumiere
+    // (la bulle fait lentille), croissant presque noir cote ombre, lisere clair cote lumiere
+    o = over(o, mix(mix(uMid, uLight, 0.6), vec3(1.0), 0.15), uInner * mix(0.6, 1.0, r * r) * body);
+    o = over(o, pale, 0.6 * band(r, 0.42, 0.66, 1.5 * aa) * smoothstep(0.35, 0.85, -facing));
+    o = over(o, uDark * 0.08, uOutline * band(r, mix(0.96, 0.66, shade), 0.995, aa) * step(0.02, shade));
+    o = over(o, mix(uLight, vec3(1.0), 0.6), uRimLight * band(r, 0.88, 0.98, aa) * smoothstep(-0.2, 0.5, facing));
+  } else {
+    // Colonne, eparses, gerbe : presque vides, contour clair cote lumiere, fin et sombre cote ombre,
+    // foyer lumineux oppose
+    o = over(o, pale, uInner * 0.45 * mix(0.3, 1.0, r * r * r) * body);
+    o = over(o, pale, 0.5 * band(r, 0.45, 0.62, 1.5 * aa) * smoothstep(0.4, 0.9, -facing));
+    o = over(o, mix(uLight, vec3(1.0), 0.7), uRimLight * band(r, 0.86, 0.98, aa) * (1.0 - shade));
+    o = over(o, uDark * 0.3, 0.7 * uOutline * band(r, 0.88, 0.99, aa) * shade);
+  }
+  // Reflets nets : point blanc cote lumiere, petit eclat oppose, arc de fenetre
+  float spec = disc(vUv - L * 0.52, drop ? 0.2 : 0.12, aa);
+  spec = max(spec, 0.7 * disc(vUv + L * 0.6, 0.055, aa));
+  if (!drop) spec = max(spec, 0.8 * band(r, 0.6, 0.7, aa) * smoothstep(0.86, 0.95, dot(dir, turn(L, 0.6))));
+  o = over(o, vec3(1.0), uRimLight * spec * body);
+  // Bulle de moins de 2 px de rayon : effacee (sinon un carre gris)
+  gl_FragColor = o * vFade * (1.0 - smoothstep(0.35, 0.7, aa));
 }`;
 
 export function FlaskBubbles() {
@@ -232,6 +382,10 @@ export function FlaskBubbles() {
         fragmentShader: BUBBLE_FS,
         uniforms: {
           uTime: { value: 0 },
+          uLife: { value: 0 },
+          uFoamLife: { value: 6 },
+          uPopTime: { value: 0.2 },
+          uFoamTop: { value: 0.05 },
           uLevel: { value: 0 },
           uBottom: { value: -0.5 },
           uScale: { value: 1 },
@@ -245,6 +399,8 @@ export function FlaskBubbles() {
           uDark: { value: new THREE.Vector3() },
           uMid: { value: new THREE.Vector3() },
           uLight: { value: new THREE.Vector3() },
+          uAccent: { value: new THREE.Vector3() },
+          uFilm: { value: 1 },
           uOutline: { value: 1 },
           uRimLight: { value: 1 },
           uInner: { value: 0.3 },
@@ -277,6 +433,10 @@ export function FlaskBubbles() {
     m.scale.setScalar(flaskRuntime.scale);
     const u = material.uniforms;
     u.uTime.value = clock.current;
+    u.uLife.value = animate ? 1 : 0;
+    u.uFoamLife.value = bubbles.life;
+    u.uPopTime.value = bubbles.popTime;
+    u.uFoamTop.value = bubbles.foamHeight * 0.6;
     u.uLevel.value = flask.level;
     u.uBottom.value = -MODEL.outerRadius * flaskGlass.wall * 0.86;
     u.uScale.value = flaskRuntime.scale;
@@ -291,6 +451,8 @@ export function FlaskBubbles() {
     srgb(colorRuntime.dark, u.uDark.value as THREE.Vector3);
     srgb(colorRuntime.mid, u.uMid.value as THREE.Vector3);
     srgb(colorRuntime.light, u.uLight.value as THREE.Vector3);
+    srgb(colorRuntime.accent, u.uAccent.value as THREE.Vector3);
+    u.uFilm.value = bubbles.film;
     u.uOutline.value = bubbles.outline;
     u.uRimLight.value = bubbles.rimLight;
     u.uInner.value = bubbles.inner;

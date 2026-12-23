@@ -238,6 +238,8 @@ export const BZ_TUNING = {
     airShiftX: 0.28,
     airShiftY: 0.66,
     airCurve: 0,
+    /** Lentille du bord : contre la paroi, le fond se resserre encore (le verre épais vu en biais). */
+    edgeWarp: 0.25,
     dispersion: 0.015,
     /**
      * Buée de la partie vide : voile en haut, près de la surface et sur les côtés (0 à 1), flou du
@@ -252,19 +254,30 @@ export const BZ_TUNING = {
     ring: 0.75,
     ringColor: '#7a8292',
     arcs: 1,
-    /** Col : fond assombri (teinte, part), reflets verticaux (force). */
-    neckGray: '#dcdcdc',
-    neckFog: 0.85,
+    /**
+     * Col : voile du fond vu au travers (teinte, part), réfraction du tube (part du rayon du ballon,
+     * vers les bords), reflets verticaux (force).
+     */
+    neckGray: '#e2e3e6',
+    neckFog: 0.55,
+    neckRefract: 0.12,
     streaks: 1,
     /** Bords : filet saturé, teinte de la bande et du liseré, filet blanc (0 à 1). */
     edgeLine: 1,
     bandTint: 1,
     bandLine: 0.9,
-    /** Reflets des sources du studio (fenêtre, bande) : force globale, réflectance de face, intensités. */
+    /**
+     * Reflets des sources du studio : force globale, réflectance de face, fenêtres à croisillons
+     * (grande en haut à gauche, petite en haut à droite ; demi-largeur des barres), bande, éclats brisés
+     * le long de la silhouette.
+     */
     reflect: 1,
     f0: 0.04,
-    window: 3,
+    window: 9,
+    window2: 6,
+    mullion: 0.025,
     strip: 0,
+    glint: 1.5,
   },
   liquid: {
     /**
@@ -295,7 +308,7 @@ export const BZ_TUNING = {
     column: 60,
     scatter: 40,
     spray: 12,
-    foamSize: 0.036,
+    foamSize: 0.042,
     columnSize: 0.034,
     foamHeight: 0.075,
     columnSpread: 0.16,
@@ -306,11 +319,21 @@ export const BZ_TUNING = {
     /** Vitesse de l'animation, frémissement de la mousse. */
     speed: 1,
     jiggle: 1,
-    /** Contour (sombre, blanc côté lumière), liseré blanc, intérieur des bulles et de la mousse. */
+    /**
+     * Cycle de vie (animées) : durée de vie moyenne d'une bulle de mousse (s ; amas × 1,4), durée de
+     * l'éclatement (s).
+     */
+    life: 6,
+    popTime: 0.22,
+    /**
+     * Aspect (bulles de verre) : film coloré et liseré vif de la mousse, croissant sombre côté ombre,
+     * reflets blancs, intérieur des bulles sous la surface et de la mousse.
+     */
+    film: 0.85,
     outline: 1,
     rimLight: 1,
     inner: 0.35,
-    foamInner: 0.6,
+    foamInner: 0.75,
   },
   ground: {
     /** Lueur au sol (couleur du liquide) : force, demi-largeur et demi-hauteur (rayons du ballon). */
