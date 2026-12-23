@@ -1,7 +1,7 @@
 import { FLASK_PLACEHOLDER } from '../config';
 
 // Contenu DOM de l'accueil, posé sur le canvas : titre (le mot visible est dans la scène WebGL),
-// repère EXPE. 001, accroche, bouton et repère provisoire de la fiole.
+// repère EXPE. 001, accroche et repère provisoire de la fiole (bouton : ExploreButton.tsx).
 
 export function ExpeMark() {
   return (
@@ -24,18 +24,6 @@ export function Tagline() {
     <p className="bz-tagline" data-bz-part="typo">
       Des idées en ébullition.
     </p>
-  );
-}
-
-/** Bouton : texte, focus et accessibilité ; le corps en verre (WebGL) viendra à l'étape 4. */
-export function ExploreButton() {
-  return (
-    <button type="button" className="bz-explore" data-bz-part="bouton">
-      <span className="bz-explore__label">Explorer le lab</span>
-      <svg className="bz-explore__arrow" viewBox="0 0 36 22" aria-hidden="true">
-        <path d="M1 11h33M24 1.5 34 11l-10 9.5" fill="none" stroke="currentColor" strokeWidth="2" />
-      </svg>
-    </button>
   );
 }
 

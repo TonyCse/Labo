@@ -10,7 +10,9 @@ import { clusterAnchors, heroLayout } from '../layout';
 import { isPartVisible } from '../params';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
-import { CLUSTER_COUNT, DOT_FS, DOT_VS, RADIUS_SCALE } from './dotShader';
+import { backgroundUniforms, RADIUS_SCALE } from './backgroundGlsl';
+import { DOT_FS, DOT_VS } from './dotShader';
+import { srgb } from './srgb';
 
 // Fond de /bizarre : grille de points, amas de trame relevés sur la maquette qui respirent, dérivent
 // et scintillent, traînée du curseur (fluide de l'accueil réutilisé tel quel, en mode « décalage »).
@@ -56,12 +58,6 @@ const CLUSTER_BOXES = HALFTONE_MAPS.map(
     ),
 );
 
-/** Valeurs sRGB brutes d'un `#rrggbb` : le shader mélange en sRGB puis convertit. */
-function srgb(hex: string, target: THREE.Vector3) {
-  const n = parseInt(hex.slice(1, 7), 16);
-  return target.set(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
-}
-
 export function DotField() {
   const gl = useThree((s) => s.gl);
   const size = useThree((s) => s.size);
@@ -70,43 +66,25 @@ export function DotField() {
   const halftone = useMemo(() => createHalftoneMap(), []);
   useEffect(() => () => halftone.dispose(), [halftone]);
 
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: DOT_VS,
-        fragmentShader: DOT_FS,
-        uniforms: {
-          uView: { value: new THREE.Vector2(1, 1) },
-          uPitch: { value: 18 },
-          uGridOffset: { value: new THREE.Vector2() },
-          uBaseRadius: { value: 1 },
-          uMap: { value: halftone },
-          uMapSize: { value: new THREE.Vector2(halftone.image.width, halftone.image.height) },
-          uMapPitch: { value: HALFTONE_PITCH },
-          uMapOffset: { value: new THREE.Vector2(...HALFTONE_OFFSET) },
-          uCluster: { value: Array.from({ length: CLUSTER_COUNT }, () => new THREE.Vector4()) },
-          uClusterRef: { value: HALFTONE_MAPS.map((map) => new THREE.Vector2(map.x, map.y)) },
-          uClusterBox: { value: CLUSTER_BOXES },
-          uDotScale: { value: 1 },
-          uShimmer: { value: 0 },
-          uTime: { value: 0 },
-          uPaper: { value: new THREE.Vector3() },
-          uBase: { value: new THREE.Vector3() },
-          uInk: { value: new THREE.Vector3() },
-          uShowDots: { value: 1 },
-          uFluid: { value: null as THREE.Texture | null },
-          uFluidOn: { value: 0 },
-          uStir: { value: 0 },
-          uTrailGain: { value: 1 },
-          uTrailMax: { value: 3 },
-          uTrailInk: { value: 1 },
-          uTrailBreakup: { value: 0 },
-        },
-        depthTest: false,
-        depthWrite: false,
-      }),
-    [halftone],
-  );
+  const material = useMemo(() => {
+    // Valeurs fixes des uniforms partagés (le verre du bouton lit les mêmes objets)
+    const u = backgroundUniforms;
+    u.uMap.value = halftone;
+    u.uMapSize.value.set(halftone.image.width, halftone.image.height);
+    u.uMapPitch.value = HALFTONE_PITCH;
+    u.uMapOffset.value.set(...HALFTONE_OFFSET);
+    HALFTONE_MAPS.forEach((map, i) => {
+      u.uClusterRef.value[i].set(map.x, map.y);
+      u.uClusterBox.value[i].copy(CLUSTER_BOXES[i]);
+    });
+    return new THREE.ShaderMaterial({
+      vertexShader: DOT_VS,
+      fragmentShader: DOT_FS,
+      uniforms: backgroundUniforms,
+      depthTest: false,
+      depthWrite: false,
+    });
+  }, [halftone]);
   useEffect(() => () => material.dispose(), [material]);
 
   // Fluide : passes compilées à la première image (jamais au montage, cf. StrictMode)
@@ -147,7 +125,7 @@ export function DotField() {
     const tuning = useBizarreTuning.getState();
     const state = useBizarre.getState();
     const { dots, clusters, trail } = tuning;
-    const u = material.uniforms;
+    const u = backgroundUniforms;
     const animate = !state.freeze && !state.reducedMotion;
     const r = run.current;
     // Figé ou mouvement réduit : état de repos (t = 0), celui de la maquette

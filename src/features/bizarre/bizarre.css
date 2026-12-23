@@ -268,12 +268,11 @@ html[data-bz-nogl] .bz-title {
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
-  gap: max(14px, calc(34 * var(--s)));
   height: max(48px, calc(70 * var(--s)));
   padding: 0 max(18px, calc(36 * var(--s))) 0 max(26px, calc(56 * var(--s)));
-  border: 1.5px dashed rgb(0 0 0 / 0.28);
+  border: 0;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.7);
+  background: transparent;
   color: var(--bz-ink);
   font-family: var(--megrim);
   font-size: max(16px, calc(25.7 * var(--s)));
@@ -282,12 +281,49 @@ html[data-bz-nogl] .bz-title {
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Texte et flèche : soulevés et écrasés avec le verre (transform écrite par le canvas) */
+.bz-explore__content {
+  display: flex;
+  align-items: center;
+  gap: max(14px, calc(34 * var(--s)));
+  transform-origin: 50% 50%;
+  will-change: transform;
 }
 
 .bz-explore__arrow {
   width: max(22px, calc(36 * var(--s)));
   height: auto;
   flex: none;
+}
+
+.bz-explore:focus-visible {
+  outline: 2px solid var(--bz-ink);
+  outline-offset: 5px;
+}
+
+/* Verre WebGL en place : l'anneau de focus est dessiné par le canvas */
+html[data-bz-glass] .bz-explore:focus-visible {
+  outline: none;
+}
+
+/* Sans le verre (pas de WebGL, ou canvas pas encore prêt) : pilule en CSS du même esprit */
+html:not([data-bz-glass]) .bz-explore {
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.95) 0%,
+    color-mix(in oklab, var(--bz-accent) 16%, white) 55%,
+    rgb(255 255 255 / 0.96) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 3px rgb(255 255 255 / 0.9),
+    0 3px 0 -0.5px var(--bz-accent),
+    0 5px 14px -3px color-mix(in oklab, var(--bz-accent) 70%, transparent),
+    0 0 28px color-mix(in oklab, var(--bz-accent) 30%, transparent),
+    0 10px 24px -8px rgb(0 0 0 / 0.12);
 }
 
 /* Repère provisoire de la fiole (étape 5) : ballon centré en (830, 470), rayon 212 */

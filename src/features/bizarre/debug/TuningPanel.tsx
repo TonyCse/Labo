@@ -18,7 +18,7 @@ function numberControl(value: number) {
 }
 
 /** Réglages de 0 à 1, quelle que soit leur valeur par défaut. */
-const UNIT_KEYS = new Set(['ink', 'stir', 'breakup', 'shimmer']);
+const UNIT_KEYS = new Set(['ink', 'stir', 'breakup', 'shimmer', 'frost', 'tint', 'edgeTint', 'rim', 'band', 'halo', 'shadow', 'hoverGlow', 'bottomLight']);
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {
   const defaults = BZ_TUNING[section] as Record<string, unknown>;

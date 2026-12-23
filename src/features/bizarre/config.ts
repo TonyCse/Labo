@@ -76,6 +76,19 @@ export const WORD = {
   maxDpr: 2,
 } as const;
 
+/**
+ * Verre du bouton selon le coloris (mesuré sur les maquettes) : part de la teinte réglée (`button.tint`),
+ * voile gris, bande sous le bord (accent → ton clair, puis vers le blanc). Le noir garde un verre
+ * presque blanc et une bande bleu-gris ; le jaune, un verre gris-vert. `glowWhite` : lueur du survol éclaircie
+ * vers le blanc (le bleu nuit du noir ferait une tache sombre).
+ */
+export const GLASS_BY_COLOR: Record<ColorKey, { tint: number; shade: number; bandMix: number; bandLift: number; glowWhite: number }> = {
+  jaune: { tint: 0.3, shade: 0.07, bandMix: 0, bandLift: 0, glowWhite: 0.45 },
+  lilas: { tint: 1, shade: 0.02, bandMix: 0, bandLift: 0.3, glowWhite: 0.45 },
+  bleu: { tint: 1, shade: 0, bandMix: 0.35, bandLift: 0, glowWhite: 0.45 },
+  noir: { tint: 0.05, shade: 0.015, bandMix: 1, bandLift: 0.2, glowWhite: 0.9 },
+};
+
 export type QualityTier = 'low' | 'medium' | 'high';
 
 /** Qualité (détectée au chargement, réglable en ?debug) : résolution du fluide du curseur. */
@@ -135,6 +148,49 @@ export const BZ_TUNING = {
     stir: 0.6,
     /** Arrêt du fluide après ce temps sans geste (s). */
     idle: 12,
+  },
+  button: {
+    /**
+     * Bouton « Explorer le lab » en Liquid Glass (WebGL, quad calé sur le bouton DOM). Biseau (px),
+     * réfraction du fond au bord (px, positive = loupe), dispersion chromatique (part de la réfraction).
+     */
+    bevel: 18,
+    refraction: 16,
+    dispersion: 0.14,
+    /**
+     * Verre laiteux : part de blanc, flou du fond vu au travers (px), teinte du coloris (plat, bouts
+     * arrondis), lumière du dessous (le bas du verre blanchit).
+     */
+    frost: 0.55,
+    frostBlur: 2.5,
+    glassColor: '#f9fbff',
+    tint: 0.15,
+    edgeTint: 0.22,
+    bottomLight: 0.42,
+    /** Reflets : filet du bord (intensité, épaisseur px), reflets des biseaux (haut, bas), éclats. */
+    rim: 0.95,
+    rimWidth: 2.4,
+    specular: 0.95,
+    specularLow: 0.85,
+    glint: 0.85,
+    /** Bande saturée sous le bord bas (intensité, épaisseur px), halo du coloris (intensité, portée px). */
+    band: 0.97,
+    bandWidth: 7.5,
+    halo: 0.3,
+    haloSpread: 18,
+    /** Ombre neutre (opacité, flou px, décalage px). */
+    shadow: 0.1,
+    shadowBlur: 16,
+    shadowOffset: 9,
+    /** Survol : soulèvement (px), lueur sous le pointeur, reflets renforcés. Appui : écrasement. */
+    lift: 2.5,
+    hoverGlow: 0.35,
+    hoverRim: 0.6,
+    squashX: 0.03,
+    squashY: 0.04,
+    /** Anneau de focus clavier : écart au bord et épaisseur (px). */
+    focusGap: 5,
+    focusWidth: 2,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

@@ -4,6 +4,7 @@ import { Canvas } from '@react-three/fiber';
 import { CAMERA, PAGE_BG } from '../config';
 import { BizarreWord } from './BizarreWord';
 import { DotField } from './DotField';
+import { GlassButton } from './GlassButton';
 
 // Canvas unique de /bizarre (fixe, sous le DOM). `flat` : pas de tone mapping, le blanc #FEFEFE et
 // le noir du mot sortent exacts.
@@ -19,6 +20,7 @@ export default function BizarreCanvas() {
       >
         <color attach="background" args={[PAGE_BG]} />
         <DotField />
+        <GlassButton />
         <BizarreWord />
       </Canvas>
     </div>
