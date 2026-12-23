@@ -12,15 +12,19 @@ import { colorRuntime } from '../colors';
 import { LIQUID_BY_COLOR } from '../config';
 import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
-import { useBizarre } from '../store';
+import { nextColor, useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
 import { buildFlaskGeometry, MODEL, neckY } from './geometry';
+import { flaskMotion, kickFlask, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
+import { attachFlaskPointer, flaskPointer, updateFlaskContact } from './pointer';
 import { FLASK_BODY_FS, FLASK_SHELL_FS, FLASK_VS } from './shaders';
 
 // Fiole de /bizarre : le modèle de l'accueil posé sur la composition (ballon centré sur le « AR »),
 // col incliné vers la droite et vers l'objectif. Corps (vu au travers) puis surface (reflets) ; les
 // bulles se dessinent entre les deux (FlaskBubbles), la lueur au sol avant (FlaskGround).
+// Animation (`motion.ts`) : flottaison, inclinaison au contact du pointeur, ballottement de la surface
+// (borné sous la lèvre), secousse et coloris suivant au clic.
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
@@ -30,6 +34,16 @@ const qLean = new THREE.Quaternion();
 const inverse = new THREE.Matrix4();
 const rotation = new THREE.Quaternion();
 const axis = new THREE.Vector3();
+const down = new THREE.Vector3();
+const lipPoint = new THREE.Vector3();
+const surfaceUp = new THREE.Vector3();
+
+/** Clic sur la fiole : coloris suivant ; secousse et gerbe de bulles sauf au gel et en mouvement réduit. */
+function pressFlask() {
+  const { freeze, reducedMotion } = useBizarre.getState();
+  nextColor();
+  if (!freeze && !reducedMotion) kickFlask();
+}
 
 export function BizarreFlask() {
   const source = useFlaskMesh();
@@ -135,43 +149,88 @@ export function BizarreFlask() {
 
   const group = useRef<THREE.Group>(null);
 
+  useEffect(() => attachFlaskPointer(pressFlask), []);
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreFlask: { runtime: flaskRuntime, motion: flaskMotion, pointer: flaskPointer } });
+  }, []);
+
   useFrame(({ size }, delta) => {
     const g = group.current;
     if (!g) return;
-    const { flask, flaskGlass: glass, liquid } = useBizarreTuning.getState();
+    const { flask, flaskGlass: glass, liquid, motion } = useBizarreTuning.getState();
     const state = useBizarre.getState();
     const width = size.width;
     const height = size.height;
+    const dt = Math.min(delta, 1 / 30);
+    const mode: MotionMode = state.freeze ? 'frozen' : state.reducedMotion ? 'reduced' : 'full';
+    const neck = { length: flask.neckLength, width: flask.neckWidth };
+    const lipY = neckY(flask.lipY, neck);
 
-    // Pose : centre et rayon du ballon de la mise en page (silhouette perspective comprise)
+    // Repos : centre et rayon du ballon de la mise en page (silhouette perspective comprise)
     const layout = heroLayout(width, height);
     const radiusPx = layout.flask.radius * flask.size;
-    const at = screenToWorld(layout.flask.x, layout.flask.y, width, height, 0);
+    const rest = screenToWorld(layout.flask.x, layout.flask.y, width, height, 0);
     const distance = camera.position.z;
-    const m = (radiusPx * at.k) / distance;
+    const m = (radiusPx * rest.k) / distance;
     const radiusWorld = (m * distance) / Math.sqrt(1 + m * m);
     const scale = radiusWorld / MODEL.outerRadius;
-    g.position.set(at.x, at.y, 0);
-    qTilt.setFromAxisAngle(Z_AXIS, THREE.MathUtils.degToRad(-flask.tilt));
     qLean.setFromAxisAngle(X_AXIS, THREE.MathUtils.degToRad(flask.lean));
+    // Lèvre au repos à l'écran : silhouette du contact (le pointeur ne suit pas la fiole qui penche)
+    qTilt.setFromAxisAngle(Z_AXIS, THREE.MathUtils.degToRad(-flask.tilt));
+    camera.updateMatrixWorld();
+    lipPoint.set(0, lipY * scale, 0).applyQuaternion(rotation.copy(qTilt).multiply(qLean));
+    lipPoint.set(rest.x + lipPoint.x, rest.y + lipPoint.y, lipPoint.z).project(camera);
+    flaskRuntime.restX = layout.flask.x;
+    flaskRuntime.restY = layout.flask.y;
+    flaskRuntime.lipX = ((lipPoint.x + 1) / 2) * width;
+    flaskRuntime.lipY = ((1 - lipPoint.y) / 2) * height;
+    flaskRuntime.radius = radiusPx;
+    flaskRuntime.visible = visible;
+
+    // Pose animée : flottaison, contact du pointeur, secousse
+    updateFlaskContact();
+    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion);
+    const ballX = layout.flask.x + flaskMotion.dx * radiusPx;
+    const ballY = layout.flask.y - flaskMotion.dy * radiusPx;
+    const at = screenToWorld(ballX, ballY, width, height, 0);
+    g.position.set(at.x, at.y, 0);
+    qTilt.setFromAxisAngle(Z_AXIS, THREE.MathUtils.degToRad(-(flask.tilt + flaskMotion.angle)));
     g.quaternion.copy(qTilt).multiply(qLean);
     g.scale.setScalar(scale);
     g.updateMatrixWorld();
-    camera.updateMatrixWorld();
-    flaskRuntime.x = layout.flask.x;
-    flaskRuntime.y = layout.flask.y;
-    flaskRuntime.radius = radiusPx;
+    flaskRuntime.x = ballX;
+    flaskRuntime.y = ballY;
     flaskRuntime.worldX = at.x;
     flaskRuntime.worldY = at.y;
     flaskRuntime.scale = scale;
-    flaskRuntime.visible = visible;
 
-    // Repère local de la fiole : caméra, verticale du monde
+    // Ballottement : la surface penche dans le plan de l'écran, sans jamais passer la lèvre. Point le
+    // plus bas de l'ouverture (repère du liquide : axes du monde, unités du modèle, centre du ballon)
+    axis.copy(UP).applyQuaternion(g.quaternion);
+    down.set(0, -1, 0).addScaledVector(axis, axis.y);
+    if (down.lengthSq() > 1e-6) down.normalize();
+    const neckInner = MODEL.neckInner * flask.neckWidth;
+    lipPoint.copy(axis).multiplyScalar(lipY).addScaledVector(down, neckInner);
+    stepSlosh(dt, mode, lipPoint, flask.level, motion);
+    const slope = flaskMotion.slosh.x;
+    flaskRuntime.slope = Math.tan(slope);
+    flaskRuntime.slide = motion.foamSlide * slope;
+    // Goutte : accrochée sous le point le plus bas de la lèvre roulée (anneau du tore, puis son tube
+    // vers le bas)
+    const dropR = motion.drop * Math.min(1, flaskMotion.drop * 1.4);
+    lipPoint.copy(axis).multiplyScalar(lipY).addScaledVector(down, flask.lipRadius * flask.neckWidth);
+    flaskRuntime.drop.x = lipPoint.x;
+    flaskRuntime.drop.y = lipPoint.y - flask.lipTube - dropR * 0.55;
+    flaskRuntime.drop.z = lipPoint.z;
+    flaskRuntime.drop.r = dropR;
+
+    // Repère local de la fiole : caméra, normale de la surface du liquide
     inverse.copy(g.matrixWorld).invert();
     const u = body.uniforms;
     (u.uCamLocal.value as THREE.Vector3).copy(camera.position).applyMatrix4(inverse);
-    (u.uUpLocal.value as THREE.Vector3).copy(UP).applyQuaternion(rotation.copy(g.quaternion).invert());
-    (u.uBallPx.value as THREE.Vector2).set(layout.flask.x, layout.flask.y);
+    surfaceUp.set(-Math.sin(slope), Math.cos(slope), 0);
+    (u.uUpLocal.value as THREE.Vector3).copy(surfaceUp).applyQuaternion(rotation.copy(g.quaternion).invert());
+    (u.uBallPx.value as THREE.Vector2).set(ballX, ballY);
     u.uBallRpx.value = radiusPx;
     (u.uProj.value as THREE.Matrix4).copy(camera.projectionMatrix);
 
@@ -181,14 +240,13 @@ export function BizarreFlask() {
     const rect = wordRuntime.rect;
     (u.uWordRect.value as THREE.Vector4).set(rect.left, rect.top, rect.width, rect.height);
 
-    // Cavité, niveau ; direction écran perpendiculaire au col (vers la droite)
-    const neck = { length: flask.neckLength, width: flask.neckWidth };
+    // Cavité, niveau (plan de la surface passant au-dessus du centre) ; direction écran perpendiculaire
+    // au col (vers la droite)
     u.uInnerR.value = MODEL.outerRadius * glass.wall;
-    u.uNeckR.value = MODEL.neckInner * flask.neckWidth;
+    u.uNeckR.value = neckInner;
     (u.uNeckY.value as THREE.Vector2).set(0.45, neckY(MODEL.top, neck));
-    u.uLipY.value = neckY(flask.lipY, neck) - flask.lipTube * 1.5;
-    u.uLevel.value = flask.level;
-    axis.copy(UP).applyQuaternion(g.quaternion);
+    u.uLipY.value = lipY - flask.lipTube * 1.5;
+    u.uLevel.value = flask.level * Math.cos(slope);
     (u.uNeckPerp.value as THREE.Vector2).set(axis.y, -axis.x).normalize();
 
     // Verre, buée, liquide

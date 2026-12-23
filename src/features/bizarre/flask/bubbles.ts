@@ -1,9 +1,11 @@
 // Bulles de la fiole (sans three) : mousse à la surface, amas de grosses bulles juste dessous, colonne
-// qui monte du fond, bulles éparses, quelques gouttes au-dessus de la mousse. Tirage déterministe (même
-// image à chaque chargement, pour l'overlay et `?freeze`). Unités du modèle, repère du liquide : origine
-// au centre du ballon, y selon la verticale du monde (la surface reste horizontale quand la fiole penche).
+// qui monte du fond, bulles éparses, quelques gouttes au-dessus de la mousse ; gerbe du clic (bulles
+// qui montent du fond, gouttes projetées), goutte à la lèvre (placée par le shader). Tirage
+// déterministe (même image à chaque chargement, pour l'overlay et `?freeze`). Unités du modèle, repère
+// du liquide : origine au centre du ballon, y selon la verticale du monde (la surface reste horizontale
+// quand la fiole penche).
 
-export const BUBBLE_KIND = { foam: 0, column: 1, scatter: 2, spray: 3, cluster: 4 } as const;
+export const BUBBLE_KIND = { foam: 0, column: 1, scatter: 2, spray: 3, cluster: 4, burst: 5, burstSpray: 6, lipDrop: 7 } as const;
 
 export interface BubbleCounts {
   foam: number;
@@ -11,6 +13,8 @@ export interface BubbleCounts {
   column: number;
   scatter: number;
   spray: number;
+  burst: number;
+  burstSpray: number;
 }
 
 export interface BubbleSizes {
@@ -24,7 +28,7 @@ export interface BubbleSizes {
 export interface BubbleLayout {
   /** x, y, z, rayon. */
   bubbles: Float32Array;
-  /** Nature, vitesse de montée, phase, oscillation. */
+  /** Nature, vitesse de montée (ou d'envol), phase (ou retard), oscillation (ou dérive). */
   motion: Float32Array;
   count: number;
 }
@@ -145,6 +149,39 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
     if (Math.hypot(x, y, z) > inner * 0.9) continue;
     list.push({ x, y, z, r: sizes.column * (0.12 + random() * 0.22), kind: BUBBLE_KIND.spray, speed: 0, phase: random(), wobble: 0 });
   }
+
+  // Gerbe du clic : petites bulles près du fond, au centre, qui montent vite en s'écartant
+  for (let i = 0; i < counts.burst; i++) {
+    const rho = 0.2 * Math.sqrt(random());
+    const angle = random() * Math.PI * 2;
+    list.push({
+      x: Math.cos(angle) * rho,
+      y: -inner * 0.78 + random() * 0.12,
+      z: Math.sin(angle) * rho * 0.8,
+      r: sizes.column * (0.35 + random() * 0.7),
+      kind: BUBBLE_KIND.burst,
+      speed: 0.3 + random() * 0.35,
+      phase: random(),
+      wobble: 0.006 + random() * 0.012,
+    });
+  }
+
+  // Gouttes projetées par la gerbe : partent du haut de la mousse et y retombent
+  for (let i = 0; i < counts.burstSpray; i++) {
+    list.push({
+      x: (random() - 0.5) * disc * 1.1,
+      y: level + sizes.foamHeight * 0.6,
+      z: (random() - 0.5) * disc * 0.7,
+      r: sizes.column * (0.14 + random() * 0.26),
+      kind: BUBBLE_KIND.burstSpray,
+      speed: 0.4 + random() * 0.4,
+      phase: random(),
+      wobble: (random() - 0.5) * 0.3,
+    });
+  }
+
+  // Goutte à la lèvre (position et rayon donnés par le shader)
+  list.push({ x: 0, y: 0, z: 0, r: 0, kind: BUBBLE_KIND.lipDrop, speed: 0, phase: 0, wobble: 0 });
 
   // Du plus loin au plus proche (la caméra regarde vers -z) : mélange correct
   list.sort((a, b) => a.z - b.z);

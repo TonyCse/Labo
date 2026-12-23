@@ -59,6 +59,8 @@ const UNIT_KEYS = new Set([
   'foamInner',
   'glow',
   'reflect',
+  'reduced',
+  'sloshDamping',
 ]);
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
@@ -73,6 +75,10 @@ const RANGES: Record<string, [number, number]> = {
   airShiftX: [-1.5, 1.5],
   airShiftY: [-1.5, 1.5],
   airCurve: [-1, 1],
+  hoverLeft: [-30, 30],
+  hoverRight: [0, 80],
+  pivot: [-0.5, 1],
+  sloshMax: [0, 45],
 };
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {

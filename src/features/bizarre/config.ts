@@ -296,6 +296,9 @@ export const BZ_TUNING = {
     foamHeight: 0.075,
     columnSpread: 0.16,
     cone: 0.8,
+    /** Gerbe du clic : bulles qui montent du fond, gouttes projetées au-dessus de la mousse. */
+    burst: 64,
+    burstSpray: 18,
     /** Vitesse de l'animation, frémissement de la mousse. */
     speed: 1,
     jiggle: 1,
@@ -317,6 +320,57 @@ export const BZ_TUNING = {
     shadow: 0.3,
     shadowWidth: 0.35,
     shadowHeight: 0.07,
+    /** Respiration avec la flottaison : l'ombre pâlit et s'étale quand la fiole monte (par rayon). */
+    shadowLift: 3,
+    glowLift: 0.8,
+  },
+  motion: {
+    /**
+     * Flottaison (bruit organique) : montée et dérive (rayons du ballon), balancement (°), vitesses ;
+     * part gardée en mouvement réduit.
+     */
+    bob: 0.045,
+    drift: 0.018,
+    sway: 2.2,
+    bobSpeed: 0.5,
+    swaySpeed: 0.33,
+    reduced: 0.25,
+    /**
+     * Contact du pointeur : inclinaison ajoutée (°) pointeur au bord gauche / droit de la fiole (le col
+     * plonge vers la droite) ; ressort (raideur, amortissement : dépassement), retour plus amorti ;
+     * pivot sous le centre du ballon (rayons).
+     */
+    hoverLeft: -8,
+    hoverRight: 44,
+    stiffness: 42,
+    damping: 4.2,
+    returnDamping: 6.5,
+    pivot: 0.2,
+    /**
+     * Ballottement : la surface penche dans le plan de l'écran, oscillateur (fréquence en Hz,
+     * amortissement en part du critique) poussé par l'accélération angulaire de la fiole ; pente
+     * maximale (°), glissement de la mousse ; la surface reste sous la lèvre (marge, unités du modèle).
+     */
+    sloshFreq: 1.25,
+    sloshDamping: 0.12,
+    sloshGain: 0.9,
+    sloshMax: 24,
+    foamSlide: 0.3,
+    lipMargin: 0.015,
+    /** Goutte qui perle à la lèvre quand le liquide l'affleure : rayon (modèle), écart, tenue (s). */
+    drop: 0.03,
+    dropGap: 0.05,
+    dropHold: 1.4,
+    /**
+     * Clic (coloris suivant) : secousse (°, Hz, constante de temps en s, part transmise au liquide),
+     * gerbe (durée, accélération des bulles).
+     */
+    shake: 6,
+    shakeFreq: 6.5,
+    shakeDecay: 0.2,
+    shakeSlosh: 0.12,
+    burstTime: 1.8,
+    burstBoost: 2.5,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

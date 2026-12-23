@@ -10,7 +10,8 @@ import { flaskRuntime } from './flaskRuntime';
 
 // Lumière au sol sous la fiole : lueur elliptique floue de la couleur du liquide (lumière passée au
 // travers) et ombre de contact plus sombre au centre. Quad en px d'écran, dessiné après le mot et avant
-// la fiole (qui le recouvre).
+// la fiole (qui le recouvre). Posées sous la fiole au repos, elles suivent sa dérive et respirent avec la
+// flottaison : quand elle monte, l'ombre pâlit et s'étale, la lueur faiblit un peu.
 
 const GROUND_VS = /* glsl */ `
 uniform vec2 uView;
@@ -80,16 +81,20 @@ export function FlaskGround() {
     const { ground } = useBizarreTuning.getState();
     const u = material.uniforms;
     const R = flaskRuntime.radius;
-    const bottom = flaskRuntime.y + R;
+    const bottom = flaskRuntime.restY + R;
+    const x = flaskRuntime.x;
+    // Hauteur de la fiole au-dessus de sa pose de repos (rayons)
+    const lift = R > 0 ? (flaskRuntime.restY - flaskRuntime.y) / R : 0;
+    const spread = Math.max(0.5, 1 + ground.shadowLift * 0.5 * lift);
     (u.uView.value as THREE.Vector2).set(size.width, size.height);
-    (u.uQuad.value as THREE.Vector4).set(flaskRuntime.x - 3 * R, bottom - 0.6 * R, 6 * R, 1.4 * R);
-    (u.uGlowCenter.value as THREE.Vector2).set(flaskRuntime.x + ground.glowX * R, bottom + ground.glowY * R);
+    (u.uQuad.value as THREE.Vector4).set(x - 3 * R, bottom - 0.6 * R, 6 * R, 1.4 * R);
+    (u.uGlowCenter.value as THREE.Vector2).set(x + ground.glowX * R, bottom + ground.glowY * R);
     (u.uGlowSize.value as THREE.Vector2).set(ground.glowWidth * R, ground.glowHeight * R);
-    u.uGlow.value = flaskRuntime.visible ? ground.glow : 0;
+    u.uGlow.value = flaskRuntime.visible ? ground.glow * Math.max(0, 1 - ground.glowLift * lift) : 0;
     (u.uGlowColor.value as THREE.Vector3).copy(srgb(colorRuntime.mid, toneA)).lerp(srgb(colorRuntime.light, toneB), 0.52);
-    (u.uShadowCenter.value as THREE.Vector2).set(flaskRuntime.x, bottom + 0.06 * R);
-    (u.uShadowSize.value as THREE.Vector2).set(ground.shadowWidth * R, ground.shadowHeight * R);
-    u.uShadow.value = flaskRuntime.visible ? ground.shadow : 0;
+    (u.uShadowCenter.value as THREE.Vector2).set(x, bottom + 0.06 * R);
+    (u.uShadowSize.value as THREE.Vector2).set(ground.shadowWidth * R * spread, ground.shadowHeight * R * spread);
+    u.uShadow.value = flaskRuntime.visible ? ground.shadow * Math.max(0, Math.min(1.5, 1 - ground.shadowLift * lift)) : 0;
     srgb(colorRuntime.dark, u.uShadowColor.value as THREE.Vector3);
   });
 

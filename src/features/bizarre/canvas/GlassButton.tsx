@@ -45,6 +45,16 @@ function mixHex(a: string, b: string, t: number, target: THREE.Vector3) {
   return target.copy(srgb(a, mixA)).lerp(srgb(b, mixB), t);
 }
 
+const noPull = { x: 0, y: 0 };
+
+/** Décalage `translate` en ligne d'un élément (px), posé par le magnétisme du curseur. */
+function readTranslate(element: HTMLElement | null) {
+  const value = element?.style.translate;
+  if (!value || value === 'none') return noPull;
+  const [x = '0', y = '0'] = value.split(' ');
+  return { x: Number.parseFloat(x) || 0, y: Number.parseFloat(y) || 0 };
+}
+
 export function GlassButton() {
   const mesh = useRef<THREE.Mesh>(null);
   const material = useMemo(
@@ -152,9 +162,11 @@ export function GlassButton() {
       r.measured = button;
       r.dirty = true;
     }
+    // Attiré par le curseur contextuel (`translate` en ligne) : le verre suit le bouton
+    const pull = readTranslate(button);
     if (button && r.dirty) {
       const box = button.getBoundingClientRect();
-      r.rect = { x: box.left, y: box.top, w: box.width, h: box.height };
+      r.rect = { x: box.left - pull.x, y: box.top - pull.y, w: box.width, h: box.height };
       r.dirty = false;
     }
     const state = useBizarre.getState();
@@ -186,7 +198,9 @@ export function GlassButton() {
     const sx = 1 + t.squashX * press;
     const sy = 1 - t.squashY * press;
 
-    const { x, y, w, h } = r.rect;
+    const { w, h } = r.rect;
+    const x = r.rect.x + pull.x;
+    const y = r.rect.y + pull.y;
     const cx = x + w / 2;
     const cy = y + h / 2 - lift;
     const u = material.uniforms;

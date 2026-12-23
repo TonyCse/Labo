@@ -467,3 +467,202 @@ html[data-bz-freeze] *::after {
     gap: 18px;
   }
 }
+
+/* Curseur contextuel (components/ui/ContextCursor, dom/BizarreCursor) : point net dans une lentille de
+   verre au repos, pastille de verre avec verbe (Megrim) et icône animée sur la fiole, lentille agrandie
+   sur les liens et boutons. Mêmes règles que le Labo (globals.css), aux couleurs de /bizarre.
+   Première apparition de la lentille, puis de la pastille : 70 à 110 ms d'image une seule fois par
+   session du navigateur (le GPU compile ses shaders de dessin ; rien à la visite suivante). */
+.lab-cursor {
+  display: none;
+}
+
+.lab-cursor__progress,
+.lab-cursor__note {
+  display: none;
+}
+
+.lab-cursor__icon {
+  display: inline-grid;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.lab-cursor__icon svg {
+  display: none;
+  grid-area: 1 / 1;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+}
+
+.lab-cursor[data-shape="secouer"] [data-icon="secouer"],
+.lab-cursor[data-shape="attraper"][data-grip="open"] [data-icon="attraper"],
+.lab-cursor[data-shape="attraper"][data-grip="closed"] [data-icon="saisir"],
+.lab-cursor[data-shape="glisser"] [data-icon="glisser"] {
+  display: block;
+}
+
+[data-icon="secouer"] {
+  animation: bz-cursor-shake 1.1s ease-in-out infinite;
+}
+
+@keyframes bz-cursor-shake {
+  0%,
+  55%,
+  100% {
+    rotate: 0deg;
+    translate: 0 0;
+  }
+  10% {
+    rotate: -12deg;
+    translate: -1px 0;
+  }
+  20% {
+    rotate: 10deg;
+    translate: 1px 0;
+  }
+  30% {
+    rotate: -8deg;
+  }
+  40% {
+    rotate: 5deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-cursor__icon svg {
+    animation: none !important;
+  }
+}
+
+@media (pointer: fine) {
+  html[data-cursor="on"],
+  html[data-cursor="on"] * {
+    cursor: none !important;
+  }
+
+  html[data-cursor="on"] :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+    cursor: text !important;
+  }
+
+  .lab-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10000;
+    display: block;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+
+  .lab-cursor.is-hidden,
+  .lab-cursor[data-shape="text"] {
+    opacity: 0;
+  }
+
+  .lab-cursor__ring,
+  .lab-cursor__dot {
+    position: fixed;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+
+  /* Lentille (repos, liens) ou pastille (verbe) : largeur et hauteur posées par le curseur */
+  .lab-cursor__pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 36px;
+    height: 36px;
+    translate: -50% -50%;
+    border-radius: 999px;
+    border: 1px solid rgb(5 5 5 / 0.12);
+    background: rgb(255 255 255 / 0.06);
+    backdrop-filter: blur(1.5px) saturate(1.8);
+    -webkit-backdrop-filter: blur(1.5px) saturate(1.8);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.9),
+      inset 0 0 0 1px rgb(255 255 255 / 0.35),
+      0 8px 20px -10px rgb(5 5 5 / 0.4);
+    transition:
+      width 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15),
+      height 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15),
+      background-color 0.3s ease,
+      scale 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  }
+
+  /* Pastille : verre dense, teinté de l'accent en bas (comme le bouton), verbe lisible sur le mot noir */
+  .lab-cursor:not([data-shape="idle"], [data-shape="link"], [data-shape="text"]) .lab-cursor__pill {
+    background: linear-gradient(
+      180deg,
+      rgb(254 254 254 / 0.88) 0%,
+      color-mix(in oklab, var(--bz-accent) 14%, rgb(254 254 254 / 0.9)) 100%
+    );
+    backdrop-filter: blur(16px) saturate(1.6);
+    -webkit-backdrop-filter: blur(16px) saturate(1.6);
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 0 0 1px rgb(5 5 5 / 0.08),
+      0 2px 0 -0.5px var(--bz-accent),
+      0 12px 28px -14px rgb(5 5 5 / 0.45);
+  }
+
+  .lab-cursor.is-down .lab-cursor__pill {
+    scale: 0.92;
+  }
+
+  .lab-cursor__content {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: max-content;
+    translate: -50% -50%;
+    white-space: nowrap;
+    color: var(--bz-ink);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.18s ease,
+      visibility 0s 0.18s;
+  }
+
+  .lab-cursor__verb {
+    font-family: var(--megrim);
+    font-size: 16px;
+    line-height: 1;
+    letter-spacing: 0.19em;
+    text-transform: uppercase;
+    color: var(--bz-ink);
+  }
+
+  .lab-cursor:not([data-shape="idle"], [data-shape="link"], [data-shape="text"]) .lab-cursor__content {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s ease 0.12s;
+  }
+
+  .lab-cursor__dot {
+    transition: opacity 0.2s ease;
+  }
+
+  .lab-cursor:not([data-shape="idle"], [data-shape="link"]) .lab-cursor__dot {
+    opacity: 0;
+  }
+
+  .lab-cursor__dot::before {
+    content: "";
+    position: absolute;
+    left: -3px;
+    top: -3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bz-ink);
+  }
+}

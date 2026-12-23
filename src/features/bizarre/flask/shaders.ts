@@ -327,11 +327,19 @@ void main() {
       float aN = abs(sN);
       float sp = 0.02;
       float streak = pulse(sN, -0.62, -0.44, 0.05) + 0.8 * pulse(sN, 0.14, 0.22, sp) + 0.7 * pulse(sN, 0.53, 0.58, sp);
-      // Interieur du col : toujours le fond assombri (meme la ou le regard plonge dans le ballon)
+      // Interieur du col : toujours le fond assombri (meme la ou le regard plonge dans le ballon) ;
+      // liquide qui y monte en ballottant : ton moyen eclairci au milieu, sombre contre les bords
       vec3 neckCol = mix(backdrop(px, aa, 1.5), uNeckGray, uNeckFog);
-      neckCol = mix(neckCol, vec3(1.0), uStreaks * clamp(streak, 0.0, 1.0));
+      // (couche mince au fond du col, vue par la tranche : couverte des la moindre epaisseur)
+      float neckLiq = smoothstep(0.0, 0.003, span(CL));
+      if (neckLiq > 0.0) {
+        vec3 inNeck = mix(mix(uMid, uLight, 0.3), mix(uDark, uMid, 0.5), smoothstep(0.1, 0.85, aN));
+        neckCol = mix(neckCol, inNeck, neckLiq);
+      }
+      neckCol = mix(neckCol, vec3(1.0), uStreaks * clamp(streak, 0.0, 1.0) * (1.0 - 0.5 * neckLiq));
       neckCol = mix(neckCol, mix(uAccent, vec3(1.0), 0.45), 0.6 * uEdgeLine * pulse(aN, 0.68, 0.72, sp));
-      neckCol = mix(neckCol, sN < 0.0 ? edgeBlue : edgeMuted, uEdgeLine * pulse(aN, 0.81, 0.875, sp));
+      vec3 neckEdge = mix(sN < 0.0 ? edgeBlue : edgeMuted, uDark, neckLiq);
+      neckCol = mix(neckCol, neckEdge, uEdgeLine * pulse(aN, 0.81, 0.875, sp));
       neckCol = mix(neckCol, rimCol, uBandTint * smoothstep(0.885, 0.915, aN));
       col = mix(ballCol, neckCol, neckW);
     }

@@ -5,12 +5,14 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { detectQualityTier, prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
 import { showColor } from './colors';
 import { ControlPanel } from './debug/ControlPanel';
+import { BizarreCursor } from './dom/BizarreCursor';
 import { Overlay } from './debug/Overlay';
 import { parseParams } from './params';
 import { applyParams, useBizarre } from './store';
+import { useBizarreTuning } from './tuning';
 
-// Partie client de /bizarre : lit les paramètres de l'URL, monte le canvas (sans SSR), l'overlay et
-// le panneau ?debug.
+// Partie client de /bizarre : lit les paramètres de l'URL, monte le canvas (sans SSR), le curseur
+// contextuel, l'overlay et le panneau ?debug.
 
 const BizarreCanvas = dynamic(() => import('./canvas/BizarreCanvas'), { ssr: false });
 // Panneau Leva des réglages : chargé seulement avec ?debug
@@ -32,7 +34,7 @@ export function BizarreClient() {
     const unsubscribe = useBizarre.subscribe((s, prev) => {
       if (s.current !== prev.current) showColor(s.current, { instant: s.freeze || s.reducedMotion });
     });
-    if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarre: useBizarre });
+    if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarre: useBizarre, __bizarreTuning: useBizarreTuning });
     return unsubscribe;
   }, []);
 
@@ -43,6 +45,7 @@ export function BizarreClient() {
   return (
     <>
       {webgl && <BizarreCanvas />}
+      <BizarreCursor />
       {overlay && <Overlay />}
       {debug && <ControlPanel />}
       {debug && <TuningPanel />}
