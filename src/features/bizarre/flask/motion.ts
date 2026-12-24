@@ -8,6 +8,7 @@ import type { BizarreTuning } from '../config';
 // bulles. Écrit dans `flaskMotion`, lu par la fiole, les bulles et le sol.
 
 type Motion = BizarreTuning['motion'];
+type Burst = BizarreTuning['burst'];
 
 /** Gel (`?freeze`) : pose de repos exacte ; mouvement réduit : flottaison minimale, rien d'autre. */
 export type MotionMode = 'frozen' | 'reduced' | 'full';
@@ -30,6 +31,10 @@ export const flaskMotion = {
   drop: 0,
   /** Soulèvement par le défilement (rayons, ressort qui suit la vitesse de la page). */
   lift: { x: 0, v: 0 } as Spring,
+  /** Montée en pression : phases du tremblement et de la pulsation (rad), gonflement (part du rayon). */
+  trembling: 0,
+  pulse: 0,
+  swell: 0,
   /** Sorties : inclinaison ajoutée à la pose (°, sens horaire : le col plonge vers la droite), son
    *  accélération (rad/s²), décalage du centre du ballon (rayons, y vers le haut). */
   angle: 0,
@@ -64,10 +69,11 @@ export function burstEnvelope(age: number, duration: number) {
 
 /**
  * Pose : flottaison, inclinaison au contact (`contact`, `u` = position horizontale du pointeur sur la
- * fiole, -1 à gauche → 1 à droite), secousse, soulèvement visé par le défilement (`lift`, rayons). `dt`
- * en s.
+ * fiole, -1 à gauche → 1 à droite), secousse, soulèvement visé par le défilement (`lift`, rayons),
+ * montée en pression de la fin (`pressure` 0 → 1 : tremblement de plus en plus vif, gonflement pulsé).
+ * `dt` en s.
  */
-export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u: number, m: Motion, lift = 0) {
+export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u: number, m: Motion, lift = 0, pressure = 0, b?: Burst) {
   const f = flaskMotion;
   if (mode === 'frozen') {
     f.time = 0;
@@ -76,6 +82,8 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
     f.shakeAge = Number.POSITIVE_INFINITY;
     f.burstAge = Number.POSITIVE_INFINITY;
     f.angle = f.alpha = f.dx = f.dy = 0;
+    f.trembling = f.pulse = 0;
+    f.swell = b ? b.swell * pressure : 0;
     return;
   }
   f.time += dt;
@@ -111,13 +119,34 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
   }
   f.burstAge += dt;
 
-  f.angle = sway + f.hover.x + shake;
+  // Pression : tremblement (phase intégrée, la fréquence monte avec elle ; le liquide ne le suit pas) et
+  // gonflement pulsé ; mouvement réduit : gonflement seul, sans pulsation
+  let tremble = 0;
+  let shiftX = 0;
+  let shiftY = 0;
+  f.swell = 0;
+  if (b && pressure > 0) {
+    if (mode === 'full') {
+      f.trembling += dt * 2 * Math.PI * b.trembleFreq * (0.6 + 0.8 * pressure);
+      f.pulse += dt * 2 * Math.PI * 1.6 * (1 + pressure);
+      const amp = pressure * pressure;
+      const w = f.trembling;
+      tremble = b.tremble * amp * (Math.sin(w) + 0.45 * Math.sin(2.37 * w + 1.3));
+      shiftX = b.trembleShift * amp * Math.sin(1.71 * w + 0.4);
+      shiftY = b.trembleShift * amp * 0.6 * Math.sin(2.13 * w + 2.1);
+      f.swell = b.swell * pressure * (0.75 + 0.25 * Math.sin(f.pulse));
+    } else {
+      f.swell = b.swell * pressure;
+    }
+  }
+
+  f.angle = sway + f.hover.x + shake + tremble;
   // Secousse rapide : le liquide n'en suit qu'une part (la sphère tourne sans le pousser)
   f.alpha = (hoverAlpha + m.shakeSlosh * shakeAlpha) * DEG;
   // Rotation autour d'un pivot sous le centre du ballon : le centre suit l'arc
   const delta = f.angle * DEG;
-  f.dx = drift + m.pivot * Math.sin(delta);
-  f.dy = bob + m.pivot * (Math.cos(delta) - 1) + f.lift.x;
+  f.dx = drift + m.pivot * Math.sin(delta) + shiftX;
+  f.dy = bob + m.pivot * (Math.cos(delta) - 1) + f.lift.x + shiftY;
 }
 
 /**

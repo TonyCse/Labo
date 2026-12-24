@@ -9,17 +9,36 @@ import type { HeroLayout } from './layout';
 type Manifesto = BizarreTuning['manifesto'];
 
 export const WORD_COUNT = MANIFESTO_WORDS.length + 1;
-/** Étape de la formule (pastilles), après le dernier mot (`RECIPE_STAGE` du store). */
+/** Étape de la formule (pastilles), après le dernier mot (`RECIPE_STAGE` du store), puis de la fin. */
 const RECIPE = MANIFESTO_WORDS.length + 1;
+const BURST = RECIPE + 1;
 
-/** Défilement total (écrans) : du haut de la page à la formule (le dernier mot sorti par le haut). */
+/** Défilement (écrans) où la formule est en place (ses pastilles parues, le dernier mot sorti). */
+function recipeEnd(m: Manifesto) {
+  return wordCenter(MANIFESTO_WORDS.length, m) + m.recipeAt;
+}
+
+/** Début de la montée en pression (écrans). */
+function pressureStart(m: Manifesto) {
+  return recipeEnd(m) + m.pressureFrom;
+}
+
+/**
+ * Défilement total (écrans) : du haut de la page à la fin (formule, montée en pression, éclatement, puis
+ * le mot liquide).
+ */
 export function manifestoScreens(m: Manifesto) {
-  return m.first + (MANIFESTO_WORDS.length - 1) * m.step + m.recipeAt;
+  return pressureStart(m) + m.pressureSpan + m.burstTail;
+}
+
+/** Pression de la fiole (0 → 1 au défilement) ; 1 : seuil de l'éclatement passé. */
+export function pressureShare(screens: number, m: Manifesto) {
+  return Math.min(1, Math.max(0, (screens - pressureStart(m)) / Math.max(m.pressureSpan, 0.05)));
 }
 
 /** Formule (0 → 1) : pastilles qui paraissent pendant que le dernier mot sort par le haut. */
 export function recipeShare(screens: number, m: Manifesto) {
-  const end = wordCenter(MANIFESTO_WORDS.length, m) + m.recipeAt;
+  const end = recipeEnd(m);
   const span = Math.max(m.recipeIn, 0.02);
   return Math.min(1, Math.max(0, (screens - end + span) / span));
 }
@@ -57,11 +76,13 @@ export function wordTravel(layout: HeroLayout, view: number) {
 
 /**
  * Étape active (teinte de la fiole) : le mot dont la pose est la plus proche, avec une hystérésis ; la
- * formule une fois ses pastilles à moitié parues (le dernier mot est alors sorti).
+ * formule une fois ses pastilles à moitié parues (le dernier mot est alors sorti) ; la fin dès que la
+ * pression monte.
  */
 export function activeWord(screens: number, previous: number, m: Manifesto) {
-  const recipeFrom = wordCenter(MANIFESTO_WORDS.length, m) + m.recipeAt - m.recipeIn * 0.6;
-  if (screens >= recipeFrom + (previous === RECIPE ? -0.03 : 0.03)) return RECIPE;
+  if (screens >= pressureStart(m) + (previous === BURST ? -0.03 : 0.03)) return BURST;
+  const recipeFrom = recipeEnd(m) - m.recipeIn * 0.6;
+  if (screens >= recipeFrom + (previous >= RECIPE ? -0.03 : 0.03)) return RECIPE;
   const raw = (screens - m.first) / Math.max(m.step, 0.05) + 1.5;
   let index = Math.min(MANIFESTO_WORDS.length, Math.max(0, Math.floor(raw)));
   // Près d'une frontière, on garde le mot précédent (pas de clignotement d'un coloris à l'autre)

@@ -57,7 +57,7 @@ export function BizarreClient() {
   return (
     <>
       {webgl && <BizarreCanvas />}
-      <BizarreCursor />
+      <BizarreCursor warm={webgl !== false} />
       {webgl && <BizarreGhost />}
       {overlay && <Overlay />}
       {debug && <ControlPanel />}

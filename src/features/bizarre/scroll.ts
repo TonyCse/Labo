@@ -1,3 +1,4 @@
+import { burstRuntime, burstShape, stepBurst } from './burst';
 import { MANIFESTO_WORDS } from './config';
 import { writeStyle as write } from './domWrite';
 import { kickFlask } from './flask/motion';
@@ -6,6 +7,7 @@ import {
   activeWord,
   captionShare,
   manifestoScreens,
+  pressureShare,
   recipeShare,
   WORD_COUNT,
   wordCenter,
@@ -20,7 +22,8 @@ import { useBizarreTuning } from './tuning';
 // Défilement de /bizarre (sans three). La page défile pour de vrai (barre masquée, toucher natif,
 // clavier) au-dessus d'un espaceur ; tout ce qui se voit est fixe et suit une valeur lissée : BIZARRE
 // qui part vers le haut (accroche, bouton et repère s'effacent sur place), mots du manifeste et leurs
-// légendes, puis la formule (pastilles, `pills.ts`) quand le dernier mot sort par le haut.
+// légendes, puis la formule (pastilles, `pills.ts`) quand le dernier mot sort par le haut, enfin la fiole
+// qui monte en pression et éclate (`burst.ts`) : son liquide forme le mot de la fin.
 // Un pas par image, partagé : la boucle du DOM et celle du canvas (avant ses useFrame) appellent
 // `stepScroll` avec l'horodatage de l'image, le premier calcule, l'autre lit (DOM et canvas en phase).
 // Composition en 100svh (comme le CSS), canvas en 100lvh : sur téléphone, quand la barre d'adresse se
@@ -67,6 +70,9 @@ interface Dom {
   lines: (HTMLElement | null)[];
   titles: (HTMLElement | null)[];
   recipeLine: HTMLElement | null;
+  pressureLine: HTMLElement | null;
+  finalTitle: HTMLElement | null;
+  finalLine: HTMLElement | null;
 }
 
 let dom: Dom | null = null;
@@ -138,6 +144,10 @@ export function stepScroll(timestamp: number) {
     w.visible = Math.abs(w.u) < 1;
   }
 
+  // Fin : pression, éclatement (avant `started` : au rechargement, déjà joué ou pas)
+  const pressure = pressureShare(r.screens, m);
+  stepBurst(dt, pressure, r.started);
+
   // Mot actif : coloris de la fiole, secousse et gerbe à chaque changement (pas au chargement)
   const word = activeWord(r.screens, state.word, m);
   if (word !== state.word) {
@@ -166,12 +176,26 @@ export function stepScroll(timestamp: number) {
   }
 
   // Formule : pastilles sous la fiole ; consigne à la place des légendes, une fois celle du dernier mot
-  // partie avec lui (seconde moitié de l'apparition)
+  // partie avec lui (seconde moitié de l'apparition), jusqu'à la montée en pression
   r.recipe = recipeShare(r.screens, m);
-  const line = smoothstep(0.45, 1, r.recipe);
+  const pressureIn = smoothstep(0.02, 0.14, pressure);
+  const line = smoothstep(0.45, 1, r.recipe) * (1 - pressureIn);
+  const lineRise = r.recipe < 1 ? 1 - line : line - 1;
   write(dom.recipeLine, 'opacity', line.toFixed(3));
-  write(dom.recipeLine, 'transform', `translate3d(0, ${((1 - line) * m.captionRise).toFixed(2)}px, 0)`);
-  stepPills(dt, r.recipe, layout, r.width, compose);
+  write(dom.recipeLine, 'transform', `translate3d(0, ${(lineRise * m.captionRise).toFixed(2)}px, 0)`);
+  stepPills(dt, r.recipe, layout, r.width, compose, burstRuntime.leave);
+
+  // Fin : alerte de la pression (partie à l'éclatement), puis le mot (repli sans WebGL) et sa légende
+  const shape = burstShape(burstRuntime.t, useBizarreTuning.getState().burst.duration);
+  const alert = pressureIn * shape.core;
+  const alertRise = burstRuntime.t > 0 ? alert - 1 : 1 - alert;
+  write(dom.pressureLine, 'opacity', alert.toFixed(3));
+  write(dom.pressureLine, 'transform', `translate3d(0, ${(alertRise * m.captionRise).toFixed(2)}px, 0)`);
+  const reveal = 1 - shape.core;
+  write(dom.finalTitle, 'opacity', reveal.toFixed(3));
+  write(dom.finalTitle, 'visibility', reveal <= 0 ? 'hidden' : 'visible');
+  write(dom.finalLine, 'opacity', shape.caption.toFixed(3));
+  write(dom.finalLine, 'transform', `translate3d(0, ${((1 - shape.caption) * m.captionRise).toFixed(2)}px, 0)`);
 }
 
 /** Remesure l'écran (le canvas l'appelle avant de tracer ce qui dépend de la composition). */
@@ -214,6 +238,9 @@ export function attachScroll() {
     lines: MANIFESTO_WORDS.map((_, i) => words[i]?.querySelector<HTMLElement>('.bz-word__line') ?? null),
     titles: MANIFESTO_WORDS.map((_, i) => words[i]?.querySelector<HTMLElement>('.bz-word__title') ?? null),
     recipeLine: document.querySelector<HTMLElement>('.bz-recipe__line'),
+    pressureLine: document.querySelector<HTMLElement>('.bz-burst__pressure'),
+    finalTitle: document.querySelector<HTMLElement>('.bz-final__title'),
+    finalLine: document.querySelector<HTMLElement>('.bz-final__line'),
   };
   const r = scrollRuntime;
   r.stamp = -1;
@@ -260,7 +287,7 @@ export function attachScroll() {
     frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime });
 
   return () => {
     cancelAnimationFrame(frame);

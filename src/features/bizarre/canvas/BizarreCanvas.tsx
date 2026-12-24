@@ -11,6 +11,7 @@ import { FlaskGround } from '../flask/FlaskGround';
 import { stepScroll } from '../scroll';
 import { useBizarre } from '../store';
 import { BizarreWords } from './BizarreWords';
+import { BurstScene } from './BurstScene';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
 import { GlassPills } from './GlassPills';
@@ -50,6 +51,7 @@ export default function BizarreCanvas() {
           <BizarreWords />
           <GlassPills />
           <FlaskGround />
+          <BurstScene />
           <Suspense fallback={null}>
             <BizarreFlask />
             <FlaskBubbles />

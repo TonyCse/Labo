@@ -387,6 +387,7 @@ uniform float uWindow2;
 uniform float uMullion;
 uniform float uStrip;
 uniform float uGlint;
+uniform float uCrack;
 
 varying vec3 vLocal;
 varying vec3 vNormalView;
@@ -417,6 +418,42 @@ float ringNoise(float x, float n) {
   return mix(hash1(mod(i, n)), hash1(mod(i + 1.0, n)), f * f * (3.0 - 2.0 * f));
 }
 
+// Feles en etoile partis d'un point d'impact du ballon (face a l'objectif, en haut a droite) : rayons
+// en zigzag de longueurs inegales, troncons d'anneaux brises entre eux ; tout pousse avec grow (0 -> 1).
+// Rend la couverture du trait (1 px) ; halo : ombre fine de part et d'autre.
+float crackLines(vec3 pos, float grow, out float halo) {
+  vec3 o = normalize(vec3(0.3, 0.2, 0.55));
+  vec3 d = normalize(pos);
+  float rho = acos(clamp(dot(d, o), -1.0, 1.0));
+  vec3 e1 = normalize(cross(o, vec3(0.0, 1.0, 0.0)));
+  vec3 e2 = cross(o, e1);
+  float th = atan(dot(d, e2), dot(d, e1));
+  float w = max(fwidth(rho), 1e-4);
+  float n = 9.0;
+  float s = (th / 6.28318 + 0.5) * n;
+  float k = floor(s);
+  float f = s - k;
+  float jit = hash1(k + 3.0);
+  // Zigzag : segments droits et coudes nets (onde triangulaire), plus fins au loin
+  float zig = abs(fract(rho * 4.2 + jit * 3.0) - 0.5) - 0.25;
+  float at = 0.5 + 0.3 * (jit - 0.5) + 0.09 * zig + 0.02 * sin(rho * 37.0 + k);
+  float dRay = abs(f - at) * 6.28318 / n * sin(max(rho, 0.05));
+  float len = (0.5 + 0.5 * hash1(k * 7.1 + 1.0)) * grow * 2.3;
+  float ray = 1.0 - smoothstep(len - 0.12, len, rho);
+  // Anneaux : un troncon par case (entre deux rayons), droit (corde), present une fois sur deux
+  float j = floor(rho / 0.24);
+  float base = (j + 0.5 + 0.35 * (hash1(j * 13.0 + k * 3.7) - 0.5)) * 0.24;
+  float ringAt = base + (f - 0.5) * 0.05 * (hash1(j + k * 5.3) - 0.5) * 4.0;
+  float dRing = abs(rho - ringAt);
+  float ring = step(0.45, hash1(j * 3.1 + k * 17.0)) * step(0.5, j) * (1.0 - smoothstep(len * 0.75 - 0.1, len * 0.75, ringAt));
+  float lineRay = (1.0 - smoothstep(w * 0.4, w * 1.3, dRay)) * ray;
+  float lineRing = (1.0 - smoothstep(w * 0.4, w * 1.3, dRing)) * ring;
+  halo = max((1.0 - smoothstep(w * 1.3, w * 2.8, dRay)) * ray, (1.0 - smoothstep(w * 1.3, w * 2.8, dRing)) * ring);
+  // Impact : petite etoile pleine
+  float spot = (1.0 - smoothstep(0.02, 0.05, rho)) * step(0.01, grow);
+  return clamp(max(max(lineRay, lineRing * 0.85), spot), 0.0, 1.0);
+}
+
 // Reflets blancs des sources du studio (espace de vue) : grande fenetre a croisillons en haut a gauche,
 // plus petite en haut a droite, bande a droite ; eclats brises le long de la silhouette (verre epais vu
 // en biais) ; le reste du studio est deja dans les profils du corps
@@ -436,5 +473,14 @@ void main() {
   float streaks = smoothstep(0.55, 0.8, ringNoise(ang * 48.0, 48.0)) * mix(0.5, 1.0, ringNoise(ang * 13.0 + 3.0, 13.0));
   spec += uGlint * smoothstep(0.55, 0.85, 1.0 - c) * streaks * (0.6 + 0.4 * max(n.y, 0.0));
   spec = clamp(spec * uReflect, 0.0, 1.0);
-  gl_FragColor = vec4(vec3(spec), spec);
+  vec4 o = vec4(vec3(spec), spec);
+  // Feles de la montee en pression : ils gagnent le verre depuis le point d'impact ; trait blanc net
+  // borde d'une ombre fine
+  if (uCrack > 0.0) {
+    float halo;
+    float line = crackLines(vLocal, uCrack, halo);
+    o = vec4(0.0, 0.0, 0.0, 0.28) * halo + o * (1.0 - 0.28 * halo);
+    o = vec4(1.0) * line * 0.95 + o * (1.0 - line * 0.95);
+  }
+  gl_FragColor = o;
 }`;

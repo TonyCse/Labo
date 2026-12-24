@@ -12,6 +12,7 @@ import { useBizarreTuning } from '../tuning';
 import { layoutBubbles } from './bubbles';
 import { flaskRuntime } from './flaskRuntime';
 import { MODEL } from './geometry';
+import { burstRuntime } from '../burst';
 import { burstEnvelope, flaskMotion } from './motion';
 
 // Bulles de la fiole : billboards instanciés dans le repère du liquide (centre du ballon, verticale du
@@ -517,11 +518,15 @@ export function FlaskBubbles() {
     const m = mesh.current;
     if (!m) return;
     const state = useBizarre.getState();
-    const { bubbles, flask, flaskGlass, motion } = useBizarreTuning.getState();
+    const { bubbles, flask, flaskGlass, motion, burst: end } = useBizarreTuning.getState();
     const animate = !state.freeze && !state.reducedMotion;
-    // Gerbe du clic : tout s'agite (colonne plus rapide, mousse qui frémit davantage)
+    // Fiole éclatée (fin de la page) : plus de bulles
+    m.visible = visible && burstRuntime.t <= 0;
+    // Gerbe du clic : tout s'agite (colonne plus rapide, mousse qui frémit davantage) ; la montée en
+    // pression fait bouillonner
     const burst = burstEnvelope(flaskMotion.burstAge, motion.burstTime);
-    clock.current = animate ? clock.current + Math.min(delta, 0.1) * bubbles.speed * (1 + motion.burstBoost * burst) : 0;
+    const boil = 1 + motion.burstBoost * burst + end.boil * burstRuntime.pressure * burstRuntime.pressure;
+    clock.current = animate ? clock.current + Math.min(delta, 0.1) * bubbles.speed * boil : 0;
     m.position.set(flaskRuntime.worldX, flaskRuntime.worldY, 0);
     m.scale.setScalar(flaskRuntime.scale);
     const u = material.uniforms;

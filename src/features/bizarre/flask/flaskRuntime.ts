@@ -15,6 +15,8 @@ export const flaskRuntime = {
   worldX: 0,
   worldY: 0,
   scale: 1,
+  /** Dessinée et prête ; `visible` : et pas encore éclatée (contact, cible du lâcher). */
+  present: false,
   visible: false,
   tone: { whiten: 1, shift: 0, foam: 0 },
   toneReady: false,

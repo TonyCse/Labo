@@ -36,6 +36,21 @@ function inkOnPaper(ink: string, amount: number) {
 }
 
 /**
+ * Corps et étirement de BIZARRE (calé sur la largeur du mot de la maquette), partagés par tous les mots.
+ * Laisse le contexte à 100 px (police, interlettrage) : `measureText` y mesure les autres mots.
+ */
+function wordMetrics(ctx: CanvasRenderingContext2D, layout: HeroLayout) {
+  ctx.font = `${WORD.weight} 100px ${WORD.family}`;
+  ctx.letterSpacing = `${WORD.tracking * 100}px`;
+  const probe = ctx.measureText(WORD.text);
+  const k = layout.wordWidth / (probe.actualBoundingBoxLeft + probe.actualBoundingBoxRight);
+  const capAscent = probe.actualBoundingBoxAscent * k;
+  // Hauteur des capitales : proportions de la maquette (`box`) ou de la police (`width`)
+  const capHeight = WORD.fit === 'box' ? layout.capHeight : capAscent;
+  return { k, fontPx: 100 * k, capAscent, stretch: capHeight / capAscent };
+}
+
+/**
  * Trace `texts` (le premier : BIZARRE) dans `canvas`. `viewWidth` : largeur de l'écran (px CSS),
  * `maxWidth` : part de l'écran au-delà de laquelle un mot rapetisse ; `maxSize` : taille maximale d'une
  * texture (texels), la résolution baisse au-delà.
@@ -51,17 +66,7 @@ export function drawWordAtlas(
 ): WordAtlas {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('drawWordAtlas : contexte 2D indisponible');
-  ctx.font = `${WORD.weight} 100px ${WORD.family}`;
-  ctx.letterSpacing = `${WORD.tracking * 100}px`;
-
-  // Corps et étirement de BIZARRE (calé sur la largeur du mot de la maquette)
-  const probe = ctx.measureText(WORD.text);
-  const k = layout.wordWidth / (probe.actualBoundingBoxLeft + probe.actualBoundingBoxRight);
-  const fontPx = 100 * k;
-  const capAscent = probe.actualBoundingBoxAscent * k;
-  // Hauteur des capitales : proportions de la maquette (`box`) ou de la police (`width`)
-  const capHeight = WORD.fit === 'box' ? layout.capHeight : capAscent;
-  const stretch = capHeight / capAscent;
+  const { k, fontPx, capAscent, stretch } = wordMetrics(ctx, layout);
   const centerX = layout.wordLeft + layout.wordWidth / 2;
 
   // Mesures de chaque mot (px CSS), à ce corps, réduit si le mot est trop large
@@ -124,4 +129,78 @@ export function drawWordAtlas(
     y += cell.h + GAP;
   });
   return { words, width: atlasWidth, height: atlasHeight };
+}
+
+export interface WordMask {
+  /** Couverture de l'encre (0 → 255), une valeur par texel, rangées de haut en bas. */
+  alpha: Uint8Array;
+  width: number;
+  height: number;
+  /** Texels par px CSS ; rectangle du masque à l'écran (px CSS). */
+  res: number;
+  left: number;
+  top: number;
+  cssWidth: number;
+  cssHeight: number;
+  /** Ligne de base et hauteur des capitales du mot (px CSS), centre et demi-largeur de son encre. */
+  baseline: number;
+  capHeight: number;
+  centerX: number;
+  halfWidth: number;
+}
+
+/**
+ * Masque d'un mot (lettres de BIZARRE : même police, même étirement vertical), d'encre large de
+ * `inkWidth` px, centré sur BIZARRE, ligne de base à `baseline` ; marge `pad` (px) autour ; au plus
+ * `maxTexels` texels de large.
+ */
+export function drawWordMask(
+  canvas: HTMLCanvasElement,
+  text: string,
+  layout: HeroLayout,
+  inkWidth: number,
+  baseline: number,
+  pad: number,
+  maxTexels: number,
+): WordMask {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('drawWordMask : contexte 2D indisponible');
+  const { k, fontPx, capAscent, stretch } = wordMetrics(ctx, layout);
+  const m = ctx.measureText(text);
+  const natural = (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * k;
+  const scale = inkWidth / Math.max(natural, 1);
+  const size = fontPx * scale;
+  const ascent = m.actualBoundingBoxAscent * k * scale;
+  const descent = Math.max(0, m.actualBoundingBoxDescent * k * scale);
+  const cssWidth = inkWidth + 2 * pad;
+  const res = Math.min(1, maxTexels / cssWidth);
+  const width = Math.ceil(cssWidth * res);
+  const height = Math.ceil(((ascent + descent) * stretch + 2 * pad) * res);
+  canvas.width = width;
+  canvas.height = height;
+  // Redimensionner remet le contexte à zéro : police et transformation après
+  ctx.setTransform(res, 0, 0, res * stretch, 0, 0);
+  ctx.font = `${WORD.weight} ${size}px ${WORD.family}`;
+  ctx.letterSpacing = `${WORD.tracking * size}px`;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, pad + m.actualBoundingBoxLeft * k * scale, pad / stretch + ascent);
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  const alpha = new Uint8Array(width * height);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = pixels[i * 4 + 3];
+  const centerX = layout.wordLeft + layout.wordWidth / 2;
+  return {
+    alpha,
+    width,
+    height,
+    res,
+    left: centerX - inkWidth / 2 - pad,
+    top: baseline - ascent * stretch - pad,
+    cssWidth: width / res,
+    cssHeight: height / res,
+    baseline,
+    capHeight: capAscent * scale * stretch,
+    centerX,
+    halfWidth: inkWidth / 2,
+  };
 }

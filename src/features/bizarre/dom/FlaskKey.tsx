@@ -10,7 +10,7 @@ import { RECIPE_STAGE, useBizarre } from '../store';
  * transparent posé sur le ballon tant qu'il a le focus (anneau autour du ballon) ; Espace ou Entrée
  * passe au coloris suivant à l'accueil, secoue la fiole dans le manifeste (le coloris y est celui du
  * mot), la vide pendant la formule si elle contient des pastilles. Le pointeur le traverse (le contact
- * et le clic passent par le canvas).
+ * et le clic passent par le canvas). Caché une fois la fiole éclatée.
  */
 export function FlaskKey() {
   const button = useRef<HTMLButtonElement>(null);
@@ -18,6 +18,8 @@ export function FlaskKey() {
   const color = useBizarre((s) => s.current);
   const inManifesto = useBizarre((s) => s.word > 0);
   const empties = useBizarre((s) => s.word === RECIPE_STAGE && s.recipe.length > 0);
+  // Fiole éclatée (fin de la page) : plus rien à activer
+  const burst = useBizarre((s) => s.burst);
 
   // Collé au ballon tant qu'il a le focus (centre et rayon écrits par la fiole à chaque image)
   useEffect(() => {
@@ -54,6 +56,7 @@ export function FlaskKey() {
         type="button"
         className="bz-flask-key"
         data-bz-part="fiole"
+        hidden={burst}
         aria-label={empties ? 'Fiole : vider' : inManifesto ? 'Fiole : secouer' : `Fiole, coloris ${color} : passer au suivant`}
         aria-describedby={helpId}
         onClick={pressFlask}

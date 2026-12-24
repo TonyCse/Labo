@@ -12,7 +12,8 @@ import { useBizarre } from '../store';
 // « Retourner » quand elle contient des pastilles de la formule (clic : vidée ; ses lettres tombent au
 // fond de la pastille qui bascule) ; « Défiler » après un temps sans geste, en haut de la page seulement
 // (invitation au manifeste ; ses lettres défilent), « Glisser » sur les pastilles (elle glisse, ses
-// lettres traînent). Styles propres à /bizarre (`bizarre.css`, verbe en Megrim).
+// lettres traînent), « Verser » au-dessus de la fiole (elle s'incline, ses lettres s'en écoulent). Styles
+// propres à /bizarre (`bizarre.css`, verbe en Megrim).
 
 const BIZARRE_CURSOR: CursorContext = {
   sceneVerb: () => (useCursor.getState().target === 'flask' ? (flaskEmpties() ? 'retourner' : 'secouer') : null),
@@ -21,7 +22,7 @@ const BIZARRE_CURSOR: CursorContext = {
 };
 
 /** Verbes découpés en lettres, animées une à une (bizarre.css). */
-const SPLIT_VERBS: CursorVerb[] = ['retourner', 'defiler', 'glisser'];
+const SPLIT_VERBS: CursorVerb[] = ['retourner', 'defiler', 'glisser', 'verser'];
 /** Inclinaison de chaque lettre tombée (°), par rang : un tas irrégulier. */
 const FALLEN_TILT = [-16, 21, -9, 25, -21, 12, -17, 27, 9, -12, 18];
 /** Pastille du curseur (ContextCursor : 44 px de haut) : rayon des bouts, demi-hauteur intérieure (px). */
@@ -32,6 +33,9 @@ const LETTER_HALF = 6.5;
 const HEAP_GAP = 10.5;
 /** Inclinaison de la pastille qui bascule (bz-pill-pour, °). */
 const POUR_TILT = 30;
+/** « Verser » : bec (bout bas de la pastille inclinée, px avant le bout), écart entre deux lettres (ms). */
+const SPOUT_INSET = 18;
+const POUR_GAP = 55;
 
 /**
  * Tas au fond de la pastille inclinée (repère de la pastille, px depuis son centre, y vers le bas) : la
@@ -65,7 +69,8 @@ function heapSlots(count: number, half: number) {
  * l'accueil, inchangé), est découpé en lettres juste après (avant le rendu ; tout autre verbe réécrit le
  * texte). Rang `--i`, retard de traîne `--lag-left` / `--lag-right` (0 → 1 vers le bout opposé) ;
  * « Retourner » : chute de chaque lettre jusqu'à sa place dans le tas (`--dx`, `--dy`, `--r`, départ `--d`),
- * la plus à droite au plus bas.
+ * la plus à droite au plus bas. « Verser » : glissée jusqu'au bec (`--sx`), puis écoulée (`--r`), la plus
+ * à droite d'abord (`--d`).
  */
 function useLetterVerbs() {
   useEffect(() => {
@@ -89,10 +94,19 @@ function useLetterVerbs() {
         return span;
       });
       label.replaceChildren(...letters);
-      if (verb !== 'retourner') return;
+      if (verb !== 'retourner' && verb !== 'verser') return;
       const half = (parseFloat(pill.style.width) || label.offsetWidth + 34) / 2;
-      const heap = heapSlots(n, half);
       const middle = label.offsetWidth / 2;
+      if (verb === 'verser') {
+        letters.forEach((span, i) => {
+          const rest = span.offsetLeft + span.offsetWidth / 2 - middle;
+          span.style.setProperty('--sx', (half - SPOUT_INSET - rest).toFixed(1));
+          span.style.setProperty('--r', String(FALLEN_TILT[i % FALLEN_TILT.length]));
+          span.style.setProperty('--d', String((n - 1 - i) * POUR_GAP));
+        });
+        return;
+      }
+      const heap = heapSlots(n, half);
       letters.forEach((span, i) => {
         const slot = heap[n - 1 - i] ?? heap[heap.length - 1] ?? { x: 0, y: 0 };
         const rest = span.offsetLeft + span.offsetWidth / 2 - middle;
@@ -146,12 +160,13 @@ function CursorWarmup() {
   );
 }
 
-export function BizarreCursor() {
+/** `warm` : copies de chauffe (faux sans WebGL : rien ne les retirerait, `ready` n'arrive jamais). */
+export function BizarreCursor({ warm = true }: { warm?: boolean }) {
   useLetterVerbs();
   return (
     <>
       <ContextCursor context={BIZARRE_CURSOR} />
-      <CursorWarmup />
+      {warm && <CursorWarmup />}
     </>
   );
 }

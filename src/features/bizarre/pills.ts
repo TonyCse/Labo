@@ -224,10 +224,29 @@ export function emptyFlask() {
 }
 
 /**
- * Pas des pastilles (px d'écran) : place selon la mise en page, apparition (`share`, défilement),
- * états, dessin. Écrit le DOM (seulement ce qui change) ; le canvas lit `pillRuntime`.
+ * Fin de la page avec une formule vide : toutes les pastilles encore à leur place sont versées, une à
+ * une (`instant` : d'un coup, la fiole a déjà éclaté ; mouvement réduit aussi).
  */
-export function stepPills(dt: number, share: number, layout: HeroLayout, width: number, height: number) {
+export function autoPour(instant: boolean) {
+  const { reducedMotion } = useBizarre.getState();
+  const waiting = pillRuntime.pills.filter((p) => p.state === 'slot' || p.state === 'return');
+  if (instant || reducedMotion) {
+    for (const p of waiting) addIngredient(p.id);
+    return;
+  }
+  waiting.forEach((p, order) => {
+    startAbsorb(p);
+    // Départ échelonné (le versement attend à sa place tant que t < 0)
+    p.t = -0.13 * order;
+  });
+}
+
+/**
+ * Pas des pastilles (px d'écran) : place selon la mise en page, apparition (`share`, défilement), départ
+ * de celles restées dehors à la fin (`leave`), états, dessin. Écrit le DOM (seulement ce qui change) ; le
+ * canvas lit `pillRuntime`.
+ */
+export function stepPills(dt: number, share: number, layout: HeroLayout, width: number, height: number, leave = 0) {
   const r = pillRuntime;
   const state = useBizarre.getState();
   const t = useBizarreTuning.getState().recipe;
@@ -260,7 +279,9 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     const period = Math.max(t.floatPeriod, 0.5) * (1 + 0.14 * ((i % 3) - 1));
 
     const slot = L.slots[i];
-    const appear = smooth((share - i * stagger) / (1 - (n - 1) * stagger));
+    // À la fin, celles restées dehors s'effacent comme elles sont venues (la dernière parue d'abord)
+    const away = p.state === 'slot' || p.state === 'return' ? smooth((leave - (n - 1 - i) * stagger) / (1 - (n - 1) * stagger)) : 0;
+    const appear = smooth((share - i * stagger) / (1 - (n - 1) * stagger)) * (1 - away);
     const phase = (r.time / period) * Math.PI * 2 + i * 1.7;
     const restX = slot.x + (still ? 0 : Math.cos(phase * 0.7) * t.float * 0.6);
     const restY = slot.y + (still ? 0 : Math.sin(phase) * t.float) + (1 - appear) * t.rise;

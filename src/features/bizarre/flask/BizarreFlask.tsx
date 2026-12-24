@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFlaskMesh } from '@/components/flask/FlaskModel';
+import { burstRuntime } from '../burst';
 import { backgroundUniforms } from '../canvas/backgroundGlsl';
 import { srgb } from '../canvas/srgb';
 import { screenToWorld } from '../canvas/viewMap';
@@ -26,7 +27,9 @@ import { FLASK_BODY_FS, FLASK_SHELL_FS, FLASK_VS } from './shaders';
 // col incliné vers la droite et vers l'objectif. Corps (vu au travers) puis surface (reflets) ; les
 // bulles se dessinent entre les deux (FlaskBubbles), la lueur au sol avant (FlaskGround).
 // Animation (`motion.ts`) : flottaison, inclinaison au contact du pointeur, ballottement de la surface
-// (borné sous la lèvre), secousse et coloris suivant au clic.
+// (borné sous la lèvre), secousse et coloris suivant au clic. Fin de la page (`burst.ts`) : elle tremble,
+// gonfle et se fêle en montant en pression, puis disparaît à l'éclatement (éclats et liquide :
+// canvas/BurstScene).
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
@@ -139,6 +142,7 @@ export function BizarreFlask() {
         uMullion: { value: 0 },
         uStrip: { value: 0 },
         uGlint: { value: 0 },
+        uCrack: { value: 0 },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -167,7 +171,7 @@ export function BizarreFlask() {
   useFrame(({ size }, delta) => {
     const g = group.current;
     if (!g) return;
-    const { flask, flaskGlass: glass, liquid, motion, manifesto } = useBizarreTuning.getState();
+    const { flask, flaskGlass: glass, liquid, motion, manifesto, burst } = useBizarreTuning.getState();
     const state = useBizarre.getState();
     const width = size.width;
     const height = size.height;
@@ -197,25 +201,31 @@ export function BizarreFlask() {
     flaskRuntime.lipX = ((lipPoint.x + 1) / 2) * width;
     flaskRuntime.lipY = ((1 - lipPoint.y) / 2) * height;
     flaskRuntime.radius = radiusPx;
-    // Avant l'arrivée de la scène (canvas caché) : ni contact, ni sol
-    flaskRuntime.visible = visible && state.ready;
+    // Avant l'arrivée de la scène (canvas caché) : ni contact, ni sol ; éclatée : plus de fiole (le sol
+    // s'efface sous la flaque)
+    const gone = burstRuntime.t > 0;
+    flaskRuntime.present = visible && state.ready;
+    flaskRuntime.visible = flaskRuntime.present && !gone;
+    g.visible = visible && !gone;
 
-    // Pose animée : flottaison, contact du pointeur, secousse
+    // Pose animée : flottaison, contact du pointeur, secousse, pression de la fin
     updateFlaskContact();
-    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion, scrollRuntime.lift);
+    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion, scrollRuntime.lift, burstRuntime.pressure, burst);
     const ballX = layout.flask.x + flaskMotion.dx * radiusPx;
     const ballY = layout.flask.y - flaskMotion.dy * radiusPx;
     const at = screenToWorld(ballX, ballY, width, height, 0);
     g.position.set(at.x, at.y, 0);
     qTilt.setFromAxisAngle(Z_AXIS, THREE.MathUtils.degToRad(-(flask.tilt + flaskMotion.angle)));
     g.quaternion.copy(qTilt).multiply(qLean);
-    g.scale.setScalar(scale);
+    // Gonflement sous pression (les bulles suivent l'échelle)
+    const swollen = scale * (1 + flaskMotion.swell);
+    g.scale.setScalar(swollen);
     g.updateMatrixWorld();
     flaskRuntime.x = ballX;
     flaskRuntime.y = ballY;
     flaskRuntime.worldX = at.x;
     flaskRuntime.worldY = at.y;
-    flaskRuntime.scale = scale;
+    flaskRuntime.scale = swollen;
 
     // Ballottement : la surface penche dans le plan de l'écran, sans jamais passer la lèvre. Point le
     // plus bas de l'ouverture (repère du liquide : axes du monde, unités du modèle, centre du ballon)
@@ -333,6 +343,9 @@ export function BizarreFlask() {
     s.uMullion.value = glass.mullion;
     s.uStrip.value = glass.strip;
     s.uGlint.value = glass.glint;
+    // Fêlures : elles gagnent le verre dans la dernière part de la montée en pression
+    const crack = (burstRuntime.pressure - burst.crackFrom) / Math.max(1 - burst.crackFrom, 0.01);
+    s.uCrack.value = Math.min(1, Math.max(0, crack));
   }, -1.5);
 
   return (

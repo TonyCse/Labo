@@ -89,6 +89,17 @@ export const MANIFESTO_WORDS: ReadonlyArray<{ text: string; color: ColorKey; lin
 ];
 
 /**
+ * Fin de la page (provisoire) : la fiole monte en pression au défilement (consigne `pressure`), éclate,
+ * et le liquide répandu à la place de son ombre forme un mot géant (mêmes lettres que le manifeste),
+ * légende `line` dessous.
+ */
+export const FINAL_WORD = {
+  text: 'EURÊKA',
+  line: 'Votre formule a réagi. On en parle ?',
+  pressure: 'Ça monte en pression…',
+} as const;
+
+/**
  * Verre du bouton selon le coloris (mesuré sur les maquettes) : part de la teinte réglée (`button.tint`),
  * voile gris, bande sous le bord (accent → ton clair, puis vers le blanc). Le noir garde un verre
  * presque blanc et une bande bleu-gris ; le jaune, un verre gris-vert. `glowWhite` : lueur du survol éclaircie
@@ -497,6 +508,14 @@ export const BZ_TUNING = {
     recipeAt: 1.05,
     recipeIn: 0.42,
     /**
+     * Fin : montée en pression de la fiole, après un temps sur la formule (écrans après ses pastilles en
+     * place), sur `pressureSpan` écrans ; elle éclate au bout, puis `burstTail` écrans jusqu'à la fin de
+     * la page (le mot liquide).
+     */
+    pressureFrom: 0.45,
+    pressureSpan: 1.1,
+    burstTail: 0.6,
+    /**
      * Départ de BIZARRE : phase de son trajet en haut de la page (0 : il partirait au ralenti, comme un
      * mot posé ; plus : il part tout de suite). Accroche, bouton et repère s'effacent sur place (comme les
      * légendes) entre ces deux phases du défilement (part du demi-trajet).
@@ -582,6 +601,56 @@ export const BZ_TUNING = {
     glowWidth: 1.05,
     glowHeight: 0.26,
     heldShadow: 16,
+  },
+  burst: {
+    /**
+     * Montée en pression (part 0 → 1 au défilement) : tremblement (°, part du rayon, Hz), gonflement
+     * (part du rayon, pulsé), secousses de plus en plus rapprochées (à partir de la part `kickFrom`,
+     * intervalle en s au début → à la fin), bulles qui bouillonnent (× vitesse), fêlures du verre (à
+     * partir de la part `crackFrom`). Formule vide : toutes les pastilles y sont versées d'elles-mêmes
+     * (à la part `autoAt`) ; sinon celles qui restent s'effacent.
+     */
+    tremble: 2.2,
+    trembleShift: 0.012,
+    trembleFreq: 14,
+    swell: 0.04,
+    kickFrom: 0.3,
+    kickSlow: 0.95,
+    kickFast: 0.24,
+    boil: 2.5,
+    crackFrom: 0.55,
+    autoAt: 0.12,
+    /**
+     * Éclatement (temps réel une fois le seuil passé, rejoué à rebours `rewind` fois plus vite en
+     * remontant) : durée jusqu'au mot formé (s), pesanteur (rayons / s²), onde colorée (intensité).
+     */
+    duration: 2.7,
+    rewind: 2.2,
+    gravity: 14,
+    ring: 0.55,
+    /** Gouttes : nombre (× qualité), vitesse (rayons / s), taille (rayons). */
+    drops: 30,
+    dropSpeed: 6.2,
+    dropSize: 1,
+    /** Éclats de verre : nombre (× qualité), vitesse (rayons / s), taille (rayons). */
+    shards: 56,
+    shardSpeed: 5.5,
+    shardSize: 0.085,
+    /**
+     * Mot liquide : ménisque (largeur du bombé, px de maquette), fusion des gouttes et des lettres (px),
+     * retard du remplissage vers les bords (px de montée par px d'écart au centre ; 0 : à niveau),
+     * ondulation de sa surface (px de maquette), flaque (épaisseur au plus fort / à la fin, rayons), ombre
+     * portée (intensité), reflets, fond vu au travers (part).
+     */
+    meniscus: 24,
+    blend: 22,
+    lag: 0,
+    wobble: 9,
+    puddle: 0.075,
+    pool: 0.02,
+    shadow: 0.3,
+    gloss: 1,
+    see: 0.35,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

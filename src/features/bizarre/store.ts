@@ -20,15 +20,19 @@ interface BizarreState extends BizarreParams {
   ready: boolean;
   /**
    * Étape du défilement : 0 l'accueil (BIZARRE), 1 à N le mot du manifeste le plus proche de sa pose,
-   * `RECIPE_STAGE` la formule (pastilles). Écrite au défilement.
+   * `RECIPE_STAGE` la formule (pastilles), `BURST_STAGE` la fin (pression, éclatement). Écrite au
+   * défilement.
    */
   word: number;
   /** Pastilles versées dans la fiole (ordre d'arrivée). */
   recipe: IngredientId[];
+  /** Fiole éclatée (fin de la page) : plus de fiole ni de bouton clavier. */
+  burst: boolean;
 }
 
-/** Étape de la formule, après le dernier mot du manifeste. */
+/** Étape de la formule, après le dernier mot du manifeste, puis de la fin (pression, éclatement). */
 export const RECIPE_STAGE = MANIFESTO_WORDS.length + 1;
+export const BURST_STAGE = RECIPE_STAGE + 1;
 
 export const useBizarre = create<BizarreState>()(() => ({
   ...DEFAULT_PARAMS,
@@ -42,6 +46,7 @@ export const useBizarre = create<BizarreState>()(() => ({
   ready: false,
   word: 0,
   recipe: [],
+  burst: false,
 }));
 
 /**
