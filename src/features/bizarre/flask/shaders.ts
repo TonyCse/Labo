@@ -418,40 +418,74 @@ float ringNoise(float x, float n) {
   return mix(hash1(mod(i, n)), hash1(mod(i + 1.0, n)), f * f * (3.0 - 2.0 * f));
 }
 
-// Feles en etoile partis d'un point d'impact du ballon (face a l'objectif, en haut a droite) : rayons
-// en zigzag de longueurs inegales, troncons d'anneaux brises entre eux ; tout pousse avec grow (0 -> 1).
-// Rend la couverture du trait (1 px) ; halo : ombre fine de part et d'autre.
+// Bruit de valeur 1D
+float noise1(float x) {
+  float i = floor(x);
+  float f = x - i;
+  return mix(hash1(i), hash1(i + 1.0), f * f * (3.0 - 2.0 * f));
+}
+
+// Meandre d'une fissure : ecart (rad) au grand cercle le long de l'abscisse s
+float meander(float s, float seed) {
+  return 0.045 * (noise1(s * 4.0 + seed) - 0.5) + 0.016 * (noise1(s * 17.0 + seed * 3.0) - 0.5)
+    + 0.005 * (noise1(s * 63.0 + seed * 7.0) - 0.5);
+}
+
+// Une fissure de contrainte : grand cercle passant par o (tangente t) qui serpente, de s = from a to ;
+// trait de largeur variable (plus fin vers la pointe), brillance hachee (la cassure accroche la lumiere
+// par endroits)
+float crackPath(vec3 d, vec3 o, vec3 t, float seed, float from, float to, inout float halo) {
+  vec3 nrm = normalize(cross(o, t));
+  float s = atan(dot(d, t), dot(d, o));
+  float e = dot(d, nrm) - meander(s, seed);
+  float w = max(fwidth(e), 1e-4);
+  float inside = step(from, s) * step(s, to) * step(0.0, to - from);
+  float tip = min(s - from, to - s);
+  float thin = mix(0.35, 1.0, smoothstep(0.0, 0.25, tip)) * mix(0.6, 1.0, noise1(s * 40.0 + seed));
+  float dist = abs(e);
+  halo = max(halo, (1.0 - smoothstep(w * 1.0, w * 3.0, dist)) * inside);
+  float line = (1.0 - smoothstep(w * 0.45 * thin, w * (0.45 * thin + 0.9), dist)) * inside;
+  return line * (0.35 + 0.65 * smoothstep(0.3, 0.7, noise1(s * 26.0 + seed * 5.0)));
+}
+
+// Fissures de la montee en pression, parties d'un point de contrainte du ballon (face a l'objectif, en
+// haut a droite) : deux fissures maitresses qui se croisent et serpentent, puis des branches qui en
+// partent ; elles avancent par a-coups (grow : 0 -> 1). Rend la couverture du trait ; halo : ombre fine.
 float crackLines(vec3 pos, float grow, out float halo) {
-  vec3 o = normalize(vec3(0.3, 0.2, 0.55));
   vec3 d = normalize(pos);
-  float rho = acos(clamp(dot(d, o), -1.0, 1.0));
-  vec3 e1 = normalize(cross(o, vec3(0.0, 1.0, 0.0)));
-  vec3 e2 = cross(o, e1);
-  float th = atan(dot(d, e2), dot(d, e1));
-  float w = max(fwidth(rho), 1e-4);
-  float n = 9.0;
-  float s = (th / 6.28318 + 0.5) * n;
-  float k = floor(s);
-  float f = s - k;
-  float jit = hash1(k + 3.0);
-  // Zigzag : segments droits et coudes nets (onde triangulaire), plus fins au loin
-  float zig = abs(fract(rho * 4.2 + jit * 3.0) - 0.5) - 0.25;
-  float at = 0.5 + 0.3 * (jit - 0.5) + 0.09 * zig + 0.02 * sin(rho * 37.0 + k);
-  float dRay = abs(f - at) * 6.28318 / n * sin(max(rho, 0.05));
-  float len = (0.5 + 0.5 * hash1(k * 7.1 + 1.0)) * grow * 2.3;
-  float ray = 1.0 - smoothstep(len - 0.12, len, rho);
-  // Anneaux : un troncon par case (entre deux rayons), droit (corde), present une fois sur deux
-  float j = floor(rho / 0.24);
-  float base = (j + 0.5 + 0.35 * (hash1(j * 13.0 + k * 3.7) - 0.5)) * 0.24;
-  float ringAt = base + (f - 0.5) * 0.05 * (hash1(j + k * 5.3) - 0.5) * 4.0;
-  float dRing = abs(rho - ringAt);
-  float ring = step(0.45, hash1(j * 3.1 + k * 17.0)) * step(0.5, j) * (1.0 - smoothstep(len * 0.75 - 0.1, len * 0.75, ringAt));
-  float lineRay = (1.0 - smoothstep(w * 0.4, w * 1.3, dRay)) * ray;
-  float lineRing = (1.0 - smoothstep(w * 0.4, w * 1.3, dRing)) * ring;
-  halo = max((1.0 - smoothstep(w * 1.3, w * 2.8, dRay)) * ray, (1.0 - smoothstep(w * 1.3, w * 2.8, dRing)) * ring);
-  // Impact : petite etoile pleine
-  float spot = (1.0 - smoothstep(0.02, 0.05, rho)) * step(0.01, grow);
-  return clamp(max(max(lineRay, lineRing * 0.85), spot), 0.0, 1.0);
+  vec3 o0 = normalize(vec3(0.32, 0.18, 0.58));
+  vec3 e1 = normalize(cross(o0, vec3(0.0, 1.0, 0.0)));
+  vec3 e2 = cross(o0, e1);
+  halo = 0.0;
+  float line = 0.0;
+  for (int i = 0; i < 7; i++) {
+    float fi = float(i);
+    float h1 = hash1(fi * 7.13 + 1.0);
+    float h2 = hash1(fi * 3.71 + 2.0);
+    float primary = step(fi, 1.5);
+    // Maitresses : par le point de contrainte ; branches : depuis un point d'une maitresse
+    float m = mod(fi, 2.0);
+    float ang = 0.55 + m * 1.2;
+    vec3 tm = e1 * cos(ang) + e2 * sin(ang);
+    float sb = (h1 < 0.5 ? -1.0 : 1.0) * (0.2 + 0.55 * h2) * (1.0 - primary);
+    vec3 om = normalize(cross(o0, tm));
+    vec3 o = normalize(o0 * cos(sb) + tm * sin(sb) + om * meander(sb, m * 11.0 + 5.0));
+    vec3 t = normalize(cross(cross(o, tm), o));
+    float turn = (1.0 - primary) * (h1 < 0.5 ? -1.0 : 1.0) * (0.6 + 0.5 * h2);
+    vec3 side = cross(o, t);
+    t = normalize(t * cos(turn) + side * sin(turn));
+    // A-coups : chaque fissure attend son tour, puis avance par sauts
+    float start = primary > 0.5 ? m * 0.12 : 0.2 + 0.5 * h1;
+    float k = clamp((grow - start) / (1.0 - start), 0.0, 1.0);
+    float q = k * (4.0 + 2.0 * h2);
+    float jump = (floor(q) + smoothstep(0.0, 0.15, fract(q))) / (4.0 + 2.0 * h2);
+    float len = jump * (primary > 0.5 ? 1.7 : 0.45 + 0.45 * h2);
+    float seed = primary > 0.5 ? m * 11.0 + 5.0 : fi * 23.0 + 1.0;
+    line = max(line, crackPath(d, o, t, seed, primary > 0.5 ? -len * 0.7 : 0.0, len, halo));
+  }
+  // Point de contrainte : eclat minuscule
+  float spot = (1.0 - smoothstep(0.012, 0.03, acos(clamp(dot(d, o0), -1.0, 1.0)))) * step(0.01, grow);
+  return clamp(max(line, spot), 0.0, 1.0);
 }
 
 // Reflets blancs des sources du studio (espace de vue) : grande fenetre a croisillons en haut a gauche,
@@ -474,13 +508,13 @@ void main() {
   spec += uGlint * smoothstep(0.55, 0.85, 1.0 - c) * streaks * (0.6 + 0.4 * max(n.y, 0.0));
   spec = clamp(spec * uReflect, 0.0, 1.0);
   vec4 o = vec4(vec3(spec), spec);
-  // Feles de la montee en pression : ils gagnent le verre depuis le point d'impact ; trait blanc net
-  // borde d'une ombre fine
+  // Fissures de la montee en pression : elles gagnent le verre depuis le point de contrainte ; trait
+  // clair net, borde d'une ombre fine
   if (uCrack > 0.0) {
     float halo;
     float line = crackLines(vLocal, uCrack, halo);
-    o = vec4(0.0, 0.0, 0.0, 0.28) * halo + o * (1.0 - 0.28 * halo);
-    o = vec4(1.0) * line * 0.95 + o * (1.0 - line * 0.95);
+    o = vec4(0.0, 0.0, 0.0, 0.16) * halo + o * (1.0 - 0.16 * halo);
+    o = vec4(1.0) * line * 0.9 + o * (1.0 - line * 0.9);
   }
   gl_FragColor = o;
 }`;

@@ -195,6 +195,14 @@ export function BizarreFlask() {
     qTilt.setFromAxisAngle(Z_AXIS, THREE.MathUtils.degToRad(-flask.tilt));
     camera.updateMatrixWorld();
     lipPoint.set(0, lipY * scale, 0).applyQuaternion(rotation.copy(qTilt).multiply(qLean));
+    const restPose = flaskRuntime.rest;
+    restPose.x = rest.x;
+    restPose.y = rest.y;
+    restPose.scale = scale;
+    restPose.qx = rotation.x;
+    restPose.qy = rotation.y;
+    restPose.qz = rotation.z;
+    restPose.qw = rotation.w;
     lipPoint.set(rest.x + lipPoint.x, rest.y + lipPoint.y, lipPoint.z).project(camera);
     flaskRuntime.restX = layout.flask.x;
     flaskRuntime.restY = layout.flask.y;

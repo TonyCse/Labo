@@ -75,33 +75,19 @@ export function stepBurst(dt: number, pressure: number, started: boolean) {
 }
 
 /**
- * Formes du liquide répandu à l'instant `t` (s ; temps propre `duration`) : parts 0 → 1 de chaque étape,
- * partagées par le canvas (calques) et le DOM (légende).
+ * Étapes de l'éclatement à l'instant `t` (s ; durée propre `duration`, réglée pour 5,5 s) : parts 0 → 1,
+ * partagées par le canvas et le DOM (alerte, titre, légende).
  */
 export function burstShape(t: number, duration: number) {
-  const u = (t / Math.max(duration, 0.1)) * 2.7;
+  const v = t / Math.max(duration, 0.1);
   return {
-    /** Coeur du liquide (la fiole pleine) qui se vide en gouttes. */
-    core: 1 - smoothstep(0, 0.2, u),
-    /** Onde colorée. */
-    ring: smoothstep(0, 0.45, u),
-    ringFade: 1 - smoothstep(0.05, 0.45, u),
-    /** Flaque : étalement, centre (de la fiole au mot), épaisseur, puis amincie en fin. */
-    spread: smoothstep(0.12, 1.0, u),
-    settle: smoothstep(1.5, 2.6, u),
-    swell: smoothstep(0.08, 0.45, u),
-    thin: smoothstep(1.4, 2.6, u),
-    /**
-     * Lettres : ouverture horizontale (la flaque gagne tout le mot), puis remplissage depuis la ligne de
-     * base, à niveau (les lettres communiquent par la flaque).
-     */
-    open: smoothstep(0.15, 1.0, u),
-    rise: smoothstep(0.75, 2.45, u),
-    /** Ondulation du front (nulle une fois le mot rempli). */
-    wobble: 1 - smoothstep(2.0, 2.6, u),
-    /** Légende du mot. */
-    caption: smoothstep(1.9, 2.6, u),
+    /** La fiole pleine, juste avant que la masse liquide ne parte en gerbe. */
+    core: 1 - smoothstep(0, 0.045, v),
+    /** Légende du mot (une fois les lettres mouillées). */
+    caption: smoothstep(0.55, 0.75, v),
     /** Ombre de la fiole au sol, effacée sous la flaque. */
-    ground: 1 - smoothstep(0.02, 0.5, u),
+    ground: 1 - smoothstep(0, 0.12, v),
+    /** Embrun fin de l'éclatement. */
+    mist: smoothstep(0, 0.01, v) * (1 - smoothstep(0.02, 0.2, v)),
   };
 }

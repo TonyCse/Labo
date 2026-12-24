@@ -622,35 +622,66 @@ export const BZ_TUNING = {
     autoAt: 0.12,
     /**
      * Éclatement (temps réel une fois le seuil passé, rejoué à rebours `rewind` fois plus vite en
-     * remontant) : durée jusqu'au mot formé (s), pesanteur (rayons / s²), onde colorée (intensité).
+     * remontant) : durée jusqu'au mot formé (s), pesanteur (rayons du ballon / s² ; au ralenti, comme
+     * filmé à grande vitesse), flou de bougé (temps de pose, s).
      */
-    duration: 2.7,
-    rewind: 2.2,
+    duration: 5.5,
+    rewind: 3,
     gravity: 14,
-    ring: 0.55,
-    /** Gouttes : nombre (× qualité), vitesse (rayons / s), taille (rayons). */
-    drops: 30,
-    dropSpeed: 6.2,
-    dropSize: 1,
-    /** Éclats de verre : nombre (× qualité), vitesse (rayons / s), taille (rayons). */
-    shards: 56,
-    shardSpeed: 5.5,
-    shardSize: 0.085,
+    blur: 0.012,
     /**
-     * Mot liquide : ménisque (largeur du bombé, px de maquette), fusion des gouttes et des lettres (px),
-     * retard du remplissage vers les bords (px de montée par px d'écart au centre ; 0 : à niveau),
-     * ondulation de sa surface (px de maquette), flaque (épaisseur au plus fort / à la fin, rayons), ombre
-     * portée (intensité), reflets, fond vu au travers (part).
+     * Gerbe : chapelets de gouttes lancés vers les lettres invisibles (même nombre à toute qualité),
+     * embruns qui retombent au sol, gros paquets qui tombent sous la fiole (× qualité), taille des
+     * gouttes (×), portée des embruns sur la profondeur du sol (part).
      */
-    meniscus: 24,
-    blend: 22,
-    lag: 0,
-    wobble: 9,
-    puddle: 0.075,
-    pool: 0.02,
-    shadow: 0.3,
+    chains: 56,
+    spray: 140,
+    pour: 18,
+    dropSize: 1,
+    sprayDepth: 1,
+    /**
+     * Film sur les lettres (px de maquette) : débit (vitesse d'un film de 1 px = débit px / s, en
+     * épaisseur²), pellicule laissée derrière, accroche du front sur le sec (part du débit), étalement
+     * latéral, bourrelet qui forme une goutte sous un trait, tenue de la goutte avant qu'elle tombe (s),
+     * bord arrondi du film contre le bord des lettres (ménisque), bourrelet accroché à l'arête des
+     * lettres (hauteur, largeur).
+     */
+    flow: 8,
+    residual: 0.6,
+    pin: 0.25,
+    spread: 0.12,
+    drip: 3.2,
+    dripHold: 0.5,
+    edge: 5,
+    rim: 1.6,
+    rimWidth: 2.5,
+    /** Flaque au sol : écrasement de la perspective (part), profondeur (rayons), étalement. */
+    squash: 0.22,
+    floorDepth: 0.7,
+    floorSpread: 0.08,
+    /**
+     * Rendu du liquide : réfraction du fond (px par px d'épaisseur), diffusion (par px), épaisseur qui
+     * donne le ton moyen du coloris (px de maquette : en deçà plus pâle, au-delà plus sombre), reflets,
+     * rides du film qui coule, ombre colorée portée sur le fond, caustique.
+     */
+    refract: 0.6,
+    scatter: 0.03,
+    tintDepth: 2.2,
     gloss: 1,
-    see: 0.35,
+    ripple: 0.35,
+    shadow: 0.35,
+    caustic: 0.5,
+    /**
+     * Éclats de verre (bris de la paroi en cellules de Voronoi, simulation précalculée) : nombre (×
+     * qualité), vitesse de projection (rayons / s), rotation (rad / s), rebond au sol, liquide accroché
+     * (part), ombre portée sur le sol.
+     */
+    shards: 150,
+    shardSpeed: 3.6,
+    shardSpin: 7,
+    bounce: 0.3,
+    wet: 0.08,
+    shardShadow: 0.1,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

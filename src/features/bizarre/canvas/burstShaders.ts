@@ -1,15 +1,73 @@
 import { BACKGROUND_GLSL } from './backgroundGlsl';
 
-// Shaders de l'éclatement de la fiole (fin de /bizarre), en px CSS d'écran (y vers le bas), sortie sRGB
-// prémultipliée (canvas `flat`).
-// Liquide : champ de distance unique (mot lu dans une SDF, flaque, coeur du liquide, gouttes), fusionné
-// par minimum lisse ; le mot ne se montre que sous un front qui monte depuis la flaque (le centre
-// d'abord) et dans l'étalement de la flaque. Ombrage d'un gel bombé : ménisque (pente du bord), rampe
-// de couleur du liquide, fond (points) vu au travers et déformé, liseré sombre et foyer clair côté
-// ombre, reflets des fenêtres du studio, ombre colorée sur le papier. SDF du mot lue en bicubique (pente
-// continue : pas de facettes dans les reflets).
+// Shaders de l'éclatement de la fiole (fin de /bizarre). ASCII uniquement.
+// - Gouttes (passe hors scène) : épaisseur des gouttes en vol et des gouttes qui pendent, additionnée
+//   dans une cible flottante en px CSS (ellipsoïdes étirés par le flou de bougé, masse conservée) ;
+// - liquide (calque plein écran, px CSS, sortie sRGB prémultipliée) : trois nappes d'épaisseur (gouttes,
+//   film sur les lettres invisibles lu dans la simulation enregistrée et rogné par la SDF du mot, flaque
+//   au sol vue écrasée). Rendu physique simplifié, en linéaire : fond réfracté selon la pente de la
+//   surface, absorbé (Beer-Lambert, coefficients tirés de la teinte du liquide) et diffusé selon
+//   l'épaisseur traversée, bord plus sombre en incidence rasante, foyer lumineux du côté opposé à la
+//   lumière, reflets du studio (Fresnel de l'eau, fenêtres, point brillant net), flaque qui reflète le
+//   mot ; ombre colorée et caustique du film sur le fond, ombre douce des gouttes, brume de l'éclatement ;
+// - éclats (scène 3D) : verre presque transparent, Fresnel, reflets des fenêtres, éclat net quand une
+//   face passe dans la lumière, tranche épaisse vert sombre qui s'allume face à la lumière, gouttes de
+//   liquide sur certains ; traînée de bougé ; ombre projetée sur le sol.
 
-export const MAX_DROPS = 32;
+export const DROPS_VS = /* glsl */ `
+uniform vec2 uView;
+attribute vec4 aA;
+attribute vec4 aB;
+varying vec2 vLocal;
+varying vec4 vShape;
+varying float vSmear;
+// aA : centre (px), rayon (px), masse conservee le long de la trainee (0 ou 1) ; aB : direction,
+// trainee (px, le long de -direction), aplatissement (rayon le long / rayon en travers)
+void main() {
+  vec2 d = aB.xy;
+  vec2 across = vec2(-d.y, d.x);
+  float r = aA.z;
+  float ru = r * aB.w;
+  float rw = r / aB.w;
+  float len = aB.z;
+  vec2 c = position.xy + 0.5;
+  float u = mix(-len - ru - 1.5, ru + 1.5, c.x);
+  float w = mix(-rw - 1.5, rw + 1.5, c.y);
+  vLocal = vec2(u, w);
+  vShape = vec4(ru, rw, len, r);
+  vSmear = aA.w;
+  vec2 px = aA.xy + d * u + across * w;
+  // Rangee 0 de la cible = haut de l'ecran : le calque la lit en p / taille
+  gl_Position = vec4(px.x / uView.x * 2.0 - 1.0, px.y / uView.y * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+export const DROPS_FS = /* glsl */ `
+varying vec2 vLocal;
+varying vec4 vShape;
+varying float vSmear;
+// R : epaisseur (px) ; G : couverture (part du temps de pose ou la goutte couvre le pixel). Le calque
+// ombre une goutte nette d'epaisseur R / G et la pose avec l'opacite G : vrai flou de bouge (la trainee
+// est plus transparente, pas plus mince). A : hauteur de la surface, melangee en max (union des gouttes :
+// une masse liquide reste lisse, sans les coutures des gouttes qu'elle contient).
+void main() {
+  float u = vLocal.x;
+  float w = vLocal.y;
+  float len = vShape.z;
+  float uc = u - clamp(u, -len, 0.0);
+  float d2 = uc * uc / (vShape.x * vShape.x) + w * w / (vShape.y * vShape.y);
+  float core = sqrt(max(1.0 - d2, 0.0));
+  float f;
+  if (vSmear > 0.5) {
+    // Part du temps de pose : la goutte (corde c a cette hauteur) est passee de -len a 0
+    float c = vShape.x * sqrt(max(1.0 - w * w / (vShape.y * vShape.y), 0.0));
+    float span = max(len, 1.0);
+    f = clamp((min(span, c - u) - max(0.0, -u - c)) / span, 0.0, 1.0);
+    f *= clamp((vShape.y - abs(w)) + 0.5, 0.0, 1.0);
+  } else {
+    f = clamp((1.0 - sqrt(d2)) * min(vShape.x, vShape.y) + 0.5, 0.0, 1.0);
+  }
+  gl_FragColor = vec4(2.0 * vShape.w * core * f, f, 0.0, vShape.w * core * f);
+}`;
 
 export const LIQUID_VS = /* glsl */ `
 uniform vec2 uView;
@@ -20,55 +78,69 @@ void main() {
   gl_Position = vec4(position.xy * 2.0, 0.0, 1.0);
 }`;
 
+const STUDIO_GLSL = /* glsl */ `
+// Fenetre du studio vue dans la direction r (projection gnomonique autour de son axe)
+float windowPanes(vec3 r, vec3 axis, vec2 halfSize, float soft) {
+  vec3 d = normalize(axis);
+  vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), d));
+  vec3 w = cross(d, u);
+  float cd = dot(r, d);
+  if (cd <= 0.0) return 0.0;
+  vec2 q = vec2(dot(r, u), dot(r, w)) / cd;
+  vec2 e = 1.0 - smoothstep(halfSize - soft, halfSize + soft, abs(q));
+  return e.x * e.y;
+}
+
+float studioWindows(vec3 r) {
+  return windowPanes(r, vec3(-0.67, 0.74, -0.1), vec2(0.45, 0.35), 0.04)
+    + 0.8 * windowPanes(r, vec3(0.77, 0.63, 0.0), vec2(0.25, 0.22), 0.04);
+}
+`;
+
 export const LIQUID_FS = /* glsl */ `
-#define MAX_DROPS ${MAX_DROPS}
 ${BACKGROUND_GLSL}
+${STUDIO_GLSL}
+uniform sampler2D uDrops;
+uniform vec2 uDropsSize;
+uniform sampler2D uFilm;
+uniform vec2 uFilmSize;
+uniform vec4 uFilmRect;
+uniform float uFilmMix;
 uniform sampler2D uSdf;
 uniform vec2 uSdfSize;
 uniform vec4 uSdfRect;
-uniform float uSee;
-uniform vec4 uDropA[MAX_DROPS];
-uniform vec4 uDropB[MAX_DROPS];
-uniform int uDropCount;
-uniform vec4 uCore;
-uniform vec4 uPuddle;
-uniform vec4 uFill;
-uniform vec4 uWordBox;
-uniform float uLag;
-uniform float uWobble;
-uniform float uBlend;
-uniform float uMeniscus;
-uniform float uClock;
-uniform vec4 uRing;
-uniform float uRingWidth;
-uniform float uShadow;
-uniform vec2 uShadowOffset;
-uniform float uShadowBlur;
+uniform sampler2D uFloor;
+uniform vec2 uFloorSize;
+uniform vec4 uFloorRect;
+uniform float uFloorMix;
+uniform float uSquash;
+uniform float uLu;
+uniform float uHMax;
+uniform vec3 uSigma;
+uniform vec3 uBodyColor;
+uniform float uScatter;
+uniform float uRefract;
 uniform float uGloss;
+uniform float uEdge;
+uniform vec2 uRim;
+uniform float uTintDepth;
+uniform float uWetAt;
+uniform float uRipple;
+uniform vec2 uShadowOffset;
+uniform float uShadow;
+uniform float uCaustic;
+uniform float uClock;
+uniform vec4 uMist;
 uniform float uOpacity;
-uniform vec3 uDark;
-uniform vec3 uMid;
-uniform vec3 uLight;
-uniform vec3 uAccent;
 varying vec2 vPx;
 
-float smin(float a, float b, float k) {
-  float h = max(k - abs(a - b), 0.0) / k;
-  return min(a, b) - h * h * k * 0.25;
+const vec3 LIGHT = vec3(-0.45, 0.62, 0.64);
+
+vec3 toSrgb(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
-float smax(float a, float b, float k) {
-  return -smin(-a, -b, k);
-}
-
-float capsule(vec2 p, vec2 a, vec2 b, float r, float taper) {
-  vec2 pa = p - a;
-  vec2 ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
-  return length(pa - ba * h) - r * (1.0 - taper * h);
-}
-
-// B-spline cubique en quatre lectures bilineaires (GPU Gems 2, ch. 20)
+// B-spline cubique en quatre lectures bilineaires (pente continue : pas de facettes dans les reflets)
 vec4 cubicWeights(float v) {
   vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
   vec4 s = n * n * n;
@@ -78,218 +150,323 @@ vec4 cubicWeights(float v) {
   return vec4(x, y, z, 6.0 - x - y - z) * (1.0 / 6.0);
 }
 
-float sdfBicubic(vec2 uv) {
-  vec2 st = uv * uSdfSize - 0.5;
+vec4 bicubic(sampler2D tex, vec2 size, vec2 uv) {
+  vec2 st = uv * size - 0.5;
   vec2 fxy = fract(st);
   st -= fxy;
   vec4 xc = cubicWeights(fxy.x);
   vec4 yc = cubicWeights(fxy.y);
   vec4 c = st.xxyy + vec2(-0.5, 1.5).xyxy;
   vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
-  vec4 off = (c + vec4(xc.yw, yc.yw) / s) / uSdfSize.xxyy;
-  float s0 = texture2D(uSdf, off.xz).r;
-  float s1 = texture2D(uSdf, off.yz).r;
-  float s2 = texture2D(uSdf, off.xw).r;
-  float s3 = texture2D(uSdf, off.yw).r;
+  vec4 off = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
+  vec4 s0 = texture2D(tex, off.xz);
+  vec4 s1 = texture2D(tex, off.yz);
+  vec4 s2 = texture2D(tex, off.xw);
+  vec4 s3 = texture2D(tex, off.yw);
   float sx = s.x / (s.x + s.y);
   float sy = s.z / (s.z + s.w);
   return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
 }
 
-// Mot : distance lue dans la SDF (px), prolongee hors de son rectangle ; fine : bicubique
-float wordSdf(vec2 p, bool fine) {
+// Distance au mot (px), prolongee hors de son rectangle
+float wordSdf(vec2 p) {
   vec2 uv = (p - uSdfRect.xy) / uSdfRect.zw;
   vec2 c = clamp(uv, 0.0, 1.0);
-  float d = fine ? sdfBicubic(c) : texture2D(uSdf, c).r;
-  return d + length((uv - c) * uSdfRect.zw);
+  return bicubic(uSdf, uSdfSize, c).r + length((uv - c) * uSdfRect.zw);
 }
 
-// Mot rempli : sous le front (surface du liquide dans les lettres, qui monte depuis la ligne de base,
-// en retard vers les bords, ondulee) et dans l'etalement horizontal de la flaque
-float wordField(vec2 p, bool fine) {
-  float d = wordSdf(p, fine);
-  float dx = abs(p.x - uFill.x);
-  float wob = uWobble * (0.6 * sin(p.x * 0.021 + uClock * 2.3) + 0.4 * sin(p.x * 0.047 - uClock * 3.1));
-  float front = uFill.y - uFill.z + uLag * dx + wob;
-  d = smax(d, front - p.y, uBlend * 0.5);
-  return smax(d, dx - uFill.w, uBlend);
+// Film enregistre (px de reference) : deux images entrelacees ; mouvement entre elles
+float filmRaw(vec2 p, out float motion) {
+  vec2 uv = clamp((p - uFilmRect.xy) / uFilmRect.zw, 0.0, 1.0);
+  vec2 rg = bicubic(uFilm, uFilmSize, uv).rg;
+  vec2 hh = rg * rg * uHMax;
+  motion = abs(hh.y - hh.x);
+  return mix(hh.x, hh.y, uFilmMix);
 }
 
-// Flaque : lentille plate sur la ligne de base (dessus plat, bouts arrondis), dont la surface ondule ;
-// epaisseur nulle : pas de flaque
-float puddleField(vec2 p) {
-  if (uPuddle.w <= 0.0) return 1e4;
-  float ax = abs(p.x - uPuddle.x) / max(uPuddle.z, 1.0);
-  float wave = 1.0 + 0.25 * sin(p.x * 0.045 + uClock * 2.0) * sin(p.x * 0.013 - uClock * 1.3);
-  float h = uPuddle.w * sqrt(max(1.0 - ax * ax * ax * ax, 0.0)) * wave;
-  return max(abs(p.y - uPuddle.y) - h, (ax - 1.0) * uPuddle.z);
+// Film sur les lettres : rogne par le mot, arrondi contre le bord (menisque sur uEdge px de reference)
+// et bourrelet le long du bord (le liquide s'accroche a l'arete de la lettre : uRim = hauteur, largeur)
+float filmAt(vec2 p, float sdf, out float motion, out float raw) {
+  float h = filmRaw(p, motion);
+  raw = h;
+  float d = max(-sdf, 0.0);
+  float edge = sqrt(clamp(d / max(uEdge * uLu, 0.75), 0.0, 1.0));
+  float rimW = max(uRim.y * uLu, 1.2);
+  float wet = smoothstep(0.05, 0.4, h);
+  float bead = wet * uRim.x * exp(-d / rimW) * sqrt(clamp(d / max(0.35 * rimW, 0.6), 0.0, 1.0));
+  return h * edge + bead;
 }
 
-float field(vec2 p) {
-  float d = smin(wordField(p, true), puddleField(p), uBlend);
-  if (uCore.z > 0.0) d = smin(d, length(p - uCore.xy) - uCore.z, uBlend);
-  for (int i = 0; i < MAX_DROPS; i++) {
-    if (i >= uDropCount) break;
-    vec4 a = uDropA[i];
-    if (a.z <= 0.0) continue;
-    vec4 b = uDropB[i];
-    d = smin(d, capsule(p, a.xy, b.xy, a.z, a.w), uBlend * 0.6);
-  }
-  return d;
+// Flaque au sol : profondeur = ecart sous la ligne de base / ecrasement
+float floorAt(vec2 p) {
+  float depth = (p.y - uFloorRect.y) / uSquash;
+  vec2 uv = vec2((p.x - uFloorRect.x) / uFloorRect.z, depth / uFloorRect.w);
+  vec2 rg = bicubic(uFloor, uFloorSize, clamp(uv, 0.0, 1.0)).rg;
+  vec2 hh = rg * rg * uHMax;
+  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * smoothstep(-0.004, 0.004, uv.y) * step(uv.y, 1.0);
+  return mix(hh.x, hh.y, uFloorMix) * inside;
 }
 
-// Fenetre a croisillons vue dans la direction r (comme le verre de la fiole)
-float windowPanes(vec3 r, vec3 axis, vec2 halfSize, float soft, float bar) {
-  vec3 d = normalize(axis);
-  vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), d));
-  vec3 w = cross(d, u);
-  float cd = dot(r, d);
-  if (cd <= 0.0) return 0.0;
-  vec2 q = vec2(dot(r, u), dot(r, w)) / cd;
-  vec2 e = 1.0 - smoothstep(halfSize - soft, halfSize + soft, abs(q));
-  vec2 m = bar > 0.0 ? smoothstep(bar - soft, bar + soft, abs(q)) : vec2(1.0);
-  return e.x * e.y * m.x * m.y;
+// Corps du liquide vu au travers (lineaire) : fond refracte, absorbe et diffuse sur l'epaisseur H
+// (px de reference) x allongement du trajet
+vec3 liquidBody(vec2 p, float H, vec3 n, float path, float aa) {
+  vec2 off = -vec2(n.x, -n.y) * H * uLu * uRefract;
+  // Fond flou au travers d'une epaisseur (la trame ne crepite pas dans les grosses gouttes)
+  vec3 bg = toLinear(backgroundColor(p + off, aa, clamp(H * uLu * 0.2, 0.0, 5.0)));
+  // Epaisseur optique bornee (2,5 x l'epaisseur du ton moyen) : les grosses gouttes restent ambrees,
+  // pas noires (la lumiere qui les traverse est concentree)
+  float L = H * path;
+  L = L / (1.0 + L / (1.8 * uTintDepth));
+  vec3 T = exp(-uSigma * L);
+  float S = 1.0 - exp(-uScatter * L);
+  float lit = 0.6 + 0.4 * max(dot(n, normalize(LIGHT)), 0.0);
+  return mix(bg * T, uBodyColor * lit, S);
+}
+
+vec3 studio(vec3 r) {
+  float up = smoothstep(-0.6, 0.85, r.y);
+  vec3 env = mix(vec3(0.4, 0.4, 0.42), vec3(0.97), up);
+  env *= mix(1.0, 0.5, smoothstep(0.3, 1.0, r.z));
+  // Boite a lumiere face au mot (derriere l'objectif, un peu haute) : lustre doux des surfaces de face
+  float box = windowPanes(r, vec3(-0.08, 0.16, 1.0), vec2(0.32, 0.22), 0.12);
+  return env + vec3(2.4 * studioWindows(r) + 3.5 * box);
+}
+
+// Surface vue de face (gouttes, film) : n en espace de vue (y vers le haut)
+vec3 shadeFront(vec2 p, float H, vec3 n, float aa) {
+  vec3 L = normalize(LIGHT);
+  float c = clamp(n.z, 0.0, 1.0);
+  vec3 body = liquidBody(p, H, n, 1.0, aa);
+  // Incidence rasante : la refraction ramene la piece sombre derriere l'objectif
+  body *= 1.0 - 0.55 * smoothstep(0.2, 0.85, 1.0 - c);
+  // Foyer : la lumiere entree en haut a gauche se concentre en bas a droite, contre le bord
+  vec2 away = -normalize(L.xy);
+  float side = dot(n.xy, away) / max(length(n.xy), 1e-3);
+  float ring = smoothstep(0.06, 0.4, 1.0 - c) * (1.0 - smoothstep(0.55, 0.9, 1.0 - c));
+  body += uBodyColor * smoothstep(0.2, 0.9, side) * ring * 0.55 * (1.0 - exp(-H * 0.5));
+  vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+  float F = 0.02 + 0.98 * pow(1.0 - c, 5.0);
+  vec3 col = body * (1.0 - F) + studio(r) * F * uGloss;
+  vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
+  col += vec3(1.6 * uGloss) * pow(max(dot(n, hv), 0.0), 700.0);
+  return col;
 }
 
 void main() {
   vec2 p = vPx;
-  float f = field(p);
-  // Pente du champ a l'ecran (derivees hors de toute branche)
-  vec2 gf = vec2(dFdx(f) / dFdx(p.x), dFdy(f) / dFdy(p.y));
-  float aa = max(fwidth(f), 1e-3);
-  float cover = clamp(0.5 - f / aa, 0.0, 1.0);
-  float depth = max(-f, 0.0);
-  vec2 dir = gf / max(length(gf), 1e-4);
+  float aa = abs(dFdx(p.x));
 
-  // Gel bombe : profil quadratique sur la largeur du menisque, normale penchee vers le bord
-  float x = clamp(depth / uMeniscus, 0.0, 1.0);
-  float slope = 2.5 * (1.0 - x);
-  vec3 n = normalize(vec3(dir * slope, 1.0));
-  vec3 L = normalize(vec3(-0.55, -0.7, 0.65));
-  vec2 Lxy = normalize(L.xy);
-  float ndl = dot(n, L);
-  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-  float nh = max(dot(n, H), 0.0);
-  float spec = pow(nh, 70.0);
-  float sheen = pow(nh, 9.0);
-  vec3 r = reflect(vec3(0.0, 0.0, -1.0), vec3(n.x, -n.y, n.z));
-  float win = windowPanes(r, vec3(-0.67, 0.74, -0.1), vec2(0.45, 0.35), 0.05, 0.0);
-  win += 0.6 * windowPanes(r, vec3(0.77, 0.63, 0.0), vec2(0.25, 0.22), 0.05, 0.0);
+  // Nappes (et leurs pentes) hors de tout branchement
+  vec2 dr = bicubic(uDrops, uDropsSize, p / uDropsSize).rg;
+  float coverD = clamp(dr.g, 0.0, 1.0);
+  float hd = dr.r / clamp(dr.g, 1e-3, 1.0);
+  float sdf = wordSdf(p);
+  float motion;
+  float hraw;
+  float hf = filmAt(p, sdf, motion, hraw);
+  float hp = floorAt(p);
+  vec2 gf = vec2(dFdx(hf), dFdy(hf)) / aa * uLu;
+  vec2 gp = vec2(dFdx(hp), dFdy(hp)) / aa * uLu;
+  float sdfW = max(fwidth(sdf), 1e-3);
 
-  // Rampe du liquide : sombre en bas des lettres, moyen, clair vers le haut ; bords minces eclaircis
-  float v = clamp((uWordBox.y - p.y) / max(uWordBox.z, 1.0), -0.3, 1.5);
-  vec3 col = mix(uDark, uMid, smoothstep(-0.15, 0.45, v));
-  col = mix(col, uLight, smoothstep(0.55, 1.3, v) * 0.55);
-  float thin = 1.0 - x;
-  col = mix(col, uLight, thin * thin * 0.45);
-  // Lumiere qui traverse : leger chatoiement interieur ; fond vu au travers, deforme par le bombe
-  float shimmer = sin(p.x * 0.013 + p.y * 0.021 + uClock * 0.7) * sin(p.x * 0.007 - p.y * 0.017 - uClock * 0.5);
-  col *= 0.8 + 0.3 * ndl + 0.05 * shimmer * x;
-  float pxSize = abs(dFdx(p.x));
-  vec3 seen = backgroundColor(p - dir * slope * uMeniscus * 0.35, pxSize, 0.0);
-  col *= mix(vec3(1.0), seen / max(uPaper, vec3(0.01)), uSee * (0.6 + 0.4 * x));
-  // Cote ombre : lisere sombre au bord, foyer clair juste dedans ; filet sombre partout (lisible sur le blanc)
-  float away = smoothstep(0.0, 0.8, dot(dir, -Lxy));
-  float edge = 1.0 - smoothstep(0.4, 2.2, depth);
-  col = mix(col, uDark * 0.7, edge * (0.35 + 0.45 * away));
-  float focus = smoothstep(2.0, 6.0, depth) * (1.0 - smoothstep(6.0, 18.0, depth)) * away;
-  col = mix(col, mix(uLight, vec3(1.0), 0.35), focus * 0.5);
-  col += vec3(1.0) * (spec * 0.9 + sheen * 0.07 + win * 0.7) * uGloss;
-  col = clamp(col, 0.0, 1.0);
-
-  // Ombre coloree sur le papier (mot et flaque seulement : les gouttes sont en l'air)
+  // Ombre du film et des gouttes sur le fond (decalees, lumiere en haut a gauche)
   vec2 q = p - uShadowOffset;
-  float fs = min(wordField(q, false), puddleField(q));
-  float shade = uShadow * exp(-max(fs, 0.0) / max(uShadowBlur, 0.5));
-  vec3 shadeCol = mix(uDark, uLight, 0.3);
+  float dummy;
+  float hq = filmRaw(q, dummy);
+  float sdfQ = wordSdf(q);
+  float hs = hq * clamp(0.5 + (hq - uWetAt) / max(fwidth(hq), 1e-4), 0.0, 1.0) * clamp(0.5 - sdfQ / max(fwidth(sdfQ), 1e-3), 0.0, 1.0);
+  float hds = texture2D(uDrops, (p - uShadowOffset * 2.2) / uDropsSize).r / max(uLu, 0.2);
+  vec3 paper = toLinear(uPaper);
+  vec4 o = vec4(0.0);
+  float sh = uShadow * (1.0 - exp(-0.8 * hs)) + 0.35 * uShadow * (1.0 - exp(-0.15 * hds));
+  if (sh > 0.002) {
+    vec3 tint = paper * mix(vec3(1.0), exp(-uSigma * max(hs, 1.5) * 0.7), 0.9) * 0.82;
+    o = vec4(toSrgb(tint), 1.0) * min(sh, 0.9);
+    // Caustique : la lumiere concentree par les bourrelets epais
+    float ca = uCaustic * smoothstep(1.5, 5.0, hs) * (1.0 - smoothstep(5.0, 11.0, hs));
+    o.rgb += toSrgb(uBodyColor) * ca * 0.6;
+  }
 
-  vec4 o = vec4(col, 1.0) * cover * uOpacity;
-  o += vec4(shadeCol, 1.0) * shade * uOpacity * (1.0 - o.a);
-  // Onde de l'eclatement : anneau de la couleur du liquide
-  float rd = length(p - uRing.xy) - uRing.z;
-  float ring = uRing.w * exp(-rd * rd / max(uRingWidth * uRingWidth, 1.0));
-  o = vec4(mix(uLight, uAccent, 0.35), 1.0) * ring + o * (1.0 - ring);
-  gl_FragColor = o;
+  // Film sur les lettres et flaque (au fond), puis gouttes (devant) ; ligne de contact nette (bord du
+  // mouille)
+  float wetW = max(fwidth(hraw), 1e-4);
+  float coverF = clamp(0.5 - sdf / sdfW, 0.0, 1.0) * clamp(0.5 + (hraw - uWetAt) / wetW, 0.0, 1.0);
+  float coverP = smoothstep(0.08, 0.3, hp);
+  if (coverF > 0.0 || coverP > 0.0) {
+    vec3 col;
+    if (coverF >= coverP) {
+      // Film : surface face a nous, rides qui descendent la ou il coule
+      vec3 n = normalize(vec3(-gf.x, -gf.y, 1.0));
+      vec2 rip = vec2(valueNoise(vec2(p.x * 0.12, p.y * 0.04 - uClock * 7.0)), valueNoise(vec2(p.x * 0.09 + 7.0, p.y * 0.05 - uClock * 6.0)));
+      n = normalize(n + vec3(rip * uRipple * min(motion * 2.0, 1.0), 0.0));
+      col = shadeFront(p, hf, n, aa);
+      o = vec4(toSrgb(col), 1.0) * coverF + o * (1.0 - coverF);
+    } else {
+      // Flaque vue en rasant : reflet du mot et du fond (miroir de la ligne de base), corps profond
+      vec3 n = normalize(vec3(-gp.x, 1.0, gp.y * uSquash));
+      vec3 v = normalize(vec3(0.0, -uSquash, -1.0));
+      float c = clamp(dot(-v, n), 0.0, 1.0);
+      float F = 0.02 + 0.98 * pow(1.0 - c, 5.0);
+      vec2 pm = vec2(p.x + n.x * 30.0 * uLu, 2.0 * uFloorRect.y - p.y - n.z * 20.0 * uLu);
+      float sdfM = wordSdf(pm);
+      float motionM;
+      float rawM;
+      float hm = filmAt(pm, sdfM, motionM, rawM) * clamp(0.5 - sdfM, 0.0, 1.0);
+      vec3 mirror = toLinear(backgroundColor(pm, aa, 1.0));
+      mirror = mix(mirror, liquidBody(pm, hm, vec3(0.0, 0.0, 1.0), 1.0, aa), smoothstep(0.03, 0.15, hm));
+      vec3 body = liquidBody(p, hp, vec3(0.0, 0.0, 1.0), 1.0 / max(uSquash, 0.1), aa);
+      vec3 r = reflect(v, n);
+      col = mix(body, mirror, clamp(F * 2.2, 0.0, 0.85)) + vec3(2.0 * uGloss) * studioWindows(r) * F;
+      o = vec4(toSrgb(col), 1.0) * coverP + o * (1.0 - coverP);
+    }
+  }
+  float hdr = hd / max(uLu, 0.2);
+  if (coverD > 0.002) {
+    // Pente par differences centrees sur 1,5 px (lisse : pas de couture entre gouttes qui se touchent)
+    vec2 e = vec2(1.5, 0.0);
+    float rx0 = bicubic(uDrops, uDropsSize, (p - e.xy) / uDropsSize).a;
+    float rx1 = bicubic(uDrops, uDropsSize, (p + e.xy) / uDropsSize).a;
+    float ry0 = bicubic(uDrops, uDropsSize, (p - e.yx) / uDropsSize).a;
+    float ry1 = bicubic(uDrops, uDropsSize, (p + e.yx) / uDropsSize).a;
+    vec2 gd = vec2(rx1 - rx0, ry1 - ry0) / (2.0 * e.x) / max(coverD, 0.35);
+    vec3 n = normalize(vec3(-gd.x, gd.y, 1.0));
+    vec3 col = shadeFront(p, hdr, n, aa);
+    o = vec4(toSrgb(col), 1.0) * coverD + o * (1.0 - coverD);
+  }
+
+  // Brume de l'eclatement
+  if (uMist.w > 0.0) {
+    float m = uMist.w * (1.0 - smoothstep(0.0, 1.0, length(p - uMist.xy) / uMist.z));
+    m *= 0.55 + 0.45 * valueNoise(p * 0.018 + uClock * 0.6);
+    o = vec4(vec3(0.97), 1.0) * m + o * (1.0 - m);
+  }
+  gl_FragColor = o * uOpacity;
 }`;
 
 export const SHARD_VS = /* glsl */ `
-uniform vec2 uView;
-uniform float uTime;
-uniform float uGravity;
-attribute float aCorner;
-attribute vec4 aStart;
-attribute vec4 aSpin;
-attribute vec4 aLand;
-varying vec3 vBary;
-varying float vFace;
-varying float vAlpha;
-varying float vWet;
+uniform sampler2D uPose;
+uniform float uScale;
+uniform float uExposure;
+attribute float aShard;
+attribute float aEdge;
+varying vec3 vNormalView;
+varying vec3 vView;
+varying float vEdge;
+varying float vSeed;
+varying float vSmear;
 
-float hash(float n) {
-  return fract(sin(n * 12.9898 + 4.1414) * 43758.5453);
+vec3 qrot(vec4 q, vec3 v) {
+  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-// Eclat : balistique jusqu'au sol (aLand.x a l'instant aLand.y), un rebond, puis il glisse et s'arrete ;
-// il tournoie (aSpin.x) et se retourne (aSpin.y : vu par la tranche, il s'amincit) ; triangle irregulier
-// tire de aLand.w
+// Eclat : pose lue dans la texture (position + rayon, rotation, vitesse) ; les sommets du cote qui
+// fuit sont tires en arriere (trainee de bouge, plus pale)
 void main() {
-  float t = uTime;
-  float g = uGravity;
-  float tl = aLand.y;
-  vec2 p;
-  float spinT;
-  if (t <= tl) {
-    p = aStart.xy + aStart.zw * t + vec2(0.0, 0.5 * g * t * t);
-    spinT = t;
-  } else {
-    float tau = t - tl;
-    float vb = 0.28 * max(aStart.w + g * tl, 0.0);
-    float tb = 2.0 * vb / g;
-    float tt = min(tau, tb);
-    p.x = aStart.x + aStart.z * tl + aStart.z * 0.3 * (tt + 0.12 * (1.0 - exp(-max(tau - tb, 0.0) * 9.0)));
-    p.y = aLand.x - vb * tt + 0.5 * g * tt * tt;
-    spinT = tl + 0.3 * tt;
-  }
-  float seed = aLand.w;
-  float ang = aCorner * 2.0944 + (hash(seed + aCorner) - 0.5) * 1.1;
-  float rad = 0.55 + 0.45 * hash(seed * 1.7 + aCorner * 3.1);
-  vec2 c = vec2(cos(ang), sin(ang)) * rad * aSpin.w;
-  float flip = cos(aSpin.y * spinT + aSpin.z * 1.7);
-  c.x *= mix(0.12, 1.0, abs(flip));
-  float rot = aSpin.z + aSpin.x * spinT;
-  float cs = cos(rot);
-  float sn = sin(rot);
-  vec2 q = p + vec2(cs * c.x - sn * c.y, sn * c.x + cs * c.y);
-  vBary = vec3(step(aCorner, 0.5), step(0.5, aCorner) * step(aCorner, 1.5), step(1.5, aCorner));
-  vFace = flip;
-  vAlpha = step(0.0001, t) * (1.0 - smoothstep(aLand.z - 0.45, aLand.z, t));
-  vWet = step(0.6, hash(seed * 3.3));
-  gl_Position = vec4(q.x / uView.x * 2.0 - 1.0, 1.0 - q.y / uView.y * 2.0, 0.0, 1.0);
+  int id = int(aShard + 0.5);
+  vec4 P = texelFetch(uPose, ivec2(0, id), 0);
+  vec4 Q = texelFetch(uPose, ivec2(1, id), 0);
+  vec4 V = texelFetch(uPose, ivec2(2, id), 0);
+  vec3 local = qrot(Q, position * uScale);
+  vec3 n = qrot(Q, normal);
+  float sp = length(V.xyz);
+  float trail = sp * uExposure;
+  if (sp > 1e-5 && dot(local, V.xyz) < 0.0) local -= V.xyz / sp * trail;
+  vSmear = P.w / (P.w + trail);
+  vec4 mv = viewMatrix * vec4(P.xyz + local, 1.0);
+  vView = mv.xyz;
+  vNormalView = normalize(mat3(viewMatrix) * n);
+  vEdge = aEdge;
+  vSeed = aShard;
+  gl_Position = projectionMatrix * mv;
 }`;
 
 export const SHARD_FS = /* glsl */ `
-uniform vec3 uTint;
-uniform vec3 uEdge;
-varying vec3 vBary;
-varying float vFace;
-varying float vAlpha;
-varying float vWet;
+${STUDIO_GLSL}
+uniform vec3 uWet;
+uniform float uWetK;
+uniform float uFade;
+varying vec3 vNormalView;
+varying vec3 vView;
+varying float vEdge;
+varying float vSeed;
+varying float vSmear;
 
-// Verre : remplissage presque transparent (teinte du liquide s'il en reste dessus), filet clair juste
-// dedans, arete sombre au bord (lisible sur le papier blanc), eclair quand il fait face
+float hash1(float n) {
+  return fract(sin(n * 12.9898 + 1.618) * 43758.5453);
+}
+
 void main() {
-  float e = min(vBary.x, min(vBary.y, vBary.z));
-  float w = max(fwidth(e), 1e-4);
-  float outer = 1.0 - smoothstep(w * 0.6, w * 1.8, e);
-  float inner = (1.0 - smoothstep(w * 1.8, w * 3.2, e)) * (1.0 - outer);
-  float glint = pow(abs(vFace), 14.0);
-  float back = step(vFace, 0.0);
-  // Degrade d'un coin a l'autre : un eclat de verre epais, plus clair vers son bord eclaire
-  vec3 fill = mix(vec3(0.8, 0.86, 0.92), uTint, 0.35 + 0.4 * vWet);
-  fill = mix(fill * 0.82, mix(fill, vec3(1.0), 0.5), vBary.x);
-  float fa = 0.3 + 0.12 * back + 0.4 * glint;
-  vec4 o = vec4(mix(fill, vec3(1.0), glint * 0.8), 1.0) * fa;
-  o = vec4(1.0) * inner * 0.9 + o * (1.0 - inner * 0.9);
-  o = vec4(uEdge, 1.0) * outer * 0.75 + o * (1.0 - outer * 0.75);
-  gl_FragColor = o * vAlpha;
+  vec3 n = normalize(vNormalView);
+  vec3 v = normalize(-vView);
+  if (dot(n, v) < 0.0) n = -n;
+  float c = clamp(dot(n, v), 0.0, 1.0);
+  float F = 0.04 + 0.96 * pow(1.0 - c, 5.0);
+  vec3 r = reflect(-v, n);
+  float win = studioWindows(r);
+  float env = mix(0.82, 1.0, smoothstep(-0.4, 0.9, r.y));
+  vec3 L = normalize(vec3(-0.45, 0.62, 0.64));
+  vec3 hv = normalize(L + v);
+  float nh = max(dot(n, hv), 0.0);
+  // Indice de l'eclat arrondi (la valeur interpolee bouge d'un rien d'un pixel a l'autre)
+  float seed = floor(vSeed + 0.5);
+  vec4 o;
+  if (vEdge > 0.5) {
+    // Tranche : verre vu dans son epaisseur, gris vert translucide, blanche face a la lumiere
+    float lit = clamp(win * 1.3 + pow(nh, 30.0) * 1.1, 0.0, 1.0);
+    float a = mix(0.18, 0.95, lit);
+    o = vec4(mix(vec3(0.44, 0.54, 0.52), vec3(1.0), lit), 1.0) * a;
+  } else {
+    // Face : presque rien de face, voile gris vert en biais, reflets du studio et eclat net
+    float a = 0.02 + 0.1 * pow(1.0 - c, 2.0);
+    o = vec4(vec3(0.5, 0.58, 0.56), 1.0) * a;
+    float wet = uWetK * step(0.6, hash1(seed * 7.31)) * (0.4 + 0.6 * hash1(seed * 3.7));
+    o = vec4(uWet, 1.0) * wet + o * (1.0 - wet);
+    float spec = clamp(win * 1.6 * F + pow(nh, 900.0) * 8.0, 0.0, 1.0);
+    // Reflet du studio clair (fond et sol blancs, drapeaux noirs sur les cotes) : en biais, le verre
+    // prend la couleur du decor, il ne grise pas
+    float flag = smoothstep(0.7, 0.9, abs(r.x)) * (1.0 - smoothstep(0.2, 0.6, r.y));
+    float refl = clamp(F * 1.1, 0.0, 0.9);
+    o = vec4(vec3(mix(0.96, 0.25, flag) * env + 0.0), 1.0) * refl + o * (1.0 - refl);
+    o = vec4(1.0) * spec + o * (1.0 - spec);
+  }
+  gl_FragColor = o * vSmear * uFade;
+}`;
+
+export const SHARD_SHADOW_VS = /* glsl */ `
+uniform sampler2D uPose;
+uniform float uScale;
+uniform float uFloor;
+uniform vec3 uLightDir;
+attribute float aShard;
+attribute float aEdge;
+varying float vLift;
+varying float vEdge;
+
+vec3 qrot(vec4 q, vec3 v) {
+  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+// Ombre : l'eclat projete sur le sol le long de la lumiere ; elle s'efface quand il est haut
+void main() {
+  int id = int(aShard + 0.5);
+  vec4 P = texelFetch(uPose, ivec2(0, id), 0);
+  vec4 Q = texelFetch(uPose, ivec2(1, id), 0);
+  vec3 world = P.xyz + qrot(Q, position * uScale);
+  float lift = max(world.y - uFloor, 0.0);
+  world -= uLightDir * (lift / max(uLightDir.y, 0.1));
+  world.y = uFloor;
+  vLift = (P.y - uFloor) / max(P.w, 1e-3);
+  vEdge = aEdge;
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}`;
+
+export const SHARD_SHADOW_FS = /* glsl */ `
+uniform float uShadow;
+uniform float uFade;
+varying float vLift;
+varying float vEdge;
+void main() {
+  if (vEdge > 0.5) discard;
+  float a = 0.5 * uShadow * (1.0 - smoothstep(0.3, 3.0, vLift)) * uFade;
+  gl_FragColor = vec4(vec3(0.16, 0.17, 0.19) * a, a);
 }`;

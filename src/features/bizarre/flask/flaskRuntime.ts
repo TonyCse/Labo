@@ -15,6 +15,8 @@ export const flaskRuntime = {
   worldX: 0,
   worldY: 0,
   scale: 1,
+  /** Pose de repos dans la scène (centre du ballon, rotation, échelle) : départ des éclats. */
+  rest: { x: 0, y: 0, scale: 1, qx: 0, qy: 0, qz: 0, qw: 1 },
   /** Dessinée et prête ; `visible` : et pas encore éclatée (contact, cible du lâcher). */
   present: false,
   visible: false,
