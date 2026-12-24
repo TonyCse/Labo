@@ -7,7 +7,7 @@ import { BACKGROUND_GLSL } from './backgroundGlsl';
 // Autour : ombre neutre, halo du coloris et bande saturee sous le bord bas, anneau de focus clavier.
 // Tout est compose en un calque premultiplie sur le fond : opaque (bouton : calque + fond redessine),
 // ou OVERLAY (pastilles de la formule : calque seul, melange premultiplie, elles passent devant la
-// fiole et les unes devant les autres).
+// fiole et les unes devant les autres ; ombre de couleur posee dessous, filet fin au lieu de la bande).
 
 export const GLASS_VS = /* glsl */ `
 uniform vec4 uQuad;
@@ -67,6 +67,30 @@ void lay(inout vec4 layer, vec3 x, float a) {
   layer = vec4(x * a, a) + layer * (1.0 - a);
 }
 
+#ifdef OVERLAY
+// Ombre de couleur posee sous la pastille (comme le sol de la fiole) : lueur gaussienne, coeur de
+// contact du ton sombre, caustique claire ; vue autour de la pastille et, refractee, au travers
+uniform vec3 uGlowColor;
+uniform vec3 uContactColor;
+uniform vec3 uCausticColor;
+uniform float uGlow;
+uniform float uContact;
+uniform float uCaustic;
+uniform vec2 uGlowPos;
+uniform vec2 uGlowSize;
+
+vec4 groundLayer(vec2 p) {
+  vec4 g = vec4(0.0);
+  vec2 e = (p - uGlowPos) / uGlowSize;
+  lay(g, uGlowColor, clamp(uGlow * exp(-2.0 * dot(e, e)), 0.0, 1.0));
+  vec2 c = (p - uGlowPos + vec2(0.0, 0.18 * uGlowSize.y)) / (uGlowSize * vec2(0.6, 0.42));
+  lay(g, uContactColor, clamp(uContact * exp(-2.0 * dot(c, c)), 0.0, 1.0));
+  vec2 f = (p - uGlowPos - vec2(0.0, 0.12 * uGlowSize.y)) / (uGlowSize * vec2(0.42, 0.34));
+  lay(g, uCausticColor, clamp(uCaustic * exp(-2.0 * dot(f, f)), 0.0, 1.0));
+  return g;
+}
+#endif
+
 // Pilule (stade) : distance signee au bord et direction sortante
 float stadium(vec2 p, vec2 halfSize, out vec2 outward) {
   float segment = max(halfSize.x - halfSize.y, 0.0);
@@ -92,7 +116,11 @@ void main() {
   vec2 fw = fwidth(px - shift);
   float aaRefract = max(max(fw.x, fw.y), aa);
 
+  #ifdef OVERLAY
+  vec4 layer = groundLayer(p);
+  #else
   vec4 layer = vec4(0.0);
+  #endif
 
   // Ombre neutre, halo du coloris (plus fort sous le bouton), bande saturee sous le bord bas
   vec2 unused;
@@ -109,7 +137,12 @@ void main() {
   halo *= smoothstep(0.0, 24.0, min(toEdge.x, toEdge.y));
   #endif
   lay(layer, uAccent, clamp(halo, 0.0, 1.0));
+  #ifdef OVERLAY
+  // Pastille ronde : filet fin, seulement sous le bas (sinon un croissant)
+  float bandMask = smoothstep(0.25, 0.95, outward.y);
+  #else
   float bandMask = smoothstep(-0.15, 0.7, outward.y);
+  #endif
   float band = smoothstep(-aa, aa, d) * exp(-max(d - uBandWidth, 0.0) / (uBandWidth * 0.8));
   lay(layer, uBandColor, clamp(uBand * bandMask * band, 0.0, 1.0));
 
@@ -121,6 +154,10 @@ void main() {
       backgroundColor(px - shift, aaRefract, uFrostBlur).g,
       backgroundColor(px - shift * (1.0 + uDispersion), aaRefract, uFrostBlur).b
     );
+    #ifdef OVERLAY
+    vec4 groundSeen = groundLayer(p - shift);
+    seen = groundSeen.rgb + seen * (1.0 - groundSeen.a);
+    #endif
     vec3 glass = mix(seen, uGlass, uFrost);
     // Teinte du coloris : plus soutenue en haut du plat et vers les deux bouts arrondis (la lumiere
     // du halo y traverse le plus de verre), eclaircie vers le bas

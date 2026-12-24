@@ -12,7 +12,7 @@ const FOCUS_INK = '#0e0e12';
 
 /**
  * `overlay` : calque prémultiplié mêlé à ce qui est dessous (pastilles : devant la fiole, les unes
- * devant les autres) ; sinon opaque, le fond redessiné autour (bouton).
+ * devant les autres, ombre de couleur posée dessous) ; sinon opaque, le fond redessiné autour (bouton).
  */
 export function createGlassMaterial(overlay = false) {
   return new THREE.ShaderMaterial({
@@ -59,6 +59,18 @@ export function createGlassMaterial(overlay = false) {
       uFocusWidth: { value: 2 },
       uFocusColor: { value: new THREE.Vector3() },
       uFade: { value: 1 },
+      ...(overlay
+        ? {
+            uGlowColor: { value: new THREE.Vector3() },
+            uContactColor: { value: new THREE.Vector3() },
+            uCausticColor: { value: new THREE.Vector3() },
+            uGlow: { value: 0 },
+            uContact: { value: 0 },
+            uCaustic: { value: 0 },
+            uGlowPos: { value: new THREE.Vector2() },
+            uGlowSize: { value: new THREE.Vector2(1, 1) },
+          }
+        : {}),
     },
     depthTest: false,
     depthWrite: false,

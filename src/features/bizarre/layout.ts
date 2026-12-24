@@ -114,9 +114,53 @@ export interface PillLayout {
 }
 
 /**
- * Pastilles de la formule, sous la fiole à la place du bouton : paysage, une rangée centrée sur le
- * ballon sous la consigne (y `rowY` de la maquette), resserrée si l'écran est étroit ; portrait, deux
- * rangées (3 puis 2) sous la consigne, rapetissées si la hauteur manque.
+ * Places des pastilles (ordre de INGREDIENTS). Paysage : px de la maquette (× --sx / --sy), en couronne
+ * libre autour de la fiole (deux à gauche, trois à droite, hors du col). Portrait : parts de la largeur
+ * et de la hauteur sous l'en-tête (colonnes libres de part et d'autre du ballon, deux sous la consigne).
+ */
+const PILL_SPOTS = [
+  { x: 360, y: 300 },
+  { x: 228, y: 650 },
+  { x: 1335, y: 190 },
+  { x: 1438, y: 478 },
+  { x: 1212, y: 780 },
+];
+const PILL_SPOTS_PORTRAIT = [
+  { x: 0.16, y: 0.14 },
+  { x: 0.87, y: 0.47 },
+  { x: 0.12, y: 0.58 },
+  { x: 0.26, y: 0.92 },
+  { x: 0.76, y: 0.89 },
+];
+
+type Point = { x: number; y: number };
+
+/** Écarte `pt` du disque (`cx`, `cy`, `radius`). */
+function pushFromDisc(pt: Point, cx: number, cy: number, radius: number) {
+  const dx = pt.x - cx;
+  const dy = pt.y - cy;
+  const d = Math.hypot(dx, dy);
+  if (d >= radius) return;
+  if (d < 1e-3) {
+    pt.x = cx + radius;
+    return;
+  }
+  pt.x = cx + (dx / d) * radius;
+  pt.y = cy + (dy / d) * radius;
+}
+
+/** Écarte `pt` du segment épaissi (a → b, demi-largeur `radius`). */
+function pushFromSegment(pt: Point, a: Point, b: Point, radius: number) {
+  const ex = b.x - a.x;
+  const ey = b.y - a.y;
+  const k = Math.min(1, Math.max(0, ((pt.x - a.x) * ex + (pt.y - a.y) * ey) / Math.max(ex * ex + ey * ey, 1e-6)));
+  pushFromDisc(pt, a.x + ex * k, a.y + ey * k, radius);
+}
+
+/**
+ * Pastilles de la formule, dispersées sur la page autour de la fiole (places `PILL_SPOTS`), puis
+ * écartées du ballon, du col, de la consigne et les unes des autres, et gardées dans l'écran (sous
+ * l'en-tête).
  */
 export function pillLayout(
   layout: HeroLayout,
@@ -125,34 +169,73 @@ export function pillLayout(
   count: number,
   r: BizarreTuning['recipe'],
 ): PillLayout {
-  const s = Math.min(width / REF.width, height / REF.height);
-  const font = Math.max(16, r.font * s);
-  const slots: { x: number; y: number }[] = [];
-  if (!layout.portrait) {
-    let size = Math.max(64, r.size * s);
-    let gap = Math.max(12, r.gap * s);
-    const fit = (width * 0.92) / (count * size + (count - 1) * gap);
-    if (fit < 1) {
-      size *= fit;
-      gap *= fit;
+  const sx = width / REF.width;
+  const sy = height / REF.height;
+  const s = Math.min(sx, sy);
+  const { x: cx, y: cy, radius: R } = layout.flask;
+  const size = layout.portrait ? Math.max(56, Math.min(r.portraitSize * width, 0.1 * height, 110)) : Math.max(64, r.size * s);
+  const font = Math.max(16, (size * r.font) / r.size);
+  const half = size / 2;
+  const gap = Math.max(10, r.gap * s);
+
+  const slots: Point[] = [];
+  for (let i = 0; i < count; i++) {
+    if (layout.portrait) {
+      const spot = PILL_SPOTS_PORTRAIT[i % PILL_SPOTS_PORTRAIT.length];
+      const top = PORTRAIT.header;
+      slots.push({ x: spot.x * width, y: top + spot.y * (height - PORTRAIT.bottom - top) });
+    } else {
+      const spot = PILL_SPOTS[i % PILL_SPOTS.length];
+      slots.push({ x: spot.x * sx, y: spot.y * sy });
     }
-    const y = Math.min(r.rowY * (height / REF.height), height - size / 2 - 12);
-    const span = count * size + (count - 1) * gap;
-    const left = Math.min(Math.max(layout.flask.x - span / 2, 8), width - span - 8);
-    for (let i = 0; i < count; i++) slots.push({ x: left + size / 2 + i * (size + gap), y });
-    return { size, font, slots };
   }
-  const gap = Math.max(10, r.portraitGap * width);
-  // Consigne sur deux lignes au plus (interligne 1,4), puis les deux rangées
-  const top = captionTop(layout, height) + 2 * 1.4 * font + gap;
-  const room = (height - 16 - top - gap) / 2;
-  const size = Math.max(56, Math.min(r.portraitSize * width, 120, room));
-  const rows = [Math.ceil(count / 2), Math.floor(count / 2)];
-  let index = 0;
-  rows.forEach((n, row) => {
-    const y = top + size / 2 + row * (size + gap);
-    const span = n * size + (n - 1) * gap;
-    for (let i = 0; i < n; i++, index++) slots.push({ x: layout.flask.x - span / 2 + size / 2 + i * (size + gap), y });
-  });
+
+  // Col (du ballon à la lèvre, incliné vers la droite) et consigne (une ligne en paysage, deux en portrait)
+  const neckFrom = { x: cx + 0.39 * R, y: cy - 0.84 * R };
+  const lip = { x: cx + 0.82 * R, y: cy - 1.76 * R };
+  // Consigne : corps des légendes (bizarre.css, .bz-word__line), largeur estimée (36 signes, Megrim espacée)
+  const top = captionTop(layout, height);
+  const lines = layout.portrait ? 2 : 1;
+  const captionFont = Math.max(16, 21 * s);
+  const captionHalf = Math.min(layout.portrait ? width * 0.44 : 390 * sx, 14 * captionFont);
+  const caption = { left: cx - captionHalf, right: cx + captionHalf, top: top - 0.4 * captionFont, bottom: top + lines * 1.4 * captionFont };
+  const minY = PORTRAIT.header + half + 4;
+  const maxY = height - half - 16;
+
+  for (let pass = 0; pass < 6; pass++) {
+    for (const pt of slots) {
+      pushFromDisc(pt, cx, cy, R + half + gap);
+      pushFromSegment(pt, neckFrom, lip, 0.36 * R + half + gap);
+      // Consigne : la pastille passe au-dessus ou au-dessous, du côté le plus proche
+      if (pt.x > caption.left - half - gap && pt.x < caption.right + half + gap && pt.y > caption.top - half - gap && pt.y < caption.bottom + half + gap) {
+        const up = caption.top - half - gap;
+        const down = caption.bottom + half + gap;
+        pt.y = pt.y - up < down - pt.y || down > maxY ? up : down;
+      }
+    }
+    // Les unes des autres
+    for (let i = 0; i < slots.length; i++) {
+      for (let j = i + 1; j < slots.length; j++) {
+        const a = slots[i];
+        const b = slots[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        const want = size + gap;
+        if (d >= want) continue;
+        const push = (want - d) / 2;
+        const ux = d > 1e-3 ? dx / d : 1;
+        const uy = d > 1e-3 ? dy / d : 0;
+        a.x -= ux * push;
+        a.y -= uy * push;
+        b.x += ux * push;
+        b.y += uy * push;
+      }
+    }
+    for (const pt of slots) {
+      pt.x = Math.min(Math.max(pt.x, half + 12), width - half - 12);
+      pt.y = Math.min(Math.max(pt.y, minY), Math.max(minY, maxY));
+    }
+  }
   return { size, font, slots };
 }

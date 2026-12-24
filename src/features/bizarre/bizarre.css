@@ -626,19 +626,9 @@ html[data-bz-nogl] .bz-word__title {
   pointer-events: none;
 }
 
-/* Dans la fiole : sa place marquée, un clic l'en ressort */
+/* Dans la fiole : cachée (visibility écrite par pills.ts), sa place reste vide */
 .bz-pill[data-state="in"] {
-  color: #6c6c72;
-  cursor: pointer;
-}
-
-.bz-pill[data-state="in"]::after {
-  content: "";
-  position: absolute;
-  inset: 4%;
-  border: 1.5px dashed color-mix(in oklab, var(--pill-accent) 55%, var(--bz-ink));
-  border-radius: 50%;
-  opacity: 0.55;
+  pointer-events: none;
 }
 
 /* Sans le verre (pas de WebGL, ou canvas pas encore prêt) : pastille en CSS, comme le bouton */
@@ -657,19 +647,18 @@ html[data-bz-nogl] .bz-word__title {
   box-shadow:
     inset 0 1px 0 #fff,
     inset 0 -2px 3px rgb(255 255 255 / 0.9),
-    0 3px 0 -0.5px var(--pill-accent),
-    0 5px 14px -3px color-mix(in oklab, var(--pill-accent) 70%, transparent),
-    0 0 28px color-mix(in oklab, var(--pill-accent) 35%, transparent),
-    0 10px 24px -8px rgb(0 0 0 / 0.12);
+    0 1.5px 0 -0.5px color-mix(in oklab, var(--pill-accent) 80%, white),
+    0 0 18px color-mix(in oklab, var(--pill-accent) 14%, transparent),
+    0 26px 18px -14px color-mix(in oklab, var(--pill-accent) 55%, transparent),
+    0 8px 16px -10px rgb(0 0 0 / 0.1);
 }
 
-.bz-pill[data-state="in"]::before,
 html[data-bz-ready]:not([data-bz-nogl]) .bz-pill::before {
   visibility: hidden;
 }
 
-/* Verre WebGL : l'anneau de focus est dessiné par le canvas (sauf pour une place vide) */
-html[data-bz-ready]:not([data-bz-nogl]) .bz-pill:not([data-state="in"]):focus-visible {
+/* Verre WebGL : l'anneau de focus est dessiné par le canvas */
+html[data-bz-ready]:not([data-bz-nogl]) .bz-pill:focus-visible {
   outline: none;
 }
 

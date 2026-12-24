@@ -5,10 +5,11 @@ import { INGREDIENTS } from '../config';
 import { attachPills } from '../pills';
 import { useBizarre } from '../store';
 
-// Formule, après le manifeste : consigne à la place des légendes, pastilles (vrais boutons) sous la
-// fiole. Placées, glissées et versées par `pills.ts` ; leur verre est dessiné dans le canvas
-// (canvas/GlassPills). Une pastille dans la fiole garde sa place (cercle en pointillés) : un clic l'en
-// ressort. React ne rend que l'état versé (aria-pressed, annonce) : rien par image.
+// Formule, après le manifeste : consigne à la place des légendes, pastilles (vrais boutons) dispersées
+// autour de la fiole. Placées, glissées et versées par `pills.ts` ; leur verre est dessiné dans le
+// canvas (canvas/GlassPills). Une pastille versée disparaît (sa place reste vide) ; un clic sur la
+// fiole la vide et toutes reprennent leur place. React ne rend que l'état versé (aria-pressed,
+// annonce) : rien par image.
 
 export function Recipe() {
   const root = useRef<HTMLElement>(null);
@@ -49,8 +50,8 @@ export function Recipe() {
         })}
       </div>
       <p id="bz-recipe-help" className="sr-only">
-        Glisser une pastille dans la fiole, ou l’activer : elle y est versée et le liquide prend le mélange. L’activer de
-        nouveau la retire.
+        Glisser une pastille dans la fiole, ou l’activer : elle y est versée et le liquide prend le mélange. Activer la
+        fiole la vide.
       </p>
       <p className="sr-only" aria-live="polite">
         {inFlask.length > 0 ? `Dans la fiole : ${inFlask.map((item) => item.label).join(', ')}.` : 'La fiole est vide.'}

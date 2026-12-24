@@ -535,20 +535,23 @@ export const BZ_TUNING = {
   },
   recipe: {
     /**
-     * Pastilles (verre du bouton, rondes) : diamètre et écart (px de maquette, × --s ; portrait : part
-     * de la largeur, deux rangées), centre de la rangée en paysage (px de maquette), corps du texte.
+     * Pastilles (verre du bouton, rondes), dispersées autour de la fiole : diamètre (px de maquette,
+     * × --s ; portrait : part de la largeur, au plus 10 % de la hauteur), écart minimal à la fiole, à
+     * la consigne et entre elles (px de maquette), corps du texte (au diamètre `size`).
      */
     size: 104,
-    gap: 30,
-    rowY: 868,
-    portraitSize: 0.2,
-    portraitGap: 0.04,
+    portraitSize: 0.18,
+    gap: 18,
     font: 23,
-    /** Apparition : montée (px), échelonnement (part de la plage) ; flottement (px, période en s). */
-    rise: 28,
+    /**
+     * Apparition : montée (px), échelle de départ (puis léger rebond), échelonnement (part de la
+     * plage) ; flottement (px, période en s).
+     */
+    rise: 14,
+    pop: 0.72,
     stagger: 0.12,
-    float: 3,
-    floatPeriod: 4.2,
+    float: 5,
+    floatPeriod: 4.6,
     /**
      * Glisser : agrandie quand on la tient, retour à sa place (ressort : raideur, amortissement) ;
      * versement (durée en s, échelle à l'arrivée dans le col).
@@ -558,10 +561,27 @@ export const BZ_TUNING = {
     returnDamping: 16,
     absorb: 0.6,
     absorbScale: 0.14,
-    /** Verre : biseau (part du rayon), halo (× celui du bouton), soulèvement de l'ombre tenue (px). */
+    /** Verre : biseau (part du rayon), halo (× celui du bouton), filet coloré sous le bord bas (intensité, px). */
     bevel: 0.38,
-    haloBoost: 1.15,
-    heldShadow: 14,
+    halo: 0.25,
+    band: 0.3,
+    bandWidth: 1.6,
+    /** Ombre neutre (× celle du bouton). */
+    shadow: 0.35,
+    /**
+     * Ombre de couleur posée sous la pastille (comme le sol de la fiole) : lueur gaussienne
+     * mix(ton moyen, ton clair) (intensité, part du clair), cœur de contact du ton sombre, caustique
+     * claire ; centre sous la pastille et demi-axes (en rayons). Tenue : l'ombre s'éloigne (px).
+     */
+    glow: 0.62,
+    glowLight: 0.35,
+    contact: 0.12,
+    caustic: 0.55,
+    glowX: 0.12,
+    glowY: 1.2,
+    glowWidth: 1.05,
+    glowHeight: 0.26,
+    heldShadow: 16,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

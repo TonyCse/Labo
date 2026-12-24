@@ -5,7 +5,7 @@ import { flaskRuntime } from './flask/flaskRuntime';
 import { kickFlask } from './flask/motion';
 import { hitFlask } from './flask/pointer';
 import { pillLayout, type HeroLayout } from './layout';
-import { addIngredient, removeIngredient, useBizarre } from './store';
+import { addIngredient, clearRecipe, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
 // Formule (sans three) : pastilles DOM (vrais boutons : glisser, clic, clavier) dont le canvas dessine le
@@ -13,8 +13,9 @@ import { useBizarreTuning } from './tuning';
 // du défilement : DOM et canvas en phase).
 // Une pastille est à sa place (elle flotte), tenue (elle suit le pointeur), de retour (ressort), versée
 // (arc jusqu'au col, elle rapetisse et s'efface ; à l'arrivée le liquide prend le mélange, secousse et
-// gerbe), dans la fiole (sa place reste marquée : un clic l'en ressort) ou en sortie (du col à sa place).
-// Clic ou touche sans glisser : versée (ou ressortie) d'elle-même.
+// gerbe), dans la fiole (cachée, sa place reste vide) ou en sortie (du col à sa place : la fiole vidée).
+// Clic ou touche sans glisser : versée d'elle-même. Clic sur la fiole qui en contient : vidée
+// (`emptyFlask`), toutes ressortent.
 
 type PillState = 'slot' | 'drag' | 'return' | 'absorb' | 'in' | 'out';
 
@@ -45,6 +46,8 @@ export interface Pill {
   squashX: number;
   squashY: number;
   alpha: number;
+  /** Ombre de couleur posée dessous (0 → 1 : elle s'efface quand la pastille vole vers le col). */
+  ground: number;
   /** Tenue (0 → 1), au-dessus de la fiole, survol, appui, focus clavier (ressorts et fondus). */
   held: Spring;
   over: Spring;
@@ -86,6 +89,7 @@ function newPill(id: IngredientId): Pill {
     squashX: 1,
     squashY: 1,
     alpha: 0,
+    ground: 1,
     held: { x: 0, v: 0 },
     over: { x: 0, v: 0 },
     hover: { x: 0, v: 0 },
@@ -169,7 +173,8 @@ function arc(fromX: number, fromY: number, k: number) {
   const lip = lipPoint();
   const lift = Math.max(40, Math.hypot(lip.x - fromX, lip.y - fromY) * 0.3);
   const cx = fromX * 0.35 + lip.x * 0.65;
-  const cy = Math.min(fromY, lip.y) - lift;
+  // Point de contrôle borné au haut de l'écran : l'arc d'une pastille lointaine ne passe pas sous la nav
+  const cy = Math.max(Math.min(fromY, lip.y) - lift, 0);
   const a = 1 - k;
   return { x: a * a * fromX + 2 * a * k * cx + k * k * lip.x, y: a * a * fromY + 2 * a * k * cy + k * k * lip.y };
 }
@@ -181,12 +186,41 @@ function startAbsorb(p: Pill) {
   p.t = 0;
 }
 
-function startOut(p: Pill) {
-  removeIngredient(p.id);
-  const { freeze, reducedMotion } = useBizarre.getState();
+function easeOutBack(t: number) {
+  const c = 1.4;
+  const x = clamp01(t) - 1;
+  return 1 + (c + 1) * x * x * x + c * x * x;
+}
+
+/** Focus d'une pastille qui part dans la fiole : passe à la suivante encore à sa place, sinon à la fiole. */
+function handFocus(p: Pill) {
+  if (!p.el || document.activeElement !== p.el) return;
+  const { pills } = pillRuntime;
+  const from = pills.indexOf(p);
+  const next = pills
+    .map((_, k) => pills[(from + 1 + k) % pills.length])
+    .find((other) => other !== p && other.el && (other.state === 'slot' || other.state === 'return'));
+  const target = next?.el ?? document.querySelector<HTMLElement>('.bz-flask-key');
+  target?.focus({ preventScroll: true });
+}
+
+/**
+ * Fiole vidée (clic ou touche sur la fiole pendant la formule) : les pastilles versées ressortent du col
+ * une à une et regagnent leur place, eau claire, une secousse. Faux si elle était déjà vide.
+ */
+export function emptyFlask() {
+  const { recipe, freeze, reducedMotion } = useBizarre.getState();
+  if (!recipe.length) return false;
+  let order = 0;
+  for (const id of recipe) {
+    const p = pillRuntime.pills.find((pill) => pill.id === id);
+    if (!p || p.state !== 'in') continue;
+    p.state = 'out';
+    p.t = reducedMotion ? 0 : -0.09 * order++;
+  }
+  clearRecipe();
   if (!freeze && !reducedMotion) kickFlask();
-  p.state = 'out';
-  p.t = 0;
+  return true;
 }
 
 /**
@@ -223,11 +257,12 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     // Une pastille versée ailleurs (état rechargé, autre onglet du store) : dans la fiole
     if (recipe.includes(p.id) && (p.state === 'slot' || p.state === 'return')) p.state = 'in';
     if (!recipe.includes(p.id) && p.state === 'in') p.state = 'slot';
+    const period = Math.max(t.floatPeriod, 0.5) * (1 + 0.14 * ((i % 3) - 1));
 
     const slot = L.slots[i];
     const appear = smooth((share - i * stagger) / (1 - (n - 1) * stagger));
-    const phase = (r.time / Math.max(t.floatPeriod, 0.5)) * Math.PI * 2 + i * 1.7;
-    const restX = slot.x + (still ? 0 : Math.cos(phase * 0.7) * t.float * 0.5);
+    const phase = (r.time / period) * Math.PI * 2 + i * 1.7;
+    const restX = slot.x + (still ? 0 : Math.cos(phase * 0.7) * t.float * 0.6);
     const restY = slot.y + (still ? 0 : Math.sin(phase) * t.float) + (1 - appear) * t.rise;
     if (!p.placed) {
       p.x = restX;
@@ -235,8 +270,10 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
       p.placed = true;
     }
 
-    let scale = 1;
+    // Apparition : elle grossit avec un léger rebond (lié au défilement, réversible)
+    let scale = reduced ? 1 : t.pop + (1 - t.pop) * easeOutBack(appear);
     let alpha = appear;
+    let ground = 1;
     switch (p.state) {
       case 'slot':
       case 'in':
@@ -266,7 +303,9 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         p.y = point.y;
         scale = 1 + (t.absorbScale - 1) * k * k;
         alpha = Math.max(appear, 0.6) * (1 - smooth((k - 0.7) / 0.3));
+        ground = 1 - smooth(k / 0.45);
         if (k >= 1) {
+          handFocus(p);
           p.state = 'in';
           alpha = 0;
           addIngredient(p.id);
@@ -284,6 +323,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         const grow = 1 - (1 - k) * (1 - k);
         scale = t.absorbScale + (1 - t.absorbScale) * grow;
         alpha = appear * smooth(k / 0.3);
+        ground = smooth((k - 0.55) / 0.45);
         if (k >= 1) p.state = 'slot';
         break;
       }
@@ -312,16 +352,18 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     p.squashX = 1 + button.squashX * p.press.x;
     p.squashY = 1 - button.squashY * p.press.x;
     p.alpha = alpha;
+    p.ground = ground;
 
-    // DOM : le bouton suit le verre ; dans la fiole, sa place marquée (cercle en pointillés)
+    // DOM : le bouton suit le verre ; dans la fiole, caché (sa place reste vide)
     const el = p.el;
     if (!el) return;
     const half = L.size / 2;
     const sx = p.drawScale * p.squashX;
     const sy = p.drawScale * p.squashY;
+    const hidden = p.state === 'in' || (appear <= 0.001 && p.state !== 'drag');
     writeStyle(el, 'transform', `translate3d(${(p.drawX - half).toFixed(2)}px, ${(p.drawY - half).toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`);
-    writeStyle(el, 'opacity', (p.state === 'in' ? appear : alpha).toFixed(3));
-    writeStyle(el, 'visibility', appear <= 0.001 && p.state !== 'drag' ? 'hidden' : 'visible');
+    writeStyle(el, 'opacity', alpha.toFixed(3));
+    writeStyle(el, 'visibility', hidden ? 'hidden' : 'visible');
     if (el.dataset.state !== p.state) el.dataset.state = p.state;
   });
 }
@@ -403,7 +445,6 @@ export function attachPills(container: HTMLElement) {
         return;
       }
       if (p.state === 'slot' || p.state === 'return') startAbsorb(p);
-      else if (p.state === 'in') startOut(p);
     });
     listen(el, 'pointerenter', (event) => {
       if (event.pointerType === 'mouse') p.hovered = true;

@@ -1,10 +1,22 @@
-import { nextColor, useBizarre } from '../store';
+import { emptyFlask } from '../pills';
+import { nextColor, RECIPE_STAGE, useBizarre } from '../store';
 import { kickFlask } from './motion';
 
 // Action de la fiole (sans three : partagée par le pointeur du canvas et le bouton clavier du DOM).
 
-/** Clic, tap ou touche sur la fiole : coloris suivant ; secousse et gerbe de bulles sauf au gel et en mouvement réduit. */
+/** La fiole se vide au clic : formule affichée et au moins une pastille dedans. */
+export function flaskEmpties() {
+  const { word, recipe } = useBizarre.getState();
+  return word === RECIPE_STAGE && recipe.length > 0;
+}
+
+/**
+ * Clic, tap ou touche sur la fiole : coloris suivant (accueil) ; pendant la formule, si elle contient
+ * des pastilles, vidée (elles regagnent leur place) ; sinon secousse et gerbe de bulles, sauf au gel et
+ * en mouvement réduit.
+ */
 export function pressFlask() {
+  if (flaskEmpties() && emptyFlask()) return;
   const { freeze, reducedMotion } = useBizarre.getState();
   nextColor();
   if (!freeze && !reducedMotion) kickFlask();
