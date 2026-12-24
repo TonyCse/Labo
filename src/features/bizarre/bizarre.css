@@ -541,6 +541,8 @@ html[data-bz-nogl] .bz-word__title {
   font-size: max(16px, calc(21 * var(--s)));
   line-height: 1.4;
   letter-spacing: 0.16em;
+  /* Megrim n'a qu'une graisse (fine) : épaissie par un contour de la couleur du texte */
+  -webkit-text-stroke: 0.05em currentColor;
   text-align: center;
   text-transform: uppercase;
   text-wrap: balance;

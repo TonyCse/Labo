@@ -56,10 +56,24 @@ export function activeWord(screens: number, previous: number, m: Manifesto) {
   return index;
 }
 
-/** Légende du mot (0 → 1) selon sa phase : pleine autour de la pose, fondue jusqu'à `caption`. */
-export function captionShare(u: number, m: Manifesto) {
-  const a = Math.abs(u);
-  const edge = Math.max(m.caption, 0.02);
-  const t = Math.min(1, Math.max(0, (a - edge * 0.5) / (edge * 0.5)));
-  return 1 - t * t * (3 - 2 * t);
+function fadeOut(t: number) {
+  const k = Math.min(1, Math.max(0, t));
+  return 1 - k * k * (3 - 2 * k);
+}
+
+/** Part des capitales encrée (le bas du dégradé se fond dans le papier) : la légende part avec elle. */
+const INKED = 0.9;
+
+/**
+ * Légende du mot (0 → 1). Avant la pose : selon la phase, fondue en arrivant jusqu'à `caption`. Après :
+ * pleine tant que le mot est là, fondue pendant que ses lettres passent le haut de l'écran (du haut
+ * des capitales à la fin de leur partie encrée), `shift` = décalage du mot (px).
+ */
+export function captionShare(u: number, shift: number, layout: HeroLayout, m: Manifesto) {
+  if (u <= 0) {
+    const edge = Math.max(m.caption, 0.02);
+    return fadeOut((-u - edge * 0.5) / (edge * 0.5));
+  }
+  const top = layout.baseline - layout.capHeight + shift;
+  return fadeOut(-top / Math.max(layout.capHeight * INKED, 1));
 }

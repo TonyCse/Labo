@@ -421,12 +421,13 @@ export const BZ_TUNING = {
   manifesto: {
     /**
      * Chronologie, en hauteurs d'écran de défilement : premier mot posé (à la place de BIZARRE), écart
-     * entre deux mots posés, demi-trajet d'un mot (du bas de l'écran à sa place), défilement après le
-     * dernier mot posé. Vitesse à la pose (part de la vitesse moyenne : le mot ralentit derrière la
-     * fiole sans s'arrêter).
+     * entre deux mots posés (assez pour que le mot suivant n'atteigne la légende qu'une fois partie avec
+     * son mot : 1,55 laisse au moins 20 px, de 390 × 760 à 2560 × 1080), demi-trajet d'un mot (du bas
+     * de l'écran à sa place), défilement après le dernier mot posé. Vitesse à la pose (part de la
+     * vitesse moyenne : le mot ralentit derrière la fiole sans s'arrêter).
      */
     first: 1.15,
-    step: 1.35,
+    step: 1.55,
     travel: 0.85,
     tail: 0.12,
     hold: 0.2,
@@ -443,7 +444,10 @@ export const BZ_TUNING = {
     /** Lissage du défilement (1/s ; toucher : plus vif, le geste natif a déjà son inertie). */
     smooth: 9,
     smoothTouch: 16,
-    /** Légende : demi-largeur de sa fenêtre autour de la pose (part du demi-trajet), montée (px). */
+    /**
+     * Légende : avance de son apparition sur la pose (part du demi-trajet ; elle part avec les lettres
+     * du mot, quand elles passent le haut de l'écran), montée en paraissant et en partant (px).
+     */
     caption: 0.32,
     captionRise: 14,
     /**

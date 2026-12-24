@@ -144,11 +144,11 @@ export function stepScroll(timestamp: number) {
   write(dom.hero, 'opacity', r.heroFade >= 1 ? '' : r.heroFade.toFixed(3));
   write(dom.hero, 'visibility', r.heroFade <= 0 ? 'hidden' : '');
   write(dom.heroWord, 'transform', first.shift === 0 ? '' : `translate3d(0, ${first.shift.toFixed(2)}px, 0)`);
-  const edge = Math.max(m.caption, 0.02);
   for (let i = 1; i < WORD_COUNT; i++) {
     const w = r.words[i];
-    const share = captionShare(w.u, m);
-    const rise = -Math.min(1, Math.max(-1, w.u / edge)) * m.captionRise;
+    // Légende : monte en paraissant, immobile tant qu'elle est pleine, monte encore en partant
+    const share = captionShare(w.u, w.shift, layout, m);
+    const rise = (w.u < 0 ? 1 - share : share - 1) * m.captionRise;
     write(dom.lines[i - 1], 'opacity', share.toFixed(3));
     write(dom.lines[i - 1], 'transform', `translate3d(0, ${rise.toFixed(2)}px, 0)`);
     write(dom.titles[i - 1], 'transform', `translate3d(0, ${w.shift.toFixed(2)}px, 0)`);
