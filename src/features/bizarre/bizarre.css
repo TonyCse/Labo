@@ -907,14 +907,73 @@ html[data-bz-nogl] .bz-flask-key {
   }
 }
 
+/* Lettres de « Retourner » (découpées par dom/BizarreCursor) : quand la pastille bascule, elles tombent
+   au bas de la pastille et glissent vers son bout bas sans la quitter (--dx, --dy, --r : px et ° dans le
+   repère de la pastille), s'y tassent, sont bousculées à chaque à-coup (en retard sur la pastille), puis
+   reprennent vite leur place avec un petit rebond quand elle se redresse. Même durée que bz-pill-pour. */
+.bz-letter {
+  display: inline-block;
+}
+
+.lab-cursor[data-shape="retourner"] .bz-letter {
+  animation: bz-letter-fall 1.9s infinite;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+
+@keyframes bz-letter-fall {
+  0%,
+  6% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.5);
+  }
+  16% {
+    transform: translate(calc(var(--dx) * 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: ease-out;
+  }
+  21% {
+    transform: translate(calc(var(--dx) * 1px - 3px), calc(var(--dy) * 1px - 2.5px)) rotate(calc(var(--r) * 1.2deg));
+    animation-timing-function: ease-in;
+  }
+  26% {
+    transform: translate(calc(var(--dx) * 1px + 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: ease-out;
+  }
+  31% {
+    transform: translate(calc(var(--dx) * 1px - 3px), calc(var(--dy) * 1px - 2.5px)) rotate(calc(var(--r) * 0.85deg));
+    animation-timing-function: ease-in;
+  }
+  36% {
+    transform: translate(calc(var(--dx) * 1px + 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: ease-out;
+  }
+  41% {
+    transform: translate(calc(var(--dx) * 1px - 2px), calc(var(--dy) * 1px - 1.5px)) rotate(calc(var(--r) * 1.1deg));
+    animation-timing-function: ease-in;
+  }
+  46%,
+  50% {
+    transform: translate(calc(var(--dx) * 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  57% {
+    transform: translate(0, -2px) rotate(calc(var(--r) * -0.15deg));
+    animation-timing-function: ease-in-out;
+  }
+  61%,
+  100% {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lab-cursor__pill,
-  .bz-ghost__pill {
+  .bz-ghost__pill,
+  .bz-letter {
     animation: none !important;
   }
 }
 
-html[data-bz-freeze] :is(.lab-cursor__pill, .bz-ghost__pill) {
+html[data-bz-freeze] :is(.lab-cursor__pill, .bz-ghost__pill, .bz-letter) {
   animation: none !important;
 }
 
