@@ -444,6 +444,8 @@ export const BZ_TUNING = {
     /** Lissage du défilement (1/s ; toucher : plus vif, le geste natif a déjà son inertie). */
     smooth: 9,
     smoothTouch: 16,
+    /** Bouton « Explorer le lab » : durée du défilement doux jusqu'au premier mot posé (s). */
+    glide: 1.7,
     /**
      * Légende : avance de son apparition sur la pose (part du demi-trajet ; elle part avec les lettres
      * du mot, quand elles passent le haut de l'écran), montée en paraissant et en partant (px).

@@ -1,7 +1,16 @@
 import { MANIFESTO_WORDS } from './config';
 import { kickFlask } from './flask/motion';
 import { heroLayout } from './layout';
-import { activeWord, captionShare, manifestoScreens, WORD_COUNT, wordPhase, wordShift, wordTravel } from './manifesto';
+import {
+  activeWord,
+  captionShare,
+  manifestoScreens,
+  WORD_COUNT,
+  wordCenter,
+  wordPhase,
+  wordShift,
+  wordTravel,
+} from './manifesto';
 import { useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -59,6 +68,8 @@ type StyleKey = 'transform' | 'opacity' | 'visibility';
 let dom: Dom | null = null;
 let touch = false;
 let lastKick = Number.NEGATIVE_INFINITY;
+/** Défilement doux en cours (bouton « Explorer le lab ») : départ, arrivée (px), début (ms), durée. */
+let glide: { from: number; to: number; start: number; duration: number } | null = null;
 /** Dernières valeurs écrites par élément : n'écrire que ce qui change. */
 const written = new WeakMap<HTMLElement, Partial<Record<StyleKey, string>>>();
 
@@ -96,6 +107,17 @@ export function stepScroll(timestamp: number) {
   const state = useBizarre.getState();
   const m = useBizarreTuning.getState().manifesto;
   const compose = Math.max(r.compose, 1);
+
+  // Défilement doux : la page défile pour de vrai (sinueuse, lente au départ et à l'arrivée), puis le
+  // lissage habituel ; le moindre geste l'interrompt
+  if (glide) {
+    if (glide.start < 0) glide.start = timestamp;
+    const k = Math.min(1, (timestamp - glide.start) / glide.duration);
+    const y = glide.from + (glide.to - glide.from) * (0.5 - 0.5 * Math.cos(Math.PI * k));
+    window.scrollTo(0, y);
+    r.target = y;
+    if (k >= 1) glide = null;
+  }
 
   // Lissage (inertie) ; gel, mouvement réduit et première image : la position tout de suite
   const instant = !r.started || state.freeze || state.reducedMotion;
@@ -160,6 +182,24 @@ export function measureScroll() {
   if (dom) measure();
 }
 
+/**
+ * Défilement doux jusqu'au mot `i` posé (bouton « Explorer le lab » : CRÉATIF ; le coloris de la fiole
+ * suit, avec sa secousse). Gel, mouvement réduit : saut direct.
+ */
+export function glideToWord(i: number) {
+  if (!dom) return;
+  const state = useBizarre.getState();
+  const m = useBizarreTuning.getState().manifesto;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const to = Math.min(max, Math.round(wordCenter(i, m) * Math.max(scrollRuntime.compose, 1)));
+  if (state.freeze || state.reducedMotion || m.glide <= 0) {
+    glide = null;
+    window.scrollTo(0, to);
+    return;
+  }
+  glide = { from: window.scrollY, to, start: -1, duration: m.glide * 1000 };
+}
+
 /** Hauteur de la composition (100svh) pour le canvas ; avant le branchement : celle du canvas. */
 export function composeHeight(canvasHeight: number) {
   return scrollRuntime.compose > 0 ? scrollRuntime.compose : canvasHeight;
@@ -195,16 +235,24 @@ export function attachScroll() {
   const onScroll = () => {
     r.target = window.scrollY;
   };
+  // Tout geste reprend la main sur le défilement doux
   const onPointer = (event: PointerEvent) => {
     touch = event.pointerType !== 'mouse';
+    glide = null;
   };
   const onWheel = () => {
     touch = false;
+    glide = null;
+  };
+  const onGesture = () => {
+    glide = null;
   };
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', measure);
   window.addEventListener('pointerdown', onPointer, { passive: true });
   window.addEventListener('wheel', onWheel, { passive: true });
+  window.addEventListener('touchstart', onGesture, { passive: true });
+  window.addEventListener('keydown', onGesture);
 
   // Premier pas tout de suite : position restaurée au rechargement, mot et coloris avant la première image
   stepScroll(performance.now());
@@ -223,6 +271,9 @@ export function attachScroll() {
     window.removeEventListener('resize', measure);
     window.removeEventListener('pointerdown', onPointer);
     window.removeEventListener('wheel', onWheel);
+    window.removeEventListener('touchstart', onGesture);
+    window.removeEventListener('keydown', onGesture);
+    glide = null;
     dom = null;
   };
 }

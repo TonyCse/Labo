@@ -37,6 +37,15 @@ html::-webkit-scrollbar {
   display: none;
 }
 
+/* Megrim n'a qu'une graisse (fine) : navigation, accroche, bouton et légendes du manifeste épaissis par
+   un contour de la couleur du texte (le contour ne change ni l'avance ni la mise en page) */
+.bz-nav,
+.bz-tagline,
+.bz-explore,
+.bz-word__line {
+  -webkit-text-stroke: 0.05em currentColor;
+}
+
 body {
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 16px;
@@ -501,6 +510,11 @@ html[data-bz-freeze] *::after {
   inset: 0;
 }
 
+/* Cible du focus du bouton « Explorer le lab », pas un contrôle : pas d'anneau */
+.bz-word:focus {
+  outline: none;
+}
+
 .bz-word__title {
   position: absolute;
   width: 1px;
@@ -541,8 +555,6 @@ html[data-bz-nogl] .bz-word__title {
   font-size: max(16px, calc(21 * var(--s)));
   line-height: 1.4;
   letter-spacing: 0.16em;
-  /* Megrim n'a qu'une graisse (fine) : épaissie par un contour de la couleur du texte */
-  -webkit-text-stroke: 0.05em currentColor;
   text-align: center;
   text-transform: uppercase;
   text-wrap: balance;
