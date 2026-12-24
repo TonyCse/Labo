@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { ContextCursor, type CursorContext } from '@/components/ui/ContextCursor';
-import { CursorIcons } from '@/components/ui/CursorIcons';
 import { useCursor } from '@/store/useCursor';
 import { flaskEmpties } from '../flask/press';
 import { scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 
-// Curseur contextuel de l'accueil, branché sur /bizarre : sur la fiole, « Secouer » (clic : coloris
+// Curseur contextuel de l'accueil, branché sur /bizarre (verbes sans icône, pastille animée :
+// bizarre.css) : sur la fiole, « Secouer » (clic : coloris
 // suivant à l'accueil, secousse partout), « Retourner » quand elle contient des pastilles de la formule
 // (clic : vidée) ; « Défiler » après un temps sans geste, en haut de la page seulement (invitation au
 // manifeste). Styles propres à /bizarre (`bizarre.css`, verbe en Megrim).
@@ -45,9 +45,8 @@ function CursorWarmup() {
       </div>
       <div className="lab-cursor bz-cursor-warm" data-shape="secouer" data-grip="open" aria-hidden="true">
         <div className="lab-cursor__ring">
-          <div className="lab-cursor__pill" style={{ width: 130, height: 44 }}>
+          <div className="lab-cursor__pill" style={{ width: 120, height: 44 }}>
             <span className="lab-cursor__content">
-              <CursorIcons />
               <span className="lab-cursor__verb">Secouer</span>
             </span>
           </div>

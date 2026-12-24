@@ -1,14 +1,13 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { CursorIcons } from '@/components/ui/CursorIcons';
 import { flaskRuntime } from '../flask/flaskRuntime';
 import { useBizarre } from '../store';
 
 /**
  * Toucher : pas de curseur. Comme sur l'accueil (ui/CursorGhost), une pastille fantôme « Secouer »
- * (icône, appui qui pulse) paraît une fois près de la fiole, peu après l'arrivée de la scène, puis
- * s'efface. Ni en mouvement réduit (règle de l'accueil), ni au gel (captures).
+ * (verbe seul, la pastille se secoue ; appui qui pulse) paraît une fois près de la fiole, peu après
+ * l'arrivée de la scène, puis s'efface. Ni en mouvement réduit (règle de l'accueil), ni au gel (captures).
  */
 
 /** Délai après l'arrivée de la scène, durée d'affichage (ms). */
@@ -51,7 +50,6 @@ export function BizarreGhost() {
   return (
     <div ref={root} className="bz-ghost" data-on="false" data-shape="secouer" aria-hidden="true">
       <span className="bz-ghost__pill">
-        <CursorIcons />
         <span className="bz-ghost__verb">Secouer</span>
       </span>
       <span className="bz-ghost__tap" />
