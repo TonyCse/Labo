@@ -1,0 +1,71 @@
+import { burstRuntime } from './burst';
+import type { BizarreTuning } from './config';
+import { manifestoScreens } from './manifesto';
+
+// Après la fin (sans three) : une fois le mot liquide formé, le défilement plonge la caméra dans le trou
+// du R (il perce depuis son centre, grandit jusqu'à couvrir l'écran ; on y voit le tunnel, loin derrière),
+// puis la traverse dans le tunnel (repris de l'accueil). Tout est fonction du défilement lissé, réversible ;
+// seul le départ attend que le mot soit formé (l'éclatement se joue en temps réel) : un défilement arrivé
+// avant est rattrapé en douceur. Appelé par le pas du défilement (`stepScroll`) : DOM et canvas en phase.
+
+type Manifesto = BizarreTuning['manifesto'];
+type Portal = BizarreTuning['portal'];
+
+export const portalRuntime = {
+  /** Défilement (écrans) depuis le début du zoom, rattrapage compris. */
+  progress: 0,
+  /** Zoom dans le R (0 → 1), puis tunnel (écrans depuis son entrée). */
+  zoom: 0,
+  tunnel: 0,
+  /** Zoom au bout : le trou couvre l'écran, le reste de la scène n'est plus dessiné. */
+  cover: false,
+  /** Avance permise (écrans) : 0 tant que le mot n'est pas formé, puis croît à `catchUp` / s. */
+  cap: 0,
+};
+
+function smoothstep(a: number, b: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Pas du portail. `screens` : défilement lissé (écrans) ; `instant` : gel, mouvement réduit ou premier pas
+ * (position restaurée : pas de rattrapage).
+ */
+export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal, duration: number, instant: boolean) {
+  const r = portalRuntime;
+  const span = Math.max(p.zoomSpan, 0.05);
+  const total = span + Math.max(p.tunnelSpan, 0);
+  const raw = Math.min(total, Math.max(0, screens - manifestoScreens(m)));
+  const formed = burstRuntime.past && burstRuntime.t >= Math.max(duration, 0.1) - 1e-3;
+  if (!formed) r.cap = 0;
+  else if (instant) r.cap = Number.POSITIVE_INFINITY;
+  else r.cap = Math.max(r.cap, r.progress) + dt * Math.max(p.catchUp, 0.05);
+  r.progress = Math.min(raw, r.cap);
+  r.zoom = Math.min(1, r.progress / span);
+  r.tunnel = Math.max(0, r.progress - span);
+  r.cover = r.zoom >= 1;
+}
+
+/** Étapes du zoom (`zoom` 0 → 1), partagées par le canvas et le DOM. */
+export function portalShape(zoom: number, p: Portal) {
+  const k = Math.min(1, Math.max(0, (zoom - p.scaleFrom) / Math.max(1 - p.scaleFrom, 0.05)));
+  const a = Math.min(1, Math.max(0, (zoom - 0.1) / 0.9));
+  return {
+    /** Le trou perce depuis son centre jusqu'au bord de la lettre. */
+    open: smoothstep(0, Math.max(p.openTo, 0.01), zoom),
+    /** Part du grossissement, en logarithme (lente au départ et à l'arrivée). */
+    scale: k * k * (3 - 2 * k),
+    /** Le trou gagne le centre de l'écran. */
+    center: smoothstep(p.centerFrom, Math.max(p.centerTo, p.centerFrom + 0.01), zoom),
+    /** Recul restant de la caméra du tunnel (part de `approach`), qui s'avance vers l'entrée. */
+    approach: 1 - Math.pow(a, 1.5),
+    /** Anneaux allumés de l'avant vers le fond, étoiles une à une. */
+    rings: smoothstep(0.04, 0.7, zoom),
+    stars: smoothstep(0, 0.45, zoom),
+    /** Légende du mot : partie au premier défilement. */
+    caption: 1 - smoothstep(0, 0.12, zoom),
+    /** Écran presque tout dans le tunnel : en-tête et curseur passent en clair. */
+    night: zoom >= 0.68,
+  };
+}

@@ -100,6 +100,20 @@ export const FINAL_WORD = {
 } as const;
 
 /**
+ * Tunnel (provisoire : les métiers du tunnel de l'accueil), après le zoom dans le trou du R du mot final.
+ * `at` : défilement (écrans depuis l'entrée du tunnel) auquel la caméra passe le mot.
+ */
+export const TUNNEL_WORDS = [
+  { text: 'Stratégie', note: 'Positionnement, plateforme de marque', at: 0.75 },
+  { text: 'Identité', note: 'Logo, typographie, couleurs', at: 1.3 },
+  { text: 'Sites web', note: 'Expériences immersives', at: 1.85 },
+  { text: 'Motion', note: 'Animation, vidéo, 3D', at: 2.4 },
+  { text: 'Réseaux sociaux', note: 'Ligne éditoriale, community', at: 2.95 },
+  { text: 'Contenus', note: 'Photo, rédaction, podcasts', at: 3.5 },
+  { text: 'Événements', note: 'Lancements, scénographie', at: 4.05 },
+] as const;
+
+/**
  * Verre du bouton selon le coloris (mesuré sur les maquettes) : part de la teinte réglée (`button.tint`),
  * voile gris, bande sous le bord (accent → ton clair, puis vers le blanc). Le noir garde un verre
  * presque blanc et une bande bleu-gris ; le jaune, un verre gris-vert. `glowWhite` : lueur du survol éclaircie
@@ -195,12 +209,16 @@ export type QualityTier = 'low' | 'medium' | 'high';
 /**
  * Qualité : détectée au chargement (téléphone : medium), baissée d'un cran quand les images ralentissent
  * (PerformanceMonitor), réglable en ?debug. Résolution du canvas (`dpr` : bornes), fluide du curseur ;
- * bulles (part dessinée) dans FlaskBubbles, dispersion coupée en basse qualité (fiole).
+ * bulles (part dessinée) dans FlaskBubbles, dispersion coupée en basse qualité (fiole). Tunnel de la fin :
+ * étoiles lointaines et proches, grains de poussière, résolution de son rendu (px par px CSS, au plus).
  */
-export const BZ_QUALITY: Record<QualityTier, { dpr: [number, number]; fluid: boolean; sim: number; dye: number; iterations: number }> = {
-  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10 },
-  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8 },
-  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6 },
+export const BZ_QUALITY: Record<
+  QualityTier,
+  { dpr: [number, number]; fluid: boolean; sim: number; dye: number; iterations: number; stars: number; nearStars: number; dust: number; tunnelDpr: number }
+> = {
+  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5 },
+  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25 },
+  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1 },
 };
 
 /** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */
@@ -717,6 +735,107 @@ export const BZ_TUNING = {
     bounce: 0.3,
     wet: 0.08,
     shardShadow: 0.1,
+  },
+  portal: {
+    /**
+     * Zoom dans le trou du R du mot final (une fois le mot formé, après `manifesto.burstTail`) : longueur
+     * (écrans) ; le trou perce depuis son centre (jusqu'à `openTo` du zoom, bord déchiré `ragged`, front
+     * lumineux `rim`) ; le grossissement (logarithmique) part de `scaleFrom` ; le trou gagne le centre de
+     * l'écran de `centerFrom` à `centerTo`. Dans le trou, le tunnel (non grossi : il est loin derrière),
+     * sa caméra recule de `approach` unités au départ ; ombre intérieure du bord (`shade`).
+     */
+    zoomSpan: 1.7,
+    openTo: 0.24,
+    ragged: 0.12,
+    rim: 0.9,
+    scaleFrom: 0.08,
+    centerFrom: 0.06,
+    centerTo: 0.85,
+    approach: 3.5,
+    shade: 0.55,
+    /** Défilement arrivé avant que le mot soit formé : rattrapé à cette vitesse (écrans / s). */
+    catchUp: 1.4,
+    /** Tunnel (écrans), jusqu'au bas de la page. */
+    tunnelSpan: 5,
+  },
+  tunnel: {
+    /**
+     * Tunnel de l'accueil (étape F) repris : trajectoire de la caméra (hélice, torsion, phase, regard en
+     * avant, inertie, regard à la souris, inclinaison dans les virages), distance par écran, profondeur
+     * visible ; anneaux (premier, espacement, rayon, épaisseur, éclat de la ligne et des arcs, traîne,
+     * décalage, rotation, teinte de la formule) ; lumière du bout ; ciel et Voie lactée ; étoiles,
+     * poussière ; mots (naissance, repos, traversée, disparition, part vers le centre).
+     */
+    helix: 0.9,
+    helixPortrait: 0.35,
+    twist: 0.11,
+    twistPhase: 0.785,
+    lookAhead: 7,
+    inertia: 3.2,
+    mouseLook: 0.055,
+    bank: 0.035,
+    travel: 5.2,
+    depth: 64,
+    firstRing: 4,
+    spacing: 4.4,
+    ringRadius: 1.95,
+    ringWidth: 0.0045,
+    ringPixels: 1.1,
+    ringBase: 0.09,
+    arcIntensity: 7,
+    arcLength: 1.0,
+    arcStep: 0.95,
+    arcSpeed: 0.05,
+    formulaTint: 0.25,
+    lightAt: 44,
+    lightRadius: 2.6,
+    lightIntensity: 2.2,
+    sky: '#0A1022',
+    milkyWay: 1,
+    bandWidth: 0.085,
+    bandTilt: 28,
+    bandOffset: 0.04,
+    bulgeShift: 0.12,
+    bandColor: '#5a74c8',
+    dustLanes: 0.8,
+    starsNear: 1,
+    twinkle: 0.35,
+    dustExposure: 0.06,
+    dustWidth: 1.4,
+    dustIntensity: 2.4,
+    wordsBorn: 3.4,
+    wordsRest: 1.9,
+    wordsFade: 1.05,
+    wordsGone: 0.4,
+    wordsCenter: 0.6,
+    /**
+     * Image : bloom, aberration, étalonnage et grain de la galaxie de l'accueil (`bloom`, `post`,
+     * `gradeGalaxy`), repris dans le portail. Bloom : parties vives (luminance au-delà de `bloomThreshold`)
+     * floutées en mips (`bloomRadius`), ajoutées en écran × `bloom`. Aberration : canaux décalés vers les bords
+     * (part de l'écran) au-delà de `aberrationStart`. Étalonnage : exposition, balance des blancs
+     * (`temperature` bleu ↔ ambre, `tint` vert ↔ magenta), part filmique (AgX, sinon Neutral), saturation,
+     * contraste, teintes des ombres et des hautes lumières, noirs relevés (`lift` : 0,004 à l'accueil, 0,055 ici
+     * pour retrouver son ciel, mesuré sur ses captures), grain (`grain`, renouvelé `grainRate` fois par s).
+     */
+    bloom: 1.35,
+    bloomThreshold: 0.95,
+    bloomSmoothing: 0.3,
+    bloomRadius: 0.72,
+    exposure: 1.1,
+    temperature: -0.12,
+    tint: 0.04,
+    filmic: 0.85,
+    contrast: 1.08,
+    saturation: 1.12,
+    lift: 0.055,
+    shadows: '#1b2a78',
+    shadowAmount: 0.09,
+    highlights: '#ffd6f0',
+    highlightAmount: 0.03,
+    aberration: 0.0009,
+    aberrationStart: 0.42,
+    grain: 0.034,
+    grainRate: 24,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

@@ -35,6 +35,11 @@ export const backgroundUniforms = {
   uTrailMax: { value: 3 },
   uTrailInk: { value: 1 },
   uTrailBreakup: { value: 0 },
+  /**
+   * Zoom de la caméra (fin : plongée dans le trou du R) : point de la scène (px) = xy + px de l'écran × z.
+   * Identité (0, 0, 1) le reste du temps : l'image est exactement la même.
+   */
+  uZoom: { value: new THREE.Vector3(0, 0, 1) },
 };
 
 export const FULLSCREEN_VS = /* glsl */ `
@@ -54,6 +59,7 @@ uniform vec3 uPaper;
 uniform vec3 uBase;
 uniform vec3 uInk;
 uniform float uShowDots;
+uniform vec3 uZoom;
 
 // Carte des amas : grille de la maquette (pas, phase, taille en cases)
 uniform sampler2D uMap;

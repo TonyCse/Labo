@@ -11,12 +11,15 @@ import { fractureSteps, sampleShatter, shatterSteps, type Fracture, type ShardTr
 import { Job, runIdle } from '../jobs';
 import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
+import { portalRuntime } from '../portal';
 import { measureScroll, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms } from './backgroundGlsl';
 import { dripBlobs, dropAt, H_MAX, LiquidSim, type Blob, type LiquidTuning } from './burstLiquid';
 import { DROPS_FS, DROPS_VS, LIQUID_FS, LIQUID_VS, SHARD_FS, SHARD_SHADOW_FS, SHARD_SHADOW_VS, SHARD_VS } from './burstShaders';
+import { finalWord } from './finalWord';
+import { findCounter } from './holes';
 import { blurField, maskToSdf } from './sdf';
 import { srgb } from './srgb';
 import { screenToWorld } from './viewMap';
@@ -325,11 +328,32 @@ export function BurstScene() {
     (liquid.uniforms.uSdfSize.value as THREE.Vector2).set(mask.width, mask.height);
     (liquid.uniforms.uSdfRect.value as THREE.Vector4).set(mask.left, mask.top, mask.cssWidth, mask.cssHeight);
     word.current = mask;
+    // Trou du R (zoom de la fin) : contreforme la plus à gauche ; à défaut, un disque sur le R
+    const counter = findCounter(mask.alpha, mask.width, mask.height, sdf, mask.res, mask.left, mask.top);
+    const region = counter?.region ?? new Uint8Array(mask.width * mask.height);
+    const hole = new THREE.DataTexture(region, mask.width, mask.height, THREE.RedFormat, THREE.UnsignedByteType);
+    hole.unpackAlignment = 1;
+    hole.minFilter = THREE.LinearFilter;
+    hole.magFilter = THREE.LinearFilter;
+    hole.needsUpdate = true;
+    gl.initTexture(hole);
+    finalWord.sdf = texture;
+    finalWord.size.set(mask.width, mask.height);
+    finalWord.rect.set(mask.left, mask.top, mask.cssWidth, mask.cssHeight);
+    finalWord.hole = hole;
+    finalWord.circle = !counter;
+    finalWord.counter = counter
+      ? { x: counter.x, y: counter.y, radius: counter.radius }
+      : { x: mask.centerX - 0.33 * mask.halfWidth, y: mask.baseline - 0.62 * mask.capHeight, radius: 0.12 * mask.capHeight };
     return () => {
       liquid.uniforms.uSdf.value = placeholderSdf;
       (liquid.uniforms.uSdfSize.value as THREE.Vector2).set(1, 1);
       word.current = null;
+      finalWord.sdf = null;
+      finalWord.hole = null;
+      finalWord.counter = null;
       texture.dispose();
+      hole.dispose();
     };
   }, [fontReady, size, flaskSize, parts, gl]);
 
@@ -514,7 +538,8 @@ export function BurstScene() {
       gl.setRenderTarget(previous);
     }
 
-    const show = visible && flaskRuntime.present && t > 0 && !!mask && R > 0;
+    // Zoom de la fin au bout : le trou du R couvre l'écran, plus rien d'autre n'est dessiné
+    const show = visible && flaskRuntime.present && t > 0 && !!mask && R > 0 && !portalRuntime.cover;
     lm.visible = show;
     sm.visible = show;
     hm.visible = show && b.shardShadow > 0;

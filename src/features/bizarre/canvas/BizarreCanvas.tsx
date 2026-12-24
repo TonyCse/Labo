@@ -15,6 +15,7 @@ import { BurstScene } from './BurstScene';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
 import { GlassPills } from './GlassPills';
+import { Portal } from './Portal';
 import { ReadyStage, SceneReady } from './SceneReady';
 
 // Canvas unique de /bizarre (fixe, sous le DOM). `flat` : pas de tone mapping, le blanc #FEFEFE et
@@ -52,6 +53,7 @@ export default function BizarreCanvas() {
           <GlassPills />
           <FlaskGround />
           <BurstScene />
+          <Portal />
           <Suspense fallback={null}>
             <BizarreFlask />
             <FlaskBubbles />

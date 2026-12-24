@@ -1,6 +1,6 @@
 // Écritures de style du DOM à chaque image (défilement, pastilles) : seulement quand la valeur change.
 
-type StyleKey = 'transform' | 'opacity' | 'visibility';
+type StyleKey = 'transform' | 'opacity' | 'visibility' | 'filter' | 'letterSpacing' | 'fontVariationSettings';
 
 const written = new WeakMap<HTMLElement, Partial<Record<StyleKey, string>>>();
 

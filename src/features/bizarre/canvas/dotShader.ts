@@ -9,7 +9,8 @@ ${BACKGROUND_GLSL}
 varying vec2 vUv;
 
 void main() {
-  vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uView;
+  // Zoom de la fin (identite sinon) : point de la scene vu par ce pixel
+  vec2 px = uZoom.xy + vec2(vUv.x, 1.0 - vUv.y) * uView * uZoom.z;
   float aa = max(max(fwidth(px.x), fwidth(px.y)), 1e-4);
   gl_FragColor = vec4(toLinear(backgroundColor(px, aa, 0.0)), 1.0);
   #include <colorspace_fragment>

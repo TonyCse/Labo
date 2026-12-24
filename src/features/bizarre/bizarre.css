@@ -615,6 +615,151 @@ html[data-bz-nogl] .bz-word__title {
   opacity: 0;
 }
 
+/* Tunnel de la fin (après le zoom dans le trou du R, `portal.ts`) : grands mots placés et condensés par le
+   canvas (tunnel/words.ts), comme ceux du tunnel de l'accueil, aux capitales de /bizarre ; leur liste
+   pour les lecteurs d'écran, montrée en mouvement réduit et sans WebGL (fondue par scroll.ts) */
+.bz-tunnel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bz-tunnel__list {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  list-style: none;
+}
+
+.bz-tunnel__words {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  perspective: 1100px;
+}
+
+.bz-tunnel__word {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.75rem, 1.6vw, 1.4rem);
+  width: max-content;
+  max-width: 92vw;
+  color: #f4f6ff;
+  text-align: center;
+  visibility: hidden;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity, filter;
+}
+
+.bz-tunnel__text,
+.bz-tunnel__name {
+  font-family: "Unbounded Variable", "Unbounded", sans-serif;
+  font-variation-settings: "wght" 900;
+  line-height: 0.95;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.bz-tunnel__text {
+  font-size: clamp(2.4rem, 6.4vw, 6.75rem);
+  /* Lueur de nébuleuse : le mot reste lisible sur la Voie lactée et la lumière du bout */
+  text-shadow:
+    0 0 0.45em rgb(120 150 255 / 0.32),
+    0 0 0.08em rgb(10 16 34 / 0.6);
+}
+
+.bz-tunnel__part {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Lignes figées sur l'état condensé (tunnel/words.ts) : la vapeur, plus espacée, ne change pas de ligne */
+.bz-tunnel__text.is-line {
+  white-space: nowrap;
+}
+
+.bz-tunnel__text.is-stacked .bz-tunnel__part {
+  display: block;
+}
+
+.bz-tunnel__char {
+  display: inline-block;
+  will-change: font-variation-settings, filter, opacity;
+}
+
+.bz-tunnel__note {
+  max-width: 16em;
+  font-family: var(--megrim);
+  font-size: max(16px, calc(22 * var(--s)));
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #d6ddf5;
+  -webkit-text-stroke: 0.05em currentColor;
+  text-shadow: 0 0 12px rgb(5 8 20 / 0.85);
+}
+
+/* Liste montrée (mouvement réduit sur le tunnel immobile, sans WebGL sur le papier) */
+html[data-bz-nogl] .bz-tunnel__list {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.9rem, 2.2svh, 1.6rem);
+  width: auto;
+  height: auto;
+  clip-path: none;
+  white-space: normal;
+  color: var(--bz-ink);
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+}
+
+html[data-bz-nogl] .bz-tunnel__words {
+  display: none;
+}
+
+.bz-tunnel__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bz-tunnel__name {
+  font-size: clamp(1.6rem, 3.6vw, 3.2rem);
+}
+
+html[data-bz-nogl] .bz-tunnel__list .bz-tunnel__note {
+  color: var(--bz-ink);
+  text-shadow: none;
+}
+
+/* Dans le tunnel (nuit) : en-tête et curseur au repos en clair */
+.bz-logo,
+.bz-nav__link {
+  transition: color 0.5s ease;
+}
+
+html[data-bz-night] .bz-header {
+  --bz-ink: #f4f6ff;
+}
+
 /* Formule : consigne à la place des légendes (même style), pastilles posées par pills.ts (translate
    depuis le coin, taille et corps du texte en variables) ; leur verre est dans le canvas */
 .bz-recipe {
@@ -1215,6 +1360,29 @@ html[data-bz-nogl] .bz-flask-key {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bz-tunnel__list {
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(0.9rem, 2.2svh, 1.6rem);
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+    color: #f4f6ff;
+    text-align: center;
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .bz-tunnel__words {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
   .lab-cursor__pill,
   .bz-ghost__pill,
   .bz-letter {
@@ -1340,5 +1508,15 @@ html[data-bz-freeze] :is(.lab-cursor__pill, .bz-ghost__pill, .bz-letter) {
     height: 6px;
     border-radius: 999px;
     background: var(--bz-ink);
+    transition: background-color 0.5s ease;
+  }
+
+  /* Tunnel (nuit) : point et lentille au repos en clair */
+  html[data-bz-night] .lab-cursor__dot::before {
+    background: #f4f6ff;
+  }
+
+  html[data-bz-night] .lab-cursor:is([data-shape="idle"], [data-shape="link"]) .lab-cursor__pill {
+    border-color: rgb(244 246 255 / 0.35);
   }
 }

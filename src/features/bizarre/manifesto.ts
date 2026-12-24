@@ -29,11 +29,16 @@ function pressureLength(m: Manifesto) {
 }
 
 /**
- * Défilement total (écrans) : du haut de la page à la fin (formule, montée en pression, éclatement, puis
- * le mot liquide).
+ * Défilement (écrans) du haut de la page au mot liquide formé (formule, montée en pression, éclatement,
+ * `burstTail`) : le zoom dans le trou du R part de là.
  */
 export function manifestoScreens(m: Manifesto) {
   return pressureStart(m) + pressureLength(m) + m.burstTail;
+}
+
+/** Défilement total de la page (écrans) : jusqu'au mot liquide, puis le zoom dans le R et le tunnel. */
+export function pageScreens(t: Pick<BizarreTuning, 'manifesto' | 'portal'>) {
+  return manifestoScreens(t.manifesto) + Math.max(t.portal.zoomSpan, 0.05) + Math.max(t.portal.tunnelSpan, 0);
 }
 
 /**

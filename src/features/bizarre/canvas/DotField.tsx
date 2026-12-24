@@ -8,6 +8,7 @@ import { BZ_QUALITY, PAGE_BG, REF } from '../config';
 import { HALFTONE_ALPHABET, HALFTONE_MAPS, HALFTONE_OFFSET, HALFTONE_PITCH } from '../halftone.constants';
 import { clusterAnchors, heroLayout } from '../layout';
 import { isPartVisible } from '../params';
+import { portalRuntime } from '../portal';
 import { composeHeight } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
@@ -95,6 +96,7 @@ export function DotField() {
   // Centres des amas, recalculés quand la taille de l'écran ou l'échelle change
   const anchorCache = useRef({ key: '', anchors: [] as { x: number; y: number }[] });
   const force = useMemo(() => new THREE.Vector2(), []);
+  const mesh = useRef<THREE.Mesh>(null);
   const point = useMemo(() => new THREE.Vector2(), []);
 
   useEffect(() => {
@@ -127,6 +129,8 @@ export function DotField() {
     const state = useBizarre.getState();
     const { dots, clusters, trail } = tuning;
     const u = backgroundUniforms;
+    // Fin : dans le tunnel (trou du R qui couvre l'écran), le fond n'est plus dessiné
+    if (mesh.current) mesh.current.visible = !portalRuntime.cover;
     const animate = !state.freeze && !state.reducedMotion;
     const r = run.current;
     // Figé ou mouvement réduit : état de repos (t = 0), celui de la maquette
@@ -234,7 +238,7 @@ export function DotField() {
   }, -2);
 
   return (
-    <mesh renderOrder={-1000} frustumCulled={false} material={material}>
+    <mesh ref={mesh} renderOrder={-1000} frustumCulled={false} material={material}>
       <planeGeometry args={[2, 2]} />
     </mesh>
   );

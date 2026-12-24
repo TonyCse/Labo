@@ -6,7 +6,7 @@ import { heroLayout } from './layout';
 import {
   activeWord,
   captionShare,
-  manifestoScreens,
+  pageScreens,
   pressureShare,
   recipeShare,
   resistZone,
@@ -17,6 +17,7 @@ import {
   wordTravel,
 } from './manifesto';
 import { stepPills } from './pills';
+import { portalRuntime, portalShape, stepPortal } from './portal';
 import { useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -24,7 +25,8 @@ import { useBizarreTuning } from './tuning';
 // clavier) au-dessus d'un espaceur ; tout ce qui se voit est fixe et suit une valeur lissée : BIZARRE
 // qui part vers le haut (accroche, bouton et repère s'effacent sur place), mots du manifeste et leurs
 // légendes, puis la formule (pastilles, `pills.ts`) quand le dernier mot sort par le haut, enfin la fiole
-// qui monte en pression et éclate (`burst.ts`) : son liquide forme le mot de la fin.
+// qui monte en pression et éclate (`burst.ts`) : son liquide forme le mot de la fin ; enfin le zoom dans
+// le trou de son R et le tunnel (`portal.ts`).
 // Un pas par image, partagé : la boucle du DOM et celle du canvas (avant ses useFrame) appellent
 // `stepScroll` avec l'horodatage de l'image, le premier calcule, l'autre lit (DOM et canvas en phase).
 // Composition en 100svh (comme le CSS), canvas en 100lvh : sur téléphone, quand la barre d'adresse se
@@ -74,6 +76,7 @@ interface Dom {
   pressureLine: HTMLElement | null;
   finalTitle: HTMLElement | null;
   finalLine: HTMLElement | null;
+  tunnelList: HTMLElement | null;
 }
 
 let dom: Dom | null = null;
@@ -83,6 +86,8 @@ let held = false;
 let lastInput = Number.NEGATIVE_INFINITY;
 let pushed = Number.NaN;
 let lastKick = Number.NEGATIVE_INFINITY;
+/** Écran dans le tunnel : en-tête et curseur en clair (`html[data-bz-night]`). */
+let night = false;
 /** Défilement doux en cours (bouton « Explorer le lab ») : départ, arrivée (px), début (ms), durée. */
 let glide: { from: number; to: number; start: number; duration: number } | null = null;
 function measure() {
@@ -174,6 +179,9 @@ export function stepScroll(timestamp: number) {
   const pressure = pressureShare(r.screens, m);
   stepBurst(dt, pressure, r.started);
   if (inZone && r.y > previous) burstRuntime.strain = Math.min(1, burstRuntime.strain + ((r.y - previous) / compose) * b.strain);
+  // Puis le zoom dans le trou du R et le tunnel, une fois le mot formé
+  const portal = useBizarreTuning.getState().portal;
+  stepPortal(dt, r.screens, m, portal, b.duration, instant);
 
   // Mot actif : coloris de la fiole, secousse et gerbe à chaque changement (pas au chargement)
   const word = activeWord(r.screens, state.word, m);
@@ -218,11 +226,26 @@ export function stepScroll(timestamp: number) {
   const alertRise = burstRuntime.t > 0 ? alert - 1 : 1 - alert;
   write(dom.pressureLine, 'opacity', alert.toFixed(3));
   write(dom.pressureLine, 'transform', `translate3d(0, ${(alertRise * m.captionRise).toFixed(2)}px, 0)`);
-  const reveal = 1 - shape.core;
+  // Liste des mots du tunnel (mouvement réduit, sans WebGL ; lecteurs d'écran) : remplace le mot
+  const list = smoothstep(0.55, 1, portalRuntime.zoom);
+  const reveal = (1 - shape.core) * (1 - list);
   write(dom.finalTitle, 'opacity', reveal.toFixed(3));
   write(dom.finalTitle, 'visibility', reveal <= 0 ? 'hidden' : 'visible');
-  write(dom.finalLine, 'opacity', shape.caption.toFixed(3));
-  write(dom.finalLine, 'transform', `translate3d(0, ${((1 - shape.caption) * m.captionRise).toFixed(2)}px, 0)`);
+  const ps = portalShape(portalRuntime.zoom, portal);
+  const caption = shape.caption * ps.caption;
+  const captionRise = (portalRuntime.zoom > 0 ? caption - 1 : 1 - caption) * m.captionRise;
+  write(dom.finalLine, 'opacity', caption.toFixed(3));
+  write(dom.finalLine, 'transform', `translate3d(0, ${captionRise.toFixed(2)}px, 0)`);
+  write(dom.finalLine, 'visibility', caption <= 0 ? 'hidden' : '');
+
+  // Tunnel (dessiné : pas sans WebGL) : en-tête et curseur en clair ; liste des mots en fondu
+  const dark = ps.night && !document.documentElement.hasAttribute('data-bz-nogl');
+  if (dark !== night) {
+    night = dark;
+    document.documentElement.toggleAttribute('data-bz-night', night);
+  }
+  write(dom.tunnelList, 'opacity', list.toFixed(3));
+  write(dom.tunnelList, 'visibility', list <= 0 ? 'hidden' : 'visible');
 }
 
 /** Remesure l'écran (le canvas l'appelle avant de tracer ce qui dépend de la composition). */
@@ -268,6 +291,7 @@ export function attachScroll() {
     pressureLine: document.querySelector<HTMLElement>('.bz-burst__pressure'),
     finalTitle: document.querySelector<HTMLElement>('.bz-final__title'),
     finalLine: document.querySelector<HTMLElement>('.bz-final__line'),
+    tunnelList: document.querySelector<HTMLElement>('.bz-tunnel__list'),
   };
   const r = scrollRuntime;
   r.stamp = -1;
@@ -276,12 +300,12 @@ export function attachScroll() {
 
   // Longueur de la page selon les réglages (Leva en ?debug)
   const setLength = () => {
-    const screens = 1 + manifestoScreens(useBizarreTuning.getState().manifesto);
+    const screens = 1 + pageScreens(useBizarreTuning.getState());
     dom?.spacer?.style.setProperty('--bz-screens', screens.toFixed(3));
   };
   setLength();
   const unsubscribe = useBizarreTuning.subscribe((s, prev) => {
-    if (s.manifesto !== prev.manifesto) setLength();
+    if (s.manifesto !== prev.manifesto || s.portal !== prev.portal) setLength();
   });
 
   // Défilement qui ne vient pas de la résistance (inertie du toucher, barre, molette) : un geste
@@ -330,7 +354,7 @@ export function attachScroll() {
     frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime });
 
   return () => {
     cancelAnimationFrame(frame);
@@ -346,6 +370,8 @@ export function attachScroll() {
     glide = null;
     held = false;
     pushed = Number.NaN;
+    night = false;
+    document.documentElement.removeAttribute('data-bz-night');
     dom = null;
   };
 }

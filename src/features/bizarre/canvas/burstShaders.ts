@@ -71,10 +71,12 @@ void main() {
 
 export const LIQUID_VS = /* glsl */ `
 uniform vec2 uView;
+uniform vec3 uZoom;
 varying vec2 vPx;
 void main() {
   vec2 f = position.xy + 0.5;
-  vPx = vec2(f.x, 1.0 - f.y) * uView;
+  // Zoom de la fin (plongee dans le trou du R ; identite sinon) : point de la scene vu par ce pixel
+  vPx = uZoom.xy + vec2(f.x, 1.0 - f.y) * uView * uZoom.z;
   gl_Position = vec4(position.xy * 2.0, 0.0, 1.0);
 }`;
 
@@ -94,6 +96,37 @@ float windowPanes(vec3 r, vec3 axis, vec2 halfSize, float soft) {
 float studioWindows(vec3 r) {
   return windowPanes(r, vec3(-0.67, 0.74, -0.1), vec2(0.45, 0.35), 0.04)
     + 0.8 * windowPanes(r, vec3(0.77, 0.63, 0.0), vec2(0.25, 0.22), 0.04);
+}
+`;
+
+/** Lecture bicubique (B-spline, pente continue) : liquide et portail de la fin. */
+export const BICUBIC_GLSL = /* glsl */ `
+// B-spline cubique en quatre lectures bilineaires (pente continue : pas de facettes dans les reflets)
+vec4 cubicWeights(float v) {
+  vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
+  vec4 s = n * n * n;
+  float x = s.x;
+  float y = s.y - 4.0 * s.x;
+  float z = s.z - 4.0 * s.y + 6.0 * s.x;
+  return vec4(x, y, z, 6.0 - x - y - z) * (1.0 / 6.0);
+}
+
+vec4 bicubic(sampler2D tex, vec2 size, vec2 uv) {
+  vec2 st = uv * size - 0.5;
+  vec2 fxy = fract(st);
+  st -= fxy;
+  vec4 xc = cubicWeights(fxy.x);
+  vec4 yc = cubicWeights(fxy.y);
+  vec4 c = st.xxyy + vec2(-0.5, 1.5).xyxy;
+  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 off = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
+  vec4 s0 = texture2D(tex, off.xz);
+  vec4 s1 = texture2D(tex, off.yz);
+  vec4 s2 = texture2D(tex, off.xw);
+  vec4 s3 = texture2D(tex, off.yw);
+  float sx = s.x / (s.x + s.y);
+  float sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
 }
 `;
 
@@ -140,34 +173,7 @@ vec3 toSrgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
-// B-spline cubique en quatre lectures bilineaires (pente continue : pas de facettes dans les reflets)
-vec4 cubicWeights(float v) {
-  vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v;
-  vec4 s = n * n * n;
-  float x = s.x;
-  float y = s.y - 4.0 * s.x;
-  float z = s.z - 4.0 * s.y + 6.0 * s.x;
-  return vec4(x, y, z, 6.0 - x - y - z) * (1.0 / 6.0);
-}
-
-vec4 bicubic(sampler2D tex, vec2 size, vec2 uv) {
-  vec2 st = uv * size - 0.5;
-  vec2 fxy = fract(st);
-  st -= fxy;
-  vec4 xc = cubicWeights(fxy.x);
-  vec4 yc = cubicWeights(fxy.y);
-  vec4 c = st.xxyy + vec2(-0.5, 1.5).xyxy;
-  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
-  vec4 off = (c + vec4(xc.yw, yc.yw) / s) / size.xxyy;
-  vec4 s0 = texture2D(tex, off.xz);
-  vec4 s1 = texture2D(tex, off.yz);
-  vec4 s2 = texture2D(tex, off.xw);
-  vec4 s3 = texture2D(tex, off.yw);
-  float sx = s.x / (s.x + s.y);
-  float sy = s.z / (s.z + s.w);
-  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
-}
-
+${BICUBIC_GLSL}
 // Distance au mot (px), prolongee hors de son rectangle
 float wordSdf(vec2 p) {
   vec2 uv = (p - uSdfRect.xy) / uSdfRect.zw;
