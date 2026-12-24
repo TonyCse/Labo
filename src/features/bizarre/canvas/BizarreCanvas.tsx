@@ -13,6 +13,7 @@ import { useBizarre } from '../store';
 import { BizarreWords } from './BizarreWords';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
+import { GlassPills } from './GlassPills';
 import { ReadyStage, SceneReady } from './SceneReady';
 
 // Canvas unique de /bizarre (fixe, sous le DOM). `flat` : pas de tone mapping, le blanc #FEFEFE et
@@ -47,6 +48,7 @@ export default function BizarreCanvas() {
           <DotField />
           <GlassButton />
           <BizarreWords />
+          <GlassPills />
           <FlaskGround />
           <Suspense fallback={null}>
             <BizarreFlask />

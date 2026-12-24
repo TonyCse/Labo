@@ -1,8 +1,22 @@
 import { converter, formatHex, interpolate, modeOklch, modeRgb, toGamut, useMode as registerMode, type Rgb } from 'culori/fn';
-import { COLOR_TRANSITION, PALETTE, type ColorKey, type Coloris } from './config';
+import {
+  COLOR_TRANSITION,
+  GLASS_BY_COLOR,
+  INGREDIENTS,
+  LIQUID_BY_COLOR,
+  PALETTE,
+  WATER,
+  type ColorKey,
+  type GlassTone,
+  type IngredientId,
+  type LiquidTone,
+  type Tincture,
+} from './config';
 
-// Coloris affiché, interpolé en OKLCH pendant un changement (sans three : lu par le DOM et par le
-// canvas à chaque image). Le DOM reçoit l'accent par la variable CSS `--bz-accent`.
+// Teinte affichée (sans three : lue par le DOM et par le canvas à chaque image) : tons interpolés en
+// OKLCH pendant un changement ; réglages du verre et du liquide visés (fondus par le canvas). Une
+// teinte est un coloris de la maquette, ou le mélange des pastilles versées dans la fiole (formule).
+// Le DOM reçoit l'accent par la variable CSS `--bz-accent`.
 
 // `useMode` de culori n'est pas un hook React : simple enregistrement des espaces de couleur
 registerMode(modeRgb);
@@ -12,15 +26,96 @@ const TONES = ['accent', 'dark', 'mid', 'light'] as const;
 type Tone = (typeof TONES)[number];
 
 const toRgb = converter('rgb');
+const toOklch = converter('oklch');
 const clampToSrgb = toGamut('rgb', 'oklch');
 
-export const colorRuntime: Record<Tone, string> & { key: ColorKey } = {
-  key: 'jaune',
+/** Teinte nommée : `id` distingue deux teintes (changement à jouer ou non). */
+export interface ColorSpec extends Tincture {
+  id: string;
+}
+
+export const colorRuntime: Record<Tone, string> & { id: string; glass: GlassTone; liquid: LiquidTone } = {
+  id: 'jaune',
   accent: PALETTE.jaune.accent,
   dark: PALETTE.jaune.dark,
   mid: PALETTE.jaune.mid,
   light: PALETTE.jaune.light,
+  glass: GLASS_BY_COLOR.jaune,
+  liquid: LIQUID_BY_COLOR.jaune,
 };
+
+/** Coloris de la maquette. */
+export function colorwaySpec(key: ColorKey): ColorSpec {
+  return { id: key, tones: PALETTE[key], glass: GLASS_BY_COLOR[key], liquid: LIQUID_BY_COLOR[key] };
+}
+
+/**
+ * Teinte moyenne OKLCH de plusieurs `#rrggbb` (°), pondérée par la chroma : direction de la somme des
+ * vecteurs a, b.
+ */
+function meanHue(hexes: string[]) {
+  let a = 0;
+  let b = 0;
+  for (const hex of hexes) {
+    const color = toOklch(hex);
+    const hue = ((color?.h ?? 0) * Math.PI) / 180;
+    a += (color?.c ?? 0) * Math.cos(hue);
+    b += (color?.c ?? 0) * Math.sin(hue);
+  }
+  const h = (Math.atan2(b, a) * 180) / Math.PI;
+  return h < 0 ? h + 360 : h;
+}
+
+/**
+ * Mélange OKLCH de plusieurs `#rrggbb` à la teinte `hue` (commune aux tons d'un liquide : chaque ton
+ * mêlé à part prendrait sa propre teinte, le liquide virerait du violet au cyan) : clarté et chroma
+ * moyennes, la chroma gardée (deux teintes éloignées donnent une troisième teinte vive, comme des
+ * pigments, pas un gris).
+ */
+function mixHexes(hexes: string[], hue: number) {
+  let l = 0;
+  let c = 0;
+  for (const hex of hexes) {
+    const color = toOklch(hex);
+    l += color?.l ?? 0;
+    c += color?.c ?? 0;
+  }
+  const n = Math.max(hexes.length, 1);
+  return formatHex(toRgb(clampToSrgb({ mode: 'oklch', l: l / n, c: c / n, h: hue })) as Rgb);
+}
+
+function mean<T extends object>(items: T[], key: keyof T) {
+  return items.reduce((sum, item) => sum + (item[key] as number), 0) / Math.max(items.length, 1);
+}
+
+/** Formule : mélange des pastilles versées (ordre indifférent) ; fiole vide : eau claire. */
+export function mixSpec(ids: readonly IngredientId[]): ColorSpec {
+  const parts = INGREDIENTS.filter((item) => ids.includes(item.id));
+  if (parts.length === 0) return { id: 'eau', ...WATER };
+  // Une seule pastille : sa teinte telle quelle (coloris de la maquette compris)
+  if (parts.length === 1) return { id: `mix:${parts[0].id}`, tones: parts[0].tones, glass: parts[0].glass, liquid: parts[0].liquid };
+  const glasses = parts.map((p) => p.glass);
+  // Une teinte pour tout le liquide : celle du mélange des tons moyens
+  const hue = meanHue(parts.map((p) => p.tones.mid));
+  const liquids = parts.map((p) => p.liquid);
+  return {
+    id: `mix:${parts.map((p) => p.id).join('+')}`,
+    tones: {
+      accent: mixHexes(parts.map((p) => p.tones.accent), hue),
+      dark: mixHexes(parts.map((p) => p.tones.dark), hue),
+      mid: mixHexes(parts.map((p) => p.tones.mid), hue),
+      light: mixHexes(parts.map((p) => p.tones.light), hue),
+    },
+    glass: {
+      tint: mean(glasses, 'tint'),
+      shade: mean(glasses, 'shade'),
+      bandMix: mean(glasses, 'bandMix'),
+      bandLift: mean(glasses, 'bandLift'),
+      glowWhite: mean(glasses, 'glowWhite'),
+    },
+    liquid: { whiten: mean(liquids, 'whiten'), shift: mean(liquids, 'shift'), foam: mean(liquids, 'foam') },
+  };
+}
 
 let frame = 0;
 
@@ -32,11 +127,13 @@ function easeInOut(t: number) {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
-/** Passe au coloris `key` (transition OKLCH, ou d'un coup si `instant`). */
-export function showColor(key: ColorKey, { instant = false } = {}) {
+/** Passe à la teinte `spec` (transition OKLCH, ou d'un coup si `instant`). */
+export function showColor(spec: ColorSpec, { instant = false } = {}) {
   cancelAnimationFrame(frame);
-  const to: Coloris = PALETTE[key];
-  colorRuntime.key = key;
+  const to = spec.tones;
+  colorRuntime.id = spec.id;
+  colorRuntime.glass = spec.glass;
+  colorRuntime.liquid = spec.liquid;
   if (instant) {
     for (const tone of TONES) colorRuntime[tone] = to[tone];
     writeCss();

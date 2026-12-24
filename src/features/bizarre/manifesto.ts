@@ -9,10 +9,19 @@ import type { HeroLayout } from './layout';
 type Manifesto = BizarreTuning['manifesto'];
 
 export const WORD_COUNT = MANIFESTO_WORDS.length + 1;
+/** Étape de la formule (pastilles), après le dernier mot (`RECIPE_STAGE` du store). */
+const RECIPE = MANIFESTO_WORDS.length + 1;
 
-/** Défilement total (écrans) : du haut de la page au dernier mot posé, plus la marge de fin. */
+/** Défilement total (écrans) : du haut de la page à la formule (le dernier mot sorti par le haut). */
 export function manifestoScreens(m: Manifesto) {
-  return m.first + (MANIFESTO_WORDS.length - 1) * m.step + m.tail;
+  return m.first + (MANIFESTO_WORDS.length - 1) * m.step + m.recipeAt;
+}
+
+/** Formule (0 → 1) : pastilles qui paraissent pendant que le dernier mot sort par le haut. */
+export function recipeShare(screens: number, m: Manifesto) {
+  const end = wordCenter(MANIFESTO_WORDS.length, m) + m.recipeAt;
+  const span = Math.max(m.recipeIn, 0.02);
+  return Math.min(1, Math.max(0, (screens - end + span) / span));
 }
 
 /** Défilement (écrans) auquel le mot `i` (1 à N) est posé. */
@@ -46,13 +55,20 @@ export function wordTravel(layout: HeroLayout, view: number) {
   return { down: view - top + 6, up: bottom + 6 };
 }
 
-/** Mot actif (coloris de la fiole) : celui dont la pose est la plus proche, avec une hystérésis. */
+/**
+ * Étape active (teinte de la fiole) : le mot dont la pose est la plus proche, avec une hystérésis ; la
+ * formule une fois ses pastilles à moitié parues (le dernier mot est alors sorti).
+ */
 export function activeWord(screens: number, previous: number, m: Manifesto) {
+  const recipeFrom = wordCenter(MANIFESTO_WORDS.length, m) + m.recipeAt - m.recipeIn * 0.6;
+  if (screens >= recipeFrom + (previous === RECIPE ? -0.03 : 0.03)) return RECIPE;
   const raw = (screens - m.first) / Math.max(m.step, 0.05) + 1.5;
   let index = Math.min(MANIFESTO_WORDS.length, Math.max(0, Math.floor(raw)));
   // Près d'une frontière, on garde le mot précédent (pas de clignotement d'un coloris à l'autre)
   const margin = 0.03 / Math.max(m.step, 0.05);
-  if (index !== previous && Math.abs(raw - Math.round(raw)) < margin && Math.abs(index - previous) === 1) index = previous;
+  if (index !== previous && previous < RECIPE && Math.abs(raw - Math.round(raw)) < margin && Math.abs(index - previous) === 1) {
+    index = previous;
+  }
   return index;
 }
 

@@ -25,7 +25,8 @@ export const flaskPointer = {
   u: 0,
 };
 
-function hit(x: number, y: number, grow: number) {
+/** Point (px) sur la silhouette de repos de la fiole (`grow` : marge, 0 à 1). */
+export function hitFlask(x: number, y: number, grow: number) {
   const { restX, restY, radius: r, lipX, lipY, visible } = flaskRuntime;
   if (!visible || r <= 0) return false;
   if (Math.hypot(x - restX, y - restY) < r * (1 + 0.1 * grow)) return true;
@@ -40,7 +41,7 @@ function hit(x: number, y: number, grow: number) {
 /** Met à jour le contact (au mouvement du pointeur et à chaque image : la mise en page peut changer). */
 export function updateFlaskContact() {
   const p = flaskPointer;
-  p.inside = !p.blocked && hit(p.x, p.y, p.inside ? 1 : 0);
+  p.inside = !p.blocked && hitFlask(p.x, p.y, p.inside ? 1 : 0);
   p.contact = p.inside && (!p.touch || p.press !== null);
   p.u = flaskRuntime.radius > 0 ? Math.min(1, Math.max(-1, (p.x - flaskRuntime.restX) / flaskRuntime.radius)) : 0;
   const target = useCursor.getState().target;
@@ -74,7 +75,7 @@ export function attachFlaskPointer(onPress: () => void) {
     updateFlaskContact();
     if (!press || press.id !== event.pointerId) return;
     const still = Math.hypot(p.x - press.x, p.y - press.y) < CLICK_SLOP && event.timeStamp - press.t < CLICK_TIME;
-    if (still && hit(p.x, p.y, 1)) onPress();
+    if (still && hitFlask(p.x, p.y, 1)) onPress();
   };
   const onCancel = () => {
     p.press = null;

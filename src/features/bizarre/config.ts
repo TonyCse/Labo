@@ -94,7 +94,15 @@ export const MANIFESTO_WORDS: ReadonlyArray<{ text: string; color: ColorKey; lin
  * presque blanc et une bande bleu-gris ; le jaune, un verre gris-vert. `glowWhite` : lueur du survol éclaircie
  * vers le blanc (le bleu nuit du noir ferait une tache sombre).
  */
-export const GLASS_BY_COLOR: Record<ColorKey, { tint: number; shade: number; bandMix: number; bandLift: number; glowWhite: number }> = {
+export interface GlassTone {
+  tint: number;
+  shade: number;
+  bandMix: number;
+  bandLift: number;
+  glowWhite: number;
+}
+
+export const GLASS_BY_COLOR: Record<ColorKey, GlassTone> = {
   jaune: { tint: 0.3, shade: 0.07, bandMix: 0, bandLift: 0, glowWhite: 0.45 },
   lilas: { tint: 1, shade: 0.02, bandMix: 0, bandLift: 0.3, glowWhite: 0.45 },
   bleu: { tint: 1, shade: 0, bandMix: 0.35, bandLift: 0, glowWhite: 0.45 },
@@ -106,11 +114,63 @@ export const GLASS_BY_COLOR: Record<ColorKey, { tint: number; shade: number; ban
  * coloris) : blanchiment du fond (× `liquid.whiten`), avance de la rampe (part de la profondeur), mousse
  * éclaircie vers le blanc (0 à 1).
  */
-export const LIQUID_BY_COLOR: Record<ColorKey, { whiten: number; shift: number; foam: number }> = {
+export interface LiquidTone {
+  whiten: number;
+  shift: number;
+  foam: number;
+}
+
+export const LIQUID_BY_COLOR: Record<ColorKey, LiquidTone> = {
   jaune: { whiten: 1.6, shift: 0.05, foam: 0.3 },
   lilas: { whiten: 1.9, shift: 0.2, foam: 0.45 },
   bleu: { whiten: 1, shift: 0, foam: 0 },
   noir: { whiten: 1.7, shift: 0.12, foam: 0.55 },
+};
+
+/** Teinte complète d'un liquide : tons (comme un coloris), verre du bouton, liquide et mousse. */
+export interface Tincture {
+  tones: Pick<Coloris, 'accent' | 'dark' | 'mid' | 'light'>;
+  glass: GlassTone;
+  liquid: LiquidTone;
+}
+
+const colorway = (key: ColorKey): Tincture => ({ tones: PALETTE[key], glass: GLASS_BY_COLOR[key], liquid: LIQUID_BY_COLOR[key] });
+
+export type IngredientId = 'ux' | 'ui' | 'seo' | 'js' | 'html';
+
+/**
+ * Formule (après le manifeste, provisoire) : pastilles en verre, chacune de sa couleur, à glisser dans
+ * la fiole ; le liquide prend le mélange (OKLCH) de celles qui y sont. Trois reprennent un coloris de
+ * la maquette (UI lilas, SEO bleu, JS jaune), deux sont propres à la formule (UX turquoise, HTML
+ * orange, réglés comme le lilas).
+ */
+export const INGREDIENTS: ReadonlyArray<{ id: IngredientId; label: string; name: string } & Tincture> = [
+  {
+    id: 'ux',
+    label: 'UX',
+    name: 'Expérience utilisateur',
+    tones: { accent: '#14D8C4', dark: '#008C80', mid: '#00BBAA', light: '#5CF0E0' },
+    glass: { tint: 0.9, shade: 0.02, bandMix: 0.25, bandLift: 0.1, glowWhite: 0.45 },
+    liquid: { whiten: 1.5, shift: 0.08, foam: 0.35 },
+  },
+  { id: 'ui', label: 'UI', name: 'Interface', ...colorway('lilas') },
+  { id: 'seo', label: 'SEO', name: 'Référencement', ...colorway('bleu') },
+  { id: 'js', label: 'JS', name: 'JavaScript', ...colorway('jaune') },
+  {
+    id: 'html',
+    label: 'HTML',
+    name: 'HTML',
+    tones: { accent: '#FF6A1A', dark: '#C23800', mid: '#F25807', light: '#FF9A47' },
+    glass: { tint: 0.85, shade: 0.02, bandMix: 0.15, bandLift: 0.1, glowWhite: 0.45 },
+    liquid: { whiten: 1.5, shift: 0.08, foam: 0.35 },
+  },
+];
+
+/** Fiole vide à l'entrée de la formule : eau claire (la couleur ne vient que des pastilles). */
+export const WATER: Tincture = {
+  tones: { accent: '#A9C3D9', dark: '#7C93A8', mid: '#A7BCCD', light: '#D9E5EE' },
+  glass: { tint: 0.35, shade: 0.01, bandMix: 0.6, bandLift: 0.35, glowWhite: 0.8 },
+  liquid: { whiten: 1.9, shift: 0.15, foam: 0.6 },
 };
 
 export type QualityTier = 'low' | 'medium' | 'high';
@@ -423,14 +483,19 @@ export const BZ_TUNING = {
      * Chronologie, en hauteurs d'écran de défilement : premier mot posé (à la place de BIZARRE), écart
      * entre deux mots posés (assez pour que le mot suivant n'atteigne la légende qu'une fois partie avec
      * son mot : 1,55 laisse au moins 20 px, de 390 × 760 à 2560 × 1080), demi-trajet d'un mot (du bas
-     * de l'écran à sa place), défilement après le dernier mot posé. Vitesse à la pose (part de la
-     * vitesse moyenne : le mot ralentit derrière la fiole sans s'arrêter).
+     * de l'écran à sa place). Vitesse à la pose (part de la vitesse moyenne : le mot ralentit derrière la
+     * fiole sans s'arrêter).
      */
     first: 1.15,
     step: 1.55,
     travel: 0.85,
-    tail: 0.12,
     hold: 0.2,
+    /**
+     * Formule, après le dernier mot (qui sort par le haut au bout d'un demi-trajet) : pastilles en place
+     * à ce défilement après sa pose (fin de la page), parues sur la plage qui précède (écrans).
+     */
+    recipeAt: 1.05,
+    recipeIn: 0.42,
     /**
      * Départ de BIZARRE : phase de son trajet en haut de la page (0 : il partirait au ralenti, comme un
      * mot posé ; plus : il part tout de suite). Accroche, bouton et repère s'effacent sur place (comme les
@@ -467,6 +532,36 @@ export const BZ_TUNING = {
     see: 0.4,
     lens: 1.2,
     lensBlur: 1.5,
+  },
+  recipe: {
+    /**
+     * Pastilles (verre du bouton, rondes) : diamètre et écart (px de maquette, × --s ; portrait : part
+     * de la largeur, deux rangées), centre de la rangée en paysage (px de maquette), corps du texte.
+     */
+    size: 104,
+    gap: 30,
+    rowY: 868,
+    portraitSize: 0.2,
+    portraitGap: 0.04,
+    font: 23,
+    /** Apparition : montée (px), échelonnement (part de la plage) ; flottement (px, période en s). */
+    rise: 28,
+    stagger: 0.12,
+    float: 3,
+    floatPeriod: 4.2,
+    /**
+     * Glisser : agrandie quand on la tient, retour à sa place (ressort : raideur, amortissement) ;
+     * versement (durée en s, échelle à l'arrivée dans le col).
+     */
+    grab: 1.1,
+    returnStiffness: 150,
+    returnDamping: 16,
+    absorb: 0.6,
+    absorbScale: 0.14,
+    /** Verre : biseau (part du rayon), halo (× celui du bouton), soulèvement de l'ombre tenue (px). */
+    bevel: 0.38,
+    haloBoost: 1.15,
+    heldShadow: 14,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

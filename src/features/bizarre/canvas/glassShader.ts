@@ -5,6 +5,9 @@ import { BACKGROUND_GLSL } from './backgroundGlsl';
 // refracte par un biseau en quart de cercle (une lecture par canal : dispersion), voile laiteux,
 // teinte du coloris, reflets des biseaux qui suivent le pointeur, filet du bord et eclats aux coins.
 // Autour : ombre neutre, halo du coloris et bande saturee sous le bord bas, anneau de focus clavier.
+// Tout est compose en un calque premultiplie sur le fond : opaque (bouton : calque + fond redessine),
+// ou OVERLAY (pastilles de la formule : calque seul, melange premultiplie, elles passent devant la
+// fiole et les unes devant les autres).
 
 export const GLASS_VS = /* glsl */ `
 uniform vec4 uQuad;
@@ -56,7 +59,13 @@ uniform float uFocusGap;
 uniform float uFocusWidth;
 uniform vec3 uFocusColor;
 uniform float uFade;
+uniform vec4 uQuad;
 varying vec2 vPx;
+
+// Calque premultiplie : chaque etape vaut mix(couleur, x, a) sur ce qui est dessous
+void lay(inout vec4 layer, vec3 x, float a) {
+  layer = vec4(x * a, a) + layer * (1.0 - a);
+}
 
 // Pilule (stade) : distance signee au bord et direction sortante
 float stadium(vec2 p, vec2 halfSize, out vec2 outward) {
@@ -83,22 +92,26 @@ void main() {
   vec2 fw = fwidth(px - shift);
   float aaRefract = max(max(fw.x, fw.y), aa);
 
-  vec3 base = backgroundColor(px, aa, 0.0);
-  vec3 color = base;
+  vec4 layer = vec4(0.0);
 
   // Ombre neutre, halo du coloris (plus fort sous le bouton), bande saturee sous le bord bas
   vec2 unused;
   float shadowD = stadium(p - vec2(0.0, uShadowOffset), uHalf, unused);
-  color *= 1.0 - uShadow * (1.0 - smoothstep(-uShadowBlur, uShadowBlur, shadowD));
+  lay(layer, vec3(0.0), uShadow * (1.0 - smoothstep(-uShadowBlur, uShadowBlur, shadowD)));
   // Pointeur (survol) : il eclaire le verre et ravive le halo de son cote
   vec2 q = px - uPointer;
   float nearPointer = uHover * exp(-dot(q, q) / (2.0 * 90.0 * 90.0));
   float below = smoothstep(-uHalf.y, uHalf.y * 1.4, p.y);
   float halo = uHalo * exp(-max(d, 0.0) / uHaloSpread) * mix(0.7, 1.0, below) * (1.0 + 0.8 * nearPointer);
-  color = mix(color, uAccent, clamp(halo, 0.0, 1.0));
+  #ifdef OVERLAY
+  // Calque seul : le halo s'eteint avant les bords du quad (pas d'arete sur ce qui est dessous)
+  vec2 toEdge = min(px - uQuad.xy, uQuad.xy + uQuad.zw - px);
+  halo *= smoothstep(0.0, 24.0, min(toEdge.x, toEdge.y));
+  #endif
+  lay(layer, uAccent, clamp(halo, 0.0, 1.0));
   float bandMask = smoothstep(-0.15, 0.7, outward.y);
   float band = smoothstep(-aa, aa, d) * exp(-max(d - uBandWidth, 0.0) / (uBandWidth * 0.8));
-  color = mix(color, uBandColor, clamp(uBand * bandMask * band, 0.0, 1.0));
+  lay(layer, uBandColor, clamp(uBand * bandMask * band, 0.0, 1.0));
 
   float inside = clamp(0.5 - d / aa, 0.0, 1.0);
   if (d < aa) {
@@ -141,15 +154,20 @@ void main() {
     glass = mix(glass, mix(uAccent, vec3(1.0), uGlowWhite), glow);
 
     glass = mix(glass, vec3(1.0), clamp(spec + rim + uGlint * glint, 0.0, 1.0));
-    color = mix(color, glass, inside);
+    lay(layer, glass, inside);
   }
 
   // Anneau de focus clavier
   float ring = smoothstep(uFocusGap - aa, uFocusGap, d) * (1.0 - smoothstep(uFocusGap + uFocusWidth, uFocusGap + uFocusWidth + aa, d));
-  color = mix(color, uFocusColor, ring * uFocus);
-  // Fondu avec l'accroche quand la page quitte l'accueil
-  color = mix(base, color, uFade);
+  lay(layer, uFocusColor, ring * uFocus);
+  // Fondu (bouton : avec l'accroche quand la page quitte l'accueil ; pastille : apparition, versement)
+  layer *= uFade;
 
-  gl_FragColor = vec4(toLinear(color), 1.0);
+  #ifdef OVERLAY
+  gl_FragColor = vec4(toLinear(layer.rgb), layer.a);
+  #else
+  vec3 base = backgroundColor(px, aa, 0.0);
+  gl_FragColor = vec4(toLinear(layer.rgb + base * (1.0 - layer.a)), 1.0);
+  #endif
   #include <colorspace_fragment>
 }`;

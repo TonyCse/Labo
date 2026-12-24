@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { COLOR_ORDER, MANIFESTO_WORDS, type ColorKey, type QualityTier } from './config';
+import { colorwaySpec, mixSpec, type ColorSpec } from './colors';
+import { COLOR_ORDER, MANIFESTO_WORDS, type ColorKey, type IngredientId, type QualityTier } from './config';
 import { DEFAULT_PARAMS, paramsToSearch, writeRootDataset, type BizarreParams } from './params';
 
 // État de /bizarre (zustand, sans three) : paramètres de la planche, coloris affiché, réglages de
@@ -17,9 +18,17 @@ interface BizarreState extends BizarreParams {
   quality: QualityTier;
   /** Scène prête (fiole chargée, shaders compilés) : le canvas paraît (`html[data-bz-ready]`). */
   ready: boolean;
-  /** Mot du manifeste le plus proche de sa pose (0 : l'accueil, BIZARRE), écrit au défilement. */
+  /**
+   * Étape du défilement : 0 l'accueil (BIZARRE), 1 à N le mot du manifeste le plus proche de sa pose,
+   * `RECIPE_STAGE` la formule (pastilles). Écrite au défilement.
+   */
   word: number;
+  /** Pastilles versées dans la fiole (ordre d'arrivée). */
+  recipe: IngredientId[];
 }
+
+/** Étape de la formule, après le dernier mot du manifeste. */
+export const RECIPE_STAGE = MANIFESTO_WORDS.length + 1;
 
 export const useBizarre = create<BizarreState>()(() => ({
   ...DEFAULT_PARAMS,
@@ -32,11 +41,31 @@ export const useBizarre = create<BizarreState>()(() => ({
   quality: 'high',
   ready: false,
   word: 0,
+  recipe: [],
 }));
 
-/** Coloris montré par la fiole : celui du mot du manifeste, sinon celui de l'accueil (`current`). */
-export function displayColor(s: { current: ColorKey; word: number }): ColorKey {
-  return s.word > 0 ? (MANIFESTO_WORDS[s.word - 1]?.color ?? s.current) : s.current;
+/**
+ * Teinte montrée par la fiole : le mélange des pastilles dans la formule, le coloris du mot dans le
+ * manifeste, sinon celui de l'accueil (`current`). Mémorisée : même état, même objet.
+ */
+let shown: { key: string; spec: ColorSpec } | null = null;
+export function displaySpec(s: { current: ColorKey; word: number; recipe: readonly IngredientId[] }): ColorSpec {
+  const word = s.word >= RECIPE_STAGE ? null : s.word > 0 ? MANIFESTO_WORDS[s.word - 1]?.color : s.current;
+  const key = word ?? `mix:${s.recipe.join('+')}`;
+  if (shown?.key !== key) shown = { key, spec: word ? colorwaySpec(word) : mixSpec(s.recipe) };
+  return shown.spec;
+}
+
+/** Verse une pastille dans la fiole (sans effet si elle y est déjà). */
+export function addIngredient(id: IngredientId) {
+  const { recipe } = useBizarre.getState();
+  if (!recipe.includes(id)) useBizarre.setState({ recipe: [...recipe, id] });
+}
+
+/** Retire une pastille de la fiole. */
+export function removeIngredient(id: IngredientId) {
+  const { recipe } = useBizarre.getState();
+  if (recipe.includes(id)) useBizarre.setState({ recipe: recipe.filter((item) => item !== id) });
 }
 
 /**

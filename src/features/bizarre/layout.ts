@@ -1,4 +1,4 @@
-import { FLASK_BALL, REF, WORD } from './config';
+import { FLASK_BALL, REF, WORD, type BizarreTuning } from './config';
 import { HALFTONE_MAPS, HALFTONE_PITCH } from './halftone.constants';
 
 // Composition de l'accueil en px d'écran, partagée par le canvas (mot, fiole) ; le CSS
@@ -98,4 +98,61 @@ export function clusterAnchors(layout: HeroLayout, width: number, height: number
     { x: (x + radius + width) / 2, y: y - radius * 0.6 },
     { x: width * 0.8, y: Math.min(height - halfHeight(3), (buttonBottom + height) / 2) },
   ];
+}
+
+/** Accroche et légendes (px) : haut des capitales (paysage : y 760 de la maquette ; portrait : 0,4 rayon sous le ballon). */
+export function captionTop(layout: HeroLayout, height: number) {
+  return layout.portrait ? layout.flask.y + 1.4 * layout.flask.radius : 760 * (height / REF.height);
+}
+
+export interface PillLayout {
+  /** Diamètre des pastilles et corps du texte (px). */
+  size: number;
+  font: number;
+  /** Centres des pastilles à leur place (ordre de INGREDIENTS). */
+  slots: { x: number; y: number }[];
+}
+
+/**
+ * Pastilles de la formule, sous la fiole à la place du bouton : paysage, une rangée centrée sur le
+ * ballon sous la consigne (y `rowY` de la maquette), resserrée si l'écran est étroit ; portrait, deux
+ * rangées (3 puis 2) sous la consigne, rapetissées si la hauteur manque.
+ */
+export function pillLayout(
+  layout: HeroLayout,
+  width: number,
+  height: number,
+  count: number,
+  r: BizarreTuning['recipe'],
+): PillLayout {
+  const s = Math.min(width / REF.width, height / REF.height);
+  const font = Math.max(16, r.font * s);
+  const slots: { x: number; y: number }[] = [];
+  if (!layout.portrait) {
+    let size = Math.max(64, r.size * s);
+    let gap = Math.max(12, r.gap * s);
+    const fit = (width * 0.92) / (count * size + (count - 1) * gap);
+    if (fit < 1) {
+      size *= fit;
+      gap *= fit;
+    }
+    const y = Math.min(r.rowY * (height / REF.height), height - size / 2 - 12);
+    const span = count * size + (count - 1) * gap;
+    const left = Math.min(Math.max(layout.flask.x - span / 2, 8), width - span - 8);
+    for (let i = 0; i < count; i++) slots.push({ x: left + size / 2 + i * (size + gap), y });
+    return { size, font, slots };
+  }
+  const gap = Math.max(10, r.portraitGap * width);
+  // Consigne sur deux lignes au plus (interligne 1,4), puis les deux rangées
+  const top = captionTop(layout, height) + 2 * 1.4 * font + gap;
+  const room = (height - 16 - top - gap) / 2;
+  const size = Math.max(56, Math.min(r.portraitSize * width, 120, room));
+  const rows = [Math.ceil(count / 2), Math.floor(count / 2)];
+  let index = 0;
+  rows.forEach((n, row) => {
+    const y = top + size / 2 + row * (size + gap);
+    const span = n * size + (n - 1) * gap;
+    for (let i = 0; i < n; i++, index++) slots.push({ x: layout.flask.x - span / 2 + size / 2 + i * (size + gap), y });
+  });
+  return { size, font, slots };
 }

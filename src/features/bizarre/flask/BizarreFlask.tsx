@@ -9,7 +9,7 @@ import { srgb } from '../canvas/srgb';
 import { screenToWorld } from '../canvas/viewMap';
 import { wordRuntime } from '../canvas/wordRuntime';
 import { colorRuntime } from '../colors';
-import { FLASK_BALL, LIQUID_BY_COLOR, WORD } from '../config';
+import { FLASK_BALL, WORD } from '../config';
 import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
 import { composeHeight, scrollRuntime } from '../scroll';
@@ -300,7 +300,7 @@ export function BizarreFlask() {
     srgb(colorRuntime.light, u.uLight.value as THREE.Vector3);
     // Réglages du coloris : pris tels quels à la première image, au gel et en mouvement réduit
     const tone = flaskRuntime.tone;
-    const goal = LIQUID_BY_COLOR[colorRuntime.key];
+    const goal = colorRuntime.liquid;
     const rate = !flaskRuntime.toneReady || state.freeze || state.reducedMotion ? Infinity : 6;
     flaskRuntime.toneReady = true;
     for (const key of ['whiten', 'shift', 'foam'] as const) {

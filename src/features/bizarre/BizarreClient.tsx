@@ -10,12 +10,12 @@ import { BizarreGhost } from './dom/BizarreGhost';
 import { Overlay } from './debug/Overlay';
 import { parseParams } from './params';
 import { attachScroll } from './scroll';
-import { applyParams, displayColor, useBizarre } from './store';
+import { applyParams, displaySpec, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
 // Partie client de /bizarre : lit les paramètres de l'URL, branche le défilement (accueil, manifeste),
 // monte le canvas (sans SSR), le curseur contextuel (fantôme au toucher), l'overlay et le panneau ?debug.
-// Coloris montré : celui du mot du manifeste, sinon celui de l'accueil.
+// Teinte montrée : le mélange de la formule, le coloris du mot du manifeste, sinon celui de l'accueil.
 
 const BizarreCanvas = dynamic(() => import('./canvas/BizarreCanvas'), { ssr: false });
 // Panneau Leva des réglages : chargé seulement avec ?debug
@@ -35,10 +35,13 @@ export function BizarreClient() {
     applyParams(parseParams(window.location.search), { writeUrl: false });
     // Premier pas du défilement (position restaurée au rechargement) avant le premier coloris
     const detach = attachScroll();
-    showColor(displayColor(useBizarre.getState()), { instant: true });
-    const unsubscribe = useBizarre.subscribe((s, prev) => {
-      const color = displayColor(s);
-      if (color !== displayColor(prev)) showColor(color, { instant: s.freeze || s.reducedMotion });
+    showColor(displaySpec(useBizarre.getState()), { instant: true });
+    let shown = displaySpec(useBizarre.getState()).id;
+    const unsubscribe = useBizarre.subscribe((s) => {
+      const spec = displaySpec(s);
+      if (spec.id === shown) return;
+      shown = spec.id;
+      showColor(spec, { instant: s.freeze || s.reducedMotion });
     });
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarre: useBizarre, __bizarreTuning: useBizarreTuning });
     return () => {

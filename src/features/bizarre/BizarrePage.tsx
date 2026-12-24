@@ -6,11 +6,13 @@ import { FlaskKey } from './dom/FlaskKey';
 import { Header } from './dom/Header';
 import { ExpeMark, Tagline } from './dom/Hero';
 import { Manifesto } from './dom/Manifesto';
+import { Recipe } from './dom/Recipe';
 import { manifestoScreens } from './manifesto';
 
 // Accueil de Bizarre Studio (univers 1) : DOM rendu côté serveur au-dessus du canvas. Tout ce qui se
 // voit est fixe ; la page défile au-dessus d'un espaceur (`.bz-scroll`) et `scroll.ts` emporte BIZARRE
-// (`.bz-hero-word`, repli sans WebGL), efface l'accueil (`.bz-hero`) puis pose les mots du manifeste.
+// (`.bz-hero-word`, repli sans WebGL), efface l'accueil (`.bz-hero`), pose les mots du manifeste puis
+// la formule (pastilles à glisser dans la fiole).
 
 export function BizarrePage() {
   const screens = 1 + manifestoScreens(BZ_TUNING.manifesto);
@@ -33,6 +35,7 @@ export function BizarrePage() {
             <ExploreButton />
           </div>
           <Manifesto />
+          <Recipe />
         </main>
       </div>
       <div className="bz-scroll" aria-hidden="true" style={{ '--bz-screens': screens.toFixed(3) } as CSSProperties} />

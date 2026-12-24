@@ -1,23 +1,26 @@
 import { MANIFESTO_WORDS } from './config';
+import { writeStyle as write } from './domWrite';
 import { kickFlask } from './flask/motion';
 import { heroLayout } from './layout';
 import {
   activeWord,
   captionShare,
   manifestoScreens,
+  recipeShare,
   WORD_COUNT,
   wordCenter,
   wordPhase,
   wordShift,
   wordTravel,
 } from './manifesto';
+import { stepPills } from './pills';
 import { useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
 // Défilement de /bizarre (sans three). La page défile pour de vrai (barre masquée, toucher natif,
 // clavier) au-dessus d'un espaceur ; tout ce qui se voit est fixe et suit une valeur lissée : BIZARRE
 // qui part vers le haut (accroche, bouton et repère s'effacent sur place), mots du manifeste et leurs
-// légendes.
+// légendes, puis la formule (pastilles, `pills.ts`) quand le dernier mot sort par le haut.
 // Un pas par image, partagé : la boucle du DOM et celle du canvas (avant ses useFrame) appellent
 // `stepScroll` avec l'horodatage de l'image, le premier calcule, l'autre lit (DOM et canvas en phase).
 // Composition en 100svh (comme le CSS), canvas en 100lvh : sur téléphone, quand la barre d'adresse se
@@ -46,6 +49,8 @@ export const scrollRuntime = {
   heroFade: 1,
   /** Mot 0 = BIZARRE, puis les mots du manifeste. */
   words: Array.from({ length: WORD_COUNT }, (_, i): WordState => ({ u: 0, shift: 0, visible: i === 0 })),
+  /** Formule parue (0 → 1). */
+  recipe: 0,
   /** Accueil quitté (0 → 1) : lentille du liquide. Soulèvement visé de la fiole (rayons). */
   away: 0,
   lift: 0,
@@ -61,30 +66,14 @@ interface Dom {
   probe: HTMLElement | null;
   lines: (HTMLElement | null)[];
   titles: (HTMLElement | null)[];
+  recipeLine: HTMLElement | null;
 }
-
-type StyleKey = 'transform' | 'opacity' | 'visibility';
 
 let dom: Dom | null = null;
 let touch = false;
 let lastKick = Number.NEGATIVE_INFINITY;
 /** Défilement doux en cours (bouton « Explorer le lab ») : départ, arrivée (px), début (ms), durée. */
 let glide: { from: number; to: number; start: number; duration: number } | null = null;
-/** Dernières valeurs écrites par élément : n'écrire que ce qui change. */
-const written = new WeakMap<HTMLElement, Partial<Record<StyleKey, string>>>();
-
-function write(element: HTMLElement | null | undefined, key: StyleKey, value: string) {
-  if (!element) return;
-  let cache = written.get(element);
-  if (!cache) {
-    cache = {};
-    written.set(element, cache);
-  }
-  if (cache[key] === value) return;
-  cache[key] = value;
-  element.style[key] = value;
-}
-
 function measure() {
   const r = scrollRuntime;
   r.width = window.innerWidth;
@@ -175,6 +164,14 @@ export function stepScroll(timestamp: number) {
     write(dom.lines[i - 1], 'transform', `translate3d(0, ${rise.toFixed(2)}px, 0)`);
     write(dom.titles[i - 1], 'transform', `translate3d(0, ${w.shift.toFixed(2)}px, 0)`);
   }
+
+  // Formule : pastilles sous la fiole ; consigne à la place des légendes, une fois celle du dernier mot
+  // partie avec lui (seconde moitié de l'apparition)
+  r.recipe = recipeShare(r.screens, m);
+  const line = smoothstep(0.45, 1, r.recipe);
+  write(dom.recipeLine, 'opacity', line.toFixed(3));
+  write(dom.recipeLine, 'transform', `translate3d(0, ${((1 - line) * m.captionRise).toFixed(2)}px, 0)`);
+  stepPills(dt, r.recipe, layout, r.width, compose);
 }
 
 /** Remesure l'écran (le canvas l'appelle avant de tracer ce qui dépend de la composition). */
@@ -216,6 +213,7 @@ export function attachScroll() {
     probe: document.querySelector<HTMLElement>('.bz-lvh'),
     lines: MANIFESTO_WORDS.map((_, i) => words[i]?.querySelector<HTMLElement>('.bz-word__line') ?? null),
     titles: MANIFESTO_WORDS.map((_, i) => words[i]?.querySelector<HTMLElement>('.bz-word__title') ?? null),
+    recipeLine: document.querySelector<HTMLElement>('.bz-recipe__line'),
   };
   const r = scrollRuntime;
   r.stamp = -1;
