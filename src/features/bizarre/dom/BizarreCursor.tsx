@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ContextCursor, type CursorContext } from '@/components/ui/ContextCursor';
-import { CURSOR_LABELS, useCursor } from '@/store/useCursor';
+import { CURSOR_LABELS, useCursor, type CursorVerb } from '@/store/useCursor';
 import { flaskEmpties } from '../flask/press';
 import { scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
@@ -10,8 +10,9 @@ import { useBizarre } from '../store';
 // Curseur contextuel de l'accueil, branché sur /bizarre (verbes sans icône, pastille animée :
 // bizarre.css) : sur la fiole, « Secouer » (clic : coloris suivant à l'accueil, secousse partout),
 // « Retourner » quand elle contient des pastilles de la formule (clic : vidée ; ses lettres tombent au
-// bas de la pastille qui bascule) ; « Défiler » après un temps sans geste, en haut de la page seulement
-// (invitation au manifeste). Styles propres à /bizarre (`bizarre.css`, verbe en Megrim).
+// fond de la pastille qui bascule) ; « Défiler » après un temps sans geste, en haut de la page seulement
+// (invitation au manifeste ; ses lettres défilent), « Glisser » sur les pastilles (elle glisse, ses
+// lettres traînent). Styles propres à /bizarre (`bizarre.css`, verbe en Megrim).
 
 const BIZARRE_CURSOR: CursorContext = {
   sceneVerb: () => (useCursor.getState().target === 'flask' ? (flaskEmpties() ? 'retourner' : 'secouer') : null),
@@ -19,35 +20,87 @@ const BIZARRE_CURSOR: CursorContext = {
   reducedMotion: () => useBizarre.getState().reducedMotion,
 };
 
+/** Verbes découpés en lettres, animées une à une (bizarre.css). */
+const SPLIT_VERBS: CursorVerb[] = ['retourner', 'defiler', 'glisser'];
 /** Inclinaison de chaque lettre tombée (°), par rang : un tas irrégulier. */
 const FALLEN_TILT = [-16, 21, -9, 25, -21, 12, -17, 27, 9, -12, 18];
+/** Pastille du curseur (ContextCursor : 44 px de haut) : rayon des bouts, demi-hauteur intérieure (px). */
+const PILL_RADIUS = 22;
+const PILL_INNER = 21;
+/** Lettre du tas : demi-taille (px, elle reste dans la pastille), écart entre deux centres. */
+const LETTER_HALF = 6.5;
+const HEAP_GAP = 10.5;
+/** Inclinaison de la pastille qui bascule (bz-pill-pour, °). */
+const POUR_TILT = 30;
 
 /**
- * « Retourner » : le verbe, écrit d'un bloc par ContextCursor (partagé avec l'accueil, inchangé), est
- * découpé en lettres juste après (avant le rendu). Chacune porte sa chute (`--dx`, `--dy`, `--r`, px de la
- * pastille) : elles glissent vers le bout bas de la pastille qui bascule et s'y tassent, puis reprennent
- * leur place (animation `bz-letter-fall`, en phase avec `bz-pill-pour`). Tout autre verbe réécrit le texte.
+ * Tas au fond de la pastille inclinée (repère de la pastille, px depuis son centre, y vers le bas) : la
+ * pesanteur de l'écran y tire vers le bout droit et le bas ; chaque lettre prend la place libre la plus
+ * basse (écart `HEAP_GAP`), dans la pastille. Couche le long du bas, deux par-dessus contre le bout :
+ * surface horizontale à l'écran.
  */
-function useFallingLetters() {
+function heapSlots(count: number, half: number) {
+  const r = PILL_INNER - LETTER_HALF;
+  const segment = Math.max(half - PILL_RADIUS, 0);
+  const gx = Math.sin((POUR_TILT * Math.PI) / 180);
+  const gy = Math.cos((POUR_TILT * Math.PI) / 180);
+  const spots: { x: number; y: number; depth: number }[] = [];
+  for (let x = -segment - r; x <= segment + r; x += 1.5) {
+    for (let y = -r; y <= r; y += 1.5) {
+      const out = Math.max(Math.abs(x) - segment, 0);
+      if (out * out + y * y <= r * r) spots.push({ x, y, depth: x * gx + y * gy });
+    }
+  }
+  spots.sort((a, b) => b.depth - a.depth);
+  const heap: { x: number; y: number }[] = [];
+  for (const spot of spots) {
+    if (heap.every((p) => Math.hypot(p.x - spot.x, p.y - spot.y) >= HEAP_GAP)) heap.push(spot);
+    if (heap.length === count) break;
+  }
+  return heap;
+}
+
+/**
+ * « Retourner », « Défiler », « Glisser » : le verbe, écrit d'un bloc par ContextCursor (partagé avec
+ * l'accueil, inchangé), est découpé en lettres juste après (avant le rendu ; tout autre verbe réécrit le
+ * texte). Rang `--i`, retard de traîne `--lag-left` / `--lag-right` (0 → 1 vers le bout opposé) ;
+ * « Retourner » : chute de chaque lettre jusqu'à sa place dans le tas (`--dx`, `--dy`, `--r`, départ `--d`),
+ * la plus à droite au plus bas.
+ */
+function useLetterVerbs() {
   useEffect(() => {
     const label = document.querySelector<HTMLElement>('.lab-cursor:not(.bz-cursor-warm) .lab-cursor__verb');
-    if (!label) return;
-    const word = CURSOR_LABELS.retourner;
+    const pill = label?.closest<HTMLElement>('.lab-cursor__pill');
+    if (!label || !pill) return;
+    const words = new Map(SPLIT_VERBS.map((verb) => [CURSOR_LABELS[verb].normalize('NFC'), verb]));
     const split = () => {
-      if (label.childElementCount > 0 || label.textContent !== word) return;
-      const n = word.length;
-      const letters = [...word].map((char, i) => {
+      const text = (label.textContent ?? '').normalize('NFC');
+      const verb = words.get(text);
+      if (label.childElementCount > 0 || !verb) return;
+      const chars = [...text];
+      const n = chars.length;
+      const letters = chars.map((char, i) => {
         const span = document.createElement('span');
         span.className = 'bz-letter';
         span.textContent = char;
-        // Tassées vers le bout droit (le bas quand la pastille bascule) : la première glisse le plus loin
-        span.style.setProperty('--dx', (6 + (n - 1 - i) * 1.9).toFixed(1));
-        span.style.setProperty('--dy', (8 + (((i * 7) % 3) - 1) * 1.1).toFixed(1));
-        span.style.setProperty('--r', String(FALLEN_TILT[i % FALLEN_TILT.length]));
-        span.style.setProperty('--d', String((n - 1 - i) * 9));
+        span.style.setProperty('--i', String(i));
+        span.style.setProperty('--lag-left', ((n - 1 - i) / Math.max(n - 1, 1)).toFixed(3));
+        span.style.setProperty('--lag-right', (i / Math.max(n - 1, 1)).toFixed(3));
         return span;
       });
       label.replaceChildren(...letters);
+      if (verb !== 'retourner') return;
+      const half = (parseFloat(pill.style.width) || label.offsetWidth + 34) / 2;
+      const heap = heapSlots(n, half);
+      const middle = label.offsetWidth / 2;
+      letters.forEach((span, i) => {
+        const slot = heap[n - 1 - i] ?? heap[heap.length - 1] ?? { x: 0, y: 0 };
+        const rest = span.offsetLeft + span.offsetWidth / 2 - middle;
+        span.style.setProperty('--dx', (slot.x - rest).toFixed(1));
+        span.style.setProperty('--dy', slot.y.toFixed(1));
+        span.style.setProperty('--r', String(FALLEN_TILT[i % FALLEN_TILT.length]));
+        span.style.setProperty('--d', String((n - 1 - i) * 14));
+      });
     };
     const observer = new MutationObserver(split);
     observer.observe(label, { childList: true, characterData: true, subtree: true });
@@ -94,7 +147,7 @@ function CursorWarmup() {
 }
 
 export function BizarreCursor() {
-  useFallingLetters();
+  useLetterVerbs();
   return (
     <>
       <ContextCursor context={BIZARRE_CURSOR} />
