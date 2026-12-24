@@ -28,6 +28,7 @@ export default function BizarreLayout({ children }: LayoutProps<'/bizarre'>) {
         {/* Modèle de la fiole (FLASK_MODEL_URL) demandé dès le HTML : la scène paraît quand il est là.
             `fetch` + crossOrigin : même mode que le chargeur de three, la réponse préchargée est reprise. */}
         <link rel="preload" href="/models/flask/flask.glb" as="fetch" crossOrigin="anonymous" />
+        <link rel="preload" href="/bizarre/glass-button.png" as="image" crossOrigin="anonymous" />
       </head>
       <body>{children}</body>
     </html>

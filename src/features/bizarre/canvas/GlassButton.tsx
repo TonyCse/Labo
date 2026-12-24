@@ -1,6 +1,6 @@
 'use client';
 
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { colorRuntime } from '../colors';
@@ -11,14 +11,21 @@ import { isPartVisible } from '../params';
 import { scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
-import { applyGlassTuning, bandColor, createGlassMaterial, GLASS_LIGHT } from './glassMaterial';
+import { GLASS_MAP } from '../glass.constants';
+import { createButtonMaterial, GLASS_LIGHT, loadButtonMap } from './glassMaterial';
 
 // Corps en verre du bouton « Explorer le lab » : quad calé sur la boîte du bouton DOM (mesurée au
-// redimensionnement), états (survol, appui, focus clavier) en ressorts, intégrés à chaque image. Le
-// contenu DOM (texte, flèche) suit le soulèvement et l'écrasement du verre.
+// redimensionnement), verre de la maquette rejoué d'après sa carte (`buttonShader.ts`), états (survol,
+// appui, focus clavier) en ressorts, intégrés à chaque image. Le contenu DOM (texte, flèche) suit le
+// soulèvement et l'écrasement du verre. Tant que la carte n'est pas chargée : repli CSS.
 
-/** Marges du quad autour du bouton (px) : ombre et halo. */
-const MARGIN = { x: 80, top: 60, bottom: 100 };
+/** Carte autour de la pilule (px de la maquette) : à gauche, à droite, en haut, en bas. */
+const MAP_EDGE = {
+  left: GLASS_MAP.cx - GLASS_MAP.segment - GLASS_MAP.x,
+  right: GLASS_MAP.x + GLASS_MAP.width - GLASS_MAP.cx - GLASS_MAP.segment,
+  top: GLASS_MAP.cy - GLASS_MAP.y,
+  bottom: GLASS_MAP.y + GLASS_MAP.height - GLASS_MAP.cy,
+};
 const LIGHT = GLASS_LIGHT;
 
 const pointer = { x: -1e4, y: -1e4 };
@@ -47,8 +54,20 @@ function readTranslate(element: HTMLElement | null) {
 
 export function GlassButton() {
   const mesh = useRef<THREE.Mesh>(null);
-  const material = useMemo(() => createGlassMaterial(), []);
-  useEffect(() => () => material.dispose(), [material]);
+  const material = useMemo(() => createButtonMaterial(), []);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    // Carte envoyée au GPU dès son arrivée (pas à la première image où elle sert)
+    const map = loadButtonMap((texture) => {
+      gl.initTexture(texture);
+      material.uniforms.uMapReady.value = 1;
+    });
+    material.uniforms.uGlassMap.value = map;
+    return () => {
+      map.dispose();
+      material.dispose();
+    };
+  }, [gl, material]);
 
   const run = useRef({
     rect: { x: 0, y: 0, w: 0, h: 0 },
@@ -114,7 +133,7 @@ export function GlassButton() {
       r.dirty = false;
     }
     const state = useBizarre.getState();
-    const visible = !!button && r.rect.w > 0 && isPartVisible(state.focus, 'bouton');
+    const visible = !!button && r.rect.w > 0 && material.uniforms.uMapReady.value > 0 && isPartVisible(state.focus, 'bouton');
     // Effacé avec l'accroche : plus dessiné (le repli CSS reste réglé sur `visible`)
     object.visible = visible && scrollRuntime.heroFade > 0.001;
     if (visible !== r.shown) {
@@ -149,7 +168,12 @@ export function GlassButton() {
     const cx = x + w / 2;
     const cy = y + h / 2 - lift;
     const u = material.uniforms;
-    (u.uQuad.value as THREE.Vector4).set(x - MARGIN.x, y - MARGIN.top - lift, w + 2 * MARGIN.x, h + MARGIN.top + MARGIN.bottom);
+    // Quad : la carte entière (halo compris), à l'échelle des bouts arrondis
+    const scale = h / 2 / GLASS_MAP.radius;
+    const segment = Math.max(w / 2 - h / 2, 0);
+    const left = cx - segment - MAP_EDGE.left * scale - 2;
+    const top = cy - MAP_EDGE.top * scale - 2;
+    (u.uQuad.value as THREE.Vector4).set(left, top, 2 * (cx - left) + (MAP_EDGE.right - MAP_EDGE.left) * scale, (MAP_EDGE.top + MAP_EDGE.bottom) * scale + 4);
     (u.uCenter.value as THREE.Vector2).set(cx, cy);
     (u.uHalf.value as THREE.Vector2).set((w / 2) * sx, (h / 2) * sy);
 
@@ -164,26 +188,30 @@ export function GlassButton() {
     (u.uPointer.value as THREE.Vector2).set(pointer.x, pointer.y);
 
     u.uBevel.value = Math.min(t.bevel, h / 2);
-    applyGlassTuning(u, t);
+    u.uRefract.value = t.refraction;
+    u.uDispersion.value = t.dispersion;
+    u.uFrostBlur.value = t.seeBlur;
+    u.uSee.value = t.see;
+    u.uSpecular.value = t.specular;
+    u.uHoverGlow.value = t.hoverGlow;
+    u.uHoverRim.value = t.hoverRim;
+    u.uFocusGap.value = t.focusGap;
+    u.uFocusWidth.value = t.focusWidth;
     const tone = r.tone;
     const goal = colorRuntime.glass;
     // Première image : réglages du coloris pris tels quels (pas de fondu depuis le jaune)
     const toneRate = !r.toneReady || state.freeze || reduced ? Infinity : 6;
     r.toneReady = true;
-    for (const key of ['tint', 'shade', 'bandMix', 'bandLift', 'glowWhite'] as const) {
+    for (const key of ['glowWhite', 'inner', 'outer', 'above', 'below'] as const) {
       tone[key] = toneRate === Infinity ? goal[key] : THREE.MathUtils.damp(tone[key], goal[key], toneRate, dt);
     }
     srgb(colorRuntime.accent, u.uAccent.value as THREE.Vector3);
-    bandColor(colorRuntime.accent, colorRuntime.light, tone.bandMix, tone.bandLift, u.uBandColor.value as THREE.Vector3);
-    u.uTint.value = t.tint * tone.tint;
-    u.uEdgeTint.value = t.edgeTint * tone.tint;
-    u.uShade.value = tone.shade;
+    srgb(colorRuntime.light, u.uClear.value as THREE.Vector3);
+    u.uInner.value = t.inner * tone.inner;
+    u.uOuter.value = t.outer * tone.outer;
+    u.uAbove.value = tone.above;
+    u.uBelow.value = tone.below;
     u.uGlowWhite.value = tone.glowWhite;
-    u.uHalo.value = t.halo;
-    // Soulevé : ombre plus loin, plus floue, plus légère
-    u.uShadow.value = t.shadow * (1 - 0.2 * hover);
-    u.uShadowBlur.value = t.shadowBlur * (1 + 0.3 * hover);
-    u.uShadowOffset.value = t.shadowOffset * (1 + 0.5 * hover);
     u.uHover.value = hover;
     u.uFocus.value = r.focus;
     u.uFade.value = scrollRuntime.heroFade;

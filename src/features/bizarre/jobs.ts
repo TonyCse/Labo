@@ -48,24 +48,28 @@ type Idle = { timeRemaining(): number; didTimeout: boolean };
 /**
  * Joue `work` (une tranche par appel, `true` tant qu'il en reste) sur le temps libre du fil
  * principal : une tranche ne part que si le temps qui reste couvre son coût (le plus long des
- * derniers, mesuré : un téléphone lent attend des creux plus longs). Au moins une tranche par seconde
- * si la page n'est jamais libre. Rend l'annulation.
+ * derniers, mesuré : un téléphone lent attend des creux plus longs). Un coût exceptionnel s'oublie peu
+ * à peu (sinon aucun creux ne le couvrirait plus et tout s'arrêterait), et au moins une tranche part
+ * chaque seconde quoi qu'il arrive. Rend l'annulation.
  */
 export function runIdle(work: () => boolean): () => void {
   let handle = 0;
   let stopped = false;
   const hasIdle = typeof window.requestIdleCallback === 'function';
   let cost = 1;
+  let last = performance.now();
   const unit = () => {
     const start = performance.now();
     const more = work();
-    cost = Math.max(cost * 0.95, performance.now() - start);
+    last = performance.now();
+    cost = Math.max(cost * 0.95, last - start);
     return more;
   };
   const tick = (deadline: Idle) => {
     if (stopped) return;
     let more = true;
-    if (deadline.didTimeout) more = unit();
+    if (deadline.didTimeout || performance.now() - last > 1000) more = unit();
+    else if (deadline.timeRemaining() <= cost + MARGIN) cost *= 0.9;
     while (more && deadline.timeRemaining() > cost + MARGIN) more = unit();
     if (more) schedule();
     else handle = 0;

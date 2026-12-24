@@ -12,6 +12,13 @@ import { useBizarreTuning } from './tuning';
 export const burstRuntime = {
   /** Pression (0 → 1, défilement lissé). */
   pressure: 0,
+  /**
+   * Fêlures (part de pression) : la plus haute atteinte depuis l'entrée dans la zone de résistance (la
+   * page repoussée ne les referme pas ; remonter au-dessus de la zone, si).
+   */
+  crack: 0,
+  /** Tension (0 → 1) : chaque poussée dans la zone de résistance, retombe en quelques dixièmes de s. */
+  strain: 0,
   /** Seuil de l'éclatement passé. */
   past: false,
   /** Temps de l'éclatement (s) : 0 fiole entière, `duration` mot formé. */
@@ -43,6 +50,8 @@ export function stepBurst(dt: number, pressure: number, started: boolean) {
   const still = state.freeze || state.reducedMotion;
   const duration = Math.max(b.duration, 0.1);
   r.pressure = pressure;
+  r.crack = pressure < b.crackFrom ? pressure : Math.max(r.crack, pressure);
+  r.strain = still || pressure >= 1 ? 0 : r.strain * Math.exp(-3 * dt);
   r.past = pressure >= 1;
   if (still || !started) r.t = r.past ? duration : 0;
   else if (r.past) r.t = Math.min(duration, r.t + dt);

@@ -9,6 +9,7 @@ import {
   manifestoScreens,
   pressureShare,
   recipeShare,
+  resistZone,
   WORD_COUNT,
   wordCenter,
   wordPhase,
@@ -77,6 +78,10 @@ interface Dom {
 
 let dom: Dom | null = null;
 let touch = false;
+/** Doigt posé ; dernier geste (ms) ; dernière position écrite par la résistance (px, NaN : aucune). */
+let held = false;
+let lastInput = Number.NEGATIVE_INFINITY;
+let pushed = Number.NaN;
 let lastKick = Number.NEGATIVE_INFINITY;
 /** Défilement doux en cours (bouton « Explorer le lab ») : départ, arrivée (px), début (ms), durée. */
 let glide: { from: number; to: number; start: number; duration: number } | null = null;
@@ -114,10 +119,30 @@ export function stepScroll(timestamp: number) {
     if (k >= 1) glide = null;
   }
 
-  // Lissage (inertie) ; gel, mouvement réduit et première image : la position tout de suite
-  const instant = !r.started || state.freeze || state.reducedMotion;
+  // Résistance avant l'éclatement : arrêtée dans la zone des fêlures, la page est repoussée vers son
+  // début (comme un ressort qu'on n'a pas fini de bander) ; jamais pendant un geste ni juste après
+  const b = useBizarreTuning.getState().burst;
+  const still = state.freeze || state.reducedMotion;
+  const zone = resistZone(m);
+  const zoneStart = zone.start * compose;
+  const zoneEnd = zone.end * compose;
+  const inZone = !still && r.started && !burstRuntime.past && r.target > zoneStart && r.target < zoneEnd;
+  if (inZone && !glide && !held && b.pushBack > 0 && timestamp - lastInput > b.pushDelay * 1000) {
+    const y = zoneStart + (r.target - zoneStart) * Math.exp(-b.pushBack * dt);
+    if (r.target - y > 0.02) {
+      window.scrollTo(0, y);
+      pushed = window.scrollY;
+      r.target = pushed;
+    }
+  }
+
+  // Lissage (inertie, plus visqueuse vers le bout de la zone) ; gel, mouvement réduit et première image :
+  // la position tout de suite
+  const instant = !r.started || still;
   const previous = r.y;
-  r.y = instant ? r.target : r.target + (r.y - r.target) * Math.exp(-(touch ? m.smoothTouch : m.smooth) * dt);
+  const viscous = inZone ? 1 - Math.min(Math.max(b.drag, 0), 0.95) * smoothstep(zoneStart, zoneEnd, r.target) : 1;
+  const rate = (touch ? m.smoothTouch : m.smooth) * viscous;
+  r.y = instant ? r.target : r.target + (r.y - r.target) * Math.exp(-rate * dt);
   if (Math.abs(r.y - r.target) < 0.05) r.y = r.target;
   r.screens = r.y / compose;
   const speed = dt > 0 ? (r.y - previous) / compose / dt : 0;
@@ -144,9 +169,11 @@ export function stepScroll(timestamp: number) {
     w.visible = Math.abs(w.u) < 1;
   }
 
-  // Fin : pression, éclatement (avant `started` : au rechargement, déjà joué ou pas)
+  // Fin : pression, éclatement (avant `started` : au rechargement, déjà joué ou pas) ; chaque poussée
+  // vers le bas dans la zone tend la fiole
   const pressure = pressureShare(r.screens, m);
   stepBurst(dt, pressure, r.started);
+  if (inZone && r.y > previous) burstRuntime.strain = Math.min(1, burstRuntime.strain + ((r.y - previous) / compose) * b.strain);
 
   // Mot actif : coloris de la fiole, secousse et gerbe à chaque changement (pas au chargement)
   const word = activeWord(r.screens, state.word, m);
@@ -257,26 +284,42 @@ export function attachScroll() {
     if (s.manifesto !== prev.manifesto) setLength();
   });
 
+  // Défilement qui ne vient pas de la résistance (inertie du toucher, barre, molette) : un geste
   const onScroll = () => {
+    if (!(Math.abs(window.scrollY - pushed) < 1.5)) lastInput = performance.now();
+    pushed = Number.NaN;
     r.target = window.scrollY;
   };
   // Tout geste reprend la main sur le défilement doux
   const onPointer = (event: PointerEvent) => {
     touch = event.pointerType !== 'mouse';
+    lastInput = performance.now();
     glide = null;
   };
   const onWheel = () => {
     touch = false;
+    lastInput = performance.now();
     glide = null;
   };
   const onGesture = () => {
+    lastInput = performance.now();
     glide = null;
+  };
+  const onTouchStart = () => {
+    held = true;
+    onGesture();
+  };
+  const onTouchEnd = (event: TouchEvent) => {
+    held = event.touches.length > 0;
+    lastInput = performance.now();
   };
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', measure);
   window.addEventListener('pointerdown', onPointer, { passive: true });
   window.addEventListener('wheel', onWheel, { passive: true });
-  window.addEventListener('touchstart', onGesture, { passive: true });
+  window.addEventListener('touchstart', onTouchStart, { passive: true });
+  window.addEventListener('touchend', onTouchEnd, { passive: true });
+  window.addEventListener('touchcancel', onTouchEnd, { passive: true });
   window.addEventListener('keydown', onGesture);
 
   // Premier pas tout de suite : position restaurée au rechargement, mot et coloris avant la première image
@@ -296,9 +339,13 @@ export function attachScroll() {
     window.removeEventListener('resize', measure);
     window.removeEventListener('pointerdown', onPointer);
     window.removeEventListener('wheel', onWheel);
-    window.removeEventListener('touchstart', onGesture);
+    window.removeEventListener('touchstart', onTouchStart);
+    window.removeEventListener('touchend', onTouchEnd);
+    window.removeEventListener('touchcancel', onTouchEnd);
     window.removeEventListener('keydown', onGesture);
     glide = null;
+    held = false;
+    pushed = Number.NaN;
     dom = null;
   };
 }

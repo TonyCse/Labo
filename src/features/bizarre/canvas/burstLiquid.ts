@@ -108,6 +108,9 @@ const CELL_REF = 3.5;
 /** Pas de la simulation (s), sous-pas par image enregistrée. */
 const DT = 1 / 120;
 const SUBSTEPS = Math.round(1 / (DT * FPS));
+/** Petites pièces du mot (part de ses cases) et écart des gouttes qui les visent (px de référence). */
+const SMALL_PART = 0.04;
+const PART_STEP = 12;
 /** Les huit voisines d'une case. */
 const NEIGHBOURS = [
   [0, -1],
@@ -448,6 +451,31 @@ export class LiquidSim {
       }
     }
 
+    // Petites pièces du mot (l'accent) : gouttes visées sur toute leur surface (les jets vers le haut des
+    // traits ne les mouillaient qu'en partie : accent rongé)
+    const targets: { x: number; y: number }[] = [];
+    yield* this.partTargets(random, targets);
+    for (const target of targets) {
+      const s = start();
+      const r = (5.5 + 3 * random()) * size;
+      const k = drag(r);
+      const dist = Math.hypot(target.x - s.x, target.y - s.y) / R;
+      const T = 0.15 + 0.085 * dist + 0.1 * random();
+      const v = aim(s.x, s.y, target.x, target.y, T, k, g);
+      const d: Drop = { x0: s.x, y0: s.y, vx: v.vx, vy: v.vy, k, r, t0: 0, tEnd: 0, wobble: 0, freq: 0, phase: 0, link: -1, pinch: 0 };
+      wob(d);
+      const p = dropAt(d, T, g, { x: 0, y: 0, vx: 0, vy: 0 });
+      if (this.insideAt(p.x, p.y)) {
+        d.tEnd = T;
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        this.events.push({ t: T, film: true, x: p.x, y: p.y, r: r / lu, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
+      } else {
+        toFloor(d, (0.02 + 0.06 * random()) * depthMax);
+      }
+      this.drops.push(d);
+    }
+    yield;
+
     // Embruns : petites gouttes vives dans toutes les directions (vers le haut surtout), au sol
     const spray = Math.round(tuning.spray * share);
     for (let i = 0; i < spray; i++) {
@@ -477,6 +505,55 @@ export class LiquidSim {
     }
     this.events.sort((a, b) => a.t - b.t);
     yield;
+  }
+
+  /**
+   * Cibles des petites pièces du mot (moins de `SMALL_PART` de ses cases, d'un seul tenant : l'accent) :
+   * une case tous les `PART_STEP` px de référence sur toute leur surface, un peu décalées. En tranches
+   * (toutes les 8 rangées parcourues).
+   */
+  private *partTargets(random: () => number, targets: { x: number; y: number }[]): Generator<void, void, void> {
+    const { W, H, inside } = this;
+    const label = new Int32Array(W * H).fill(-1);
+    const parts: number[][] = [];
+    let total = 0;
+    const stack: number[] = [];
+    for (let i = 0; i < W * H; i++) {
+      if (i % (8 * W) === 0) yield;
+      if (!inside[i] || label[i] >= 0) continue;
+      const cells: number[] = [];
+      label[i] = parts.length;
+      stack.push(i);
+      while (stack.length) {
+        const c = stack.pop() as number;
+        cells.push(c);
+        const x = c % W;
+        const y = (c - x) / W;
+        for (const [dx, dy] of NEIGHBOURS) {
+          if (dx !== 0 && dy !== 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const j = ny * W + nx;
+          if (inside[j] && label[j] < 0) {
+            label[j] = parts.length;
+            stack.push(j);
+          }
+        }
+      }
+      parts.push(cells);
+      total += cells.length;
+    }
+    const step = Math.max(1, Math.round(PART_STEP / CELL_REF));
+    for (const cells of parts) {
+      if (cells.length >= SMALL_PART * total) continue;
+      for (const c of cells) {
+        const x = c % W;
+        const y = (c - x) / W;
+        if (x % step !== 0 || y % step !== 0) continue;
+        targets.push({ x: this.left + (x + 0.5 + (random() - 0.5) * 0.6 * step) * this.cell, y: this.top + (y + 0.5 + (random() - 0.5) * 0.6 * step) * this.cell });
+      }
+    }
   }
 
   /** Traits du mot : colonnes de cases intérieures, par tronçon vertical (haut, longueur). */

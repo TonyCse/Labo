@@ -103,7 +103,9 @@ export const FINAL_WORD = {
  * Verre du bouton selon le coloris (mesuré sur les maquettes) : part de la teinte réglée (`button.tint`),
  * voile gris, bande sous le bord (accent → ton clair, puis vers le blanc). Le noir garde un verre
  * presque blanc et une bande bleu-gris ; le jaune, un verre gris-vert. `glowWhite` : lueur du survol éclaircie
- * vers le blanc (le bleu nuit du noir ferait une tache sombre).
+ * vers le blanc (le bleu nuit du noir ferait une tache sombre). Bouton (verre relevé sur la maquette
+ * bleue, `glass.constants.ts`) : part de l'accent et du ton clair dans la pilule (`inner`), autour
+ * (`outer` : bande et halo proche), puis halo lointain au-dessus et au-dessous (× `above`, `below`).
  */
 export interface GlassTone {
   tint: number;
@@ -111,13 +113,17 @@ export interface GlassTone {
   bandMix: number;
   bandLift: number;
   glowWhite: number;
+  inner: number;
+  outer: number;
+  above: number;
+  below: number;
 }
 
 export const GLASS_BY_COLOR: Record<ColorKey, GlassTone> = {
-  jaune: { tint: 0.3, shade: 0.07, bandMix: 0, bandLift: 0, glowWhite: 0.45 },
-  lilas: { tint: 1, shade: 0.02, bandMix: 0, bandLift: 0.3, glowWhite: 0.45 },
-  bleu: { tint: 1, shade: 0, bandMix: 0.35, bandLift: 0, glowWhite: 0.45 },
-  noir: { tint: 0.05, shade: 0.015, bandMix: 1, bandLift: 0.2, glowWhite: 0.9 },
+  jaune: { tint: 0.3, shade: 0.07, bandMix: 0, bandLift: 0, glowWhite: 0.45, inner: 0.55, outer: 1, above: 0.8, below: 0.6 },
+  lilas: { tint: 1, shade: 0.02, bandMix: 0, bandLift: 0.3, glowWhite: 0.45, inner: 0.95, outer: 1.06, above: 1.25, below: 0.64 },
+  bleu: { tint: 1, shade: 0, bandMix: 0.35, bandLift: 0, glowWhite: 0.45, inner: 1, outer: 1, above: 1, below: 1 },
+  noir: { tint: 0.05, shade: 0.015, bandMix: 1, bandLift: 0.2, glowWhite: 0.9, inner: 0.45, outer: 0.65, above: 1.3, below: 0.74 },
 };
 
 /**
@@ -161,7 +167,7 @@ export const INGREDIENTS: ReadonlyArray<{ id: IngredientId; label: string; name:
     label: 'UX',
     name: 'Expérience utilisateur',
     tones: { accent: '#14D8C4', dark: '#008C80', mid: '#00BBAA', light: '#5CF0E0' },
-    glass: { tint: 0.9, shade: 0.02, bandMix: 0.25, bandLift: 0.1, glowWhite: 0.45 },
+    glass: { tint: 0.9, shade: 0.02, bandMix: 0.25, bandLift: 0.1, glowWhite: 0.45, inner: 1, outer: 1, above: 1, below: 1 },
     liquid: { whiten: 1.5, shift: 0.08, foam: 0.35 },
   },
   { id: 'ui', label: 'UI', name: 'Interface', ...colorway('lilas') },
@@ -172,7 +178,7 @@ export const INGREDIENTS: ReadonlyArray<{ id: IngredientId; label: string; name:
     label: 'HTML',
     name: 'HTML',
     tones: { accent: '#FF6A1A', dark: '#C23800', mid: '#F25807', light: '#FF9A47' },
-    glass: { tint: 0.85, shade: 0.02, bandMix: 0.15, bandLift: 0.1, glowWhite: 0.45 },
+    glass: { tint: 0.85, shade: 0.02, bandMix: 0.15, bandLift: 0.1, glowWhite: 0.45, inner: 1, outer: 1, above: 1, below: 1 },
     liquid: { whiten: 1.5, shift: 0.08, foam: 0.35 },
   },
 ];
@@ -180,7 +186,7 @@ export const INGREDIENTS: ReadonlyArray<{ id: IngredientId; label: string; name:
 /** Fiole vide à l'entrée de la formule : eau claire (la couleur ne vient que des pastilles). */
 export const WATER: Tincture = {
   tones: { accent: '#A9C3D9', dark: '#7C93A8', mid: '#A7BCCD', light: '#D9E5EE' },
-  glass: { tint: 0.35, shade: 0.01, bandMix: 0.6, bandLift: 0.35, glowWhite: 0.8 },
+  glass: { tint: 0.35, shade: 0.01, bandMix: 0.6, bandLift: 0.35, glowWhite: 0.8, inner: 1, outer: 1, above: 1, below: 1 },
   liquid: { whiten: 1.9, shift: 0.15, foam: 0.6 },
 };
 
@@ -250,8 +256,18 @@ export const BZ_TUNING = {
   },
   button: {
     /**
-     * Bouton « Explorer le lab » en Liquid Glass (WebGL, quad calé sur le bouton DOM). Biseau (px),
-     * réfraction du fond au bord (px, positive = loupe), dispersion chromatique (part de la réfraction).
+     * Bouton « Explorer le lab » : verre relevé sur la maquette (`npm run bizarre:glass`), rejoué avec le
+     * coloris ; part de l'accent et du ton clair dans la pilule et autour (× `GLASS_BY_COLOR`), part du
+     * fond vu au travers (0 : papier, la maquette ; 1 : trame et traînée telles quelles) et son flou (px :
+     * les points de la trame, étirés par le biseau, feraient des stries).
+     */
+    inner: 1,
+    outer: 1,
+    see: 0.85,
+    seeBlur: 7,
+    /**
+     * Liquid Glass (bouton et pastilles de la formule) : biseau (px), réfraction du fond au bord (px,
+     * positive = loupe), dispersion chromatique (part de la réfraction).
      */
     bevel: 18,
     refraction: 16,
@@ -516,6 +532,15 @@ export const BZ_TUNING = {
     pressureSpan: 1.1,
     burstTail: 0.6,
     /**
+     * Résistance avant l'éclatement : à partir de cette part de la pression (= `burst.crackFrom`, les
+     * fêlures), la fin de la montée est allongée de `resistSpan` écrans et avance de moins en moins vite
+     * (`resistHard` : e^k fois plus lente au bout) ; arrêté avant l'éclatement, on est repoussé vers le
+     * haut (`burst.pushBack`).
+     */
+    resistFrom: 0.55,
+    resistSpan: 1.2,
+    resistHard: 2,
+    /**
      * Départ de BIZARRE : phase de son trajet en haut de la page (0 : il partirait au ralenti, comme un
      * mot posé ; plus : il part tout de suite). Accroche, bouton et repère s'effacent sur place (comme les
      * légendes) entre ces deux phases du défilement (part du demi-trajet).
@@ -621,6 +646,16 @@ export const BZ_TUNING = {
     crackFrom: 0.55,
     autoAt: 0.12,
     /**
+     * Résistance (zone de `manifesto.resistFrom` à l'éclatement) : arrêté avant l'éclatement, la page
+     * est repoussée vers le début des fêlures (vitesse 1/s, après ce délai sans geste, s) ; défilement
+     * plus visqueux (`drag` : part du lissage retirée au bout de la zone) ; chaque poussée tend la fiole
+     * (tremblement et gonflement en plus, `strain` par écran parcouru vers le bas).
+     */
+    pushBack: 1.4,
+    pushDelay: 0.35,
+    drag: 0.6,
+    strain: 3,
+    /**
      * Éclatement (temps réel une fois le seuil passé, rejoué à rebours `rewind` fois plus vite en
      * remontant) : durée jusqu'au mot formé (s), pesanteur (rayons du ballon / s² ; au ralenti, comme
      * filmé à grande vitesse), flou de bougé (temps de pose, s).
@@ -665,8 +700,8 @@ export const BZ_TUNING = {
      * rides du film qui coule, ombre colorée portée sur le fond, caustique.
      */
     refract: 0.6,
-    scatter: 0.03,
-    tintDepth: 2.2,
+    scatter: 0.22,
+    tintDepth: 0.9,
     gloss: 1,
     ripple: 0.35,
     shadow: 0.35,

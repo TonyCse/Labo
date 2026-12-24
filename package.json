@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "flask:prepare": "node scripts/prepare-flask.mjs",
     "cards:prepare": "node scripts/prepare-cards.mjs",
-    "bizarre:halftone": "node scripts/prepare-halftone.mjs"
+    "bizarre:halftone": "node scripts/prepare-halftone.mjs",
+    "bizarre:glass": "node scripts/prepare-glass.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist-mono": "5.3.0",

@@ -23,17 +23,42 @@ function pressureStart(m: Manifesto) {
   return recipeEnd(m) + m.pressureFrom;
 }
 
+/** Longueur de la montée en pression (écrans) : `pressureSpan`, sa fin (les fêlures) allongée de `resistSpan`. */
+function pressureLength(m: Manifesto) {
+  return Math.max(m.pressureSpan, 0.05) + Math.max(m.resistSpan, 0);
+}
+
 /**
  * Défilement total (écrans) : du haut de la page à la fin (formule, montée en pression, éclatement, puis
  * le mot liquide).
  */
 export function manifestoScreens(m: Manifesto) {
-  return pressureStart(m) + m.pressureSpan + m.burstTail;
+  return pressureStart(m) + pressureLength(m) + m.burstTail;
 }
 
-/** Pression de la fiole (0 → 1 au défilement) ; 1 : seuil de l'éclatement passé. */
+/**
+ * Zone de résistance (écrans) : des premières fêlures (part `resistFrom` de la pression) à l'éclatement.
+ * Il y faut plus de défilement, de plus en plus (`resistHard`), et la page y est repoussée si l'on s'arrête.
+ */
+export function resistZone(m: Manifesto) {
+  const start = pressureStart(m) + Math.max(m.pressureSpan, 0.05) * m.resistFrom;
+  return { start, end: pressureStart(m) + pressureLength(m) };
+}
+
+/**
+ * Pression de la fiole (0 → 1 au défilement) ; 1 : seuil de l'éclatement passé. Jusqu'à `resistFrom`,
+ * au rythme de `pressureSpan` ; ensuite elle avance de moins en moins vite sur la zone de résistance
+ * (`1 - e^(-k q)` normalisé : un peu plus lente qu'avant au départ, e^k fois plus lente au bout).
+ */
 export function pressureShare(screens: number, m: Manifesto) {
-  return Math.min(1, Math.max(0, (screens - pressureStart(m)) / Math.max(m.pressureSpan, 0.05)));
+  const x = screens - pressureStart(m);
+  const span = Math.max(m.pressureSpan, 0.05);
+  const from = Math.min(Math.max(m.resistFrom, 0), 1);
+  if (x <= span * from) return Math.max(0, x / span);
+  const zone = resistZone(m);
+  const q = Math.min(1, (screens - zone.start) / Math.max(zone.end - zone.start, 0.01));
+  const k = Math.max(m.resistHard, 0.01);
+  return from + (1 - from) * ((1 - Math.exp(-k * q)) / (1 - Math.exp(-k)));
 }
 
 /** Formule (0 → 1) : pastilles qui paraissent pendant que le dernier mot sort par le haut. */

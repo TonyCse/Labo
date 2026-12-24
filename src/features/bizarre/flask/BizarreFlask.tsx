@@ -218,7 +218,7 @@ export function BizarreFlask() {
 
     // Pose animée : flottaison, contact du pointeur, secousse, pression de la fin
     updateFlaskContact();
-    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion, scrollRuntime.lift, burstRuntime.pressure, burst);
+    stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion, scrollRuntime.lift, burstRuntime.pressure, burst, burstRuntime.strain);
     const ballX = layout.flask.x + flaskMotion.dx * radiusPx;
     const ballY = layout.flask.y - flaskMotion.dy * radiusPx;
     const at = screenToWorld(ballX, ballY, width, height, 0);
@@ -351,8 +351,9 @@ export function BizarreFlask() {
     s.uMullion.value = glass.mullion;
     s.uStrip.value = glass.strip;
     s.uGlint.value = glass.glint;
-    // Fêlures : elles gagnent le verre dans la dernière part de la montée en pression
-    const crack = (burstRuntime.pressure - burst.crackFrom) / Math.max(1 - burst.crackFrom, 0.01);
+    // Fêlures : elles gagnent le verre dans la dernière part de la montée en pression (sans se refermer
+    // quand la page est repoussée)
+    const crack = (burstRuntime.crack - burst.crackFrom) / Math.max(1 - burst.crackFrom, 0.01);
     s.uCrack.value = Math.min(1, Math.max(0, crack));
   }, -1.5);
 

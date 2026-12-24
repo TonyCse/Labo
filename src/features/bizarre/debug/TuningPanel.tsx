@@ -19,6 +19,7 @@ function numberControl(value: number) {
 
 /** Réglages de 0 à 1, quelle que soit leur valeur par défaut. */
 const UNIT_KEYS = new Set([
+  'resistFrom',
   'ink',
   'stir',
   'breakup',

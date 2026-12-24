@@ -112,6 +112,10 @@ export function mixSpec(ids: readonly IngredientId[]): ColorSpec {
       bandMix: mean(glasses, 'bandMix'),
       bandLift: mean(glasses, 'bandLift'),
       glowWhite: mean(glasses, 'glowWhite'),
+      inner: mean(glasses, 'inner'),
+      outer: mean(glasses, 'outer'),
+      above: mean(glasses, 'above'),
+      below: mean(glasses, 'below'),
     },
     liquid: { whiten: mean(liquids, 'whiten'), shift: mean(liquids, 'shift'), foam: mean(liquids, 'foam') },
   };

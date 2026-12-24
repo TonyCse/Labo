@@ -73,7 +73,7 @@ export function burstEnvelope(age: number, duration: number) {
  * montée en pression de la fin (`pressure` 0 → 1 : tremblement de plus en plus vif, gonflement pulsé).
  * `dt` en s.
  */
-export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u: number, m: Motion, lift = 0, pressure = 0, b?: Burst) {
+export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u: number, m: Motion, lift = 0, pressure = 0, b?: Burst, strain = 0) {
   const f = flaskMotion;
   if (mode === 'frozen') {
     f.time = 0;
@@ -129,12 +129,13 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
     if (mode === 'full') {
       f.trembling += dt * 2 * Math.PI * b.trembleFreq * (0.6 + 0.8 * pressure);
       f.pulse += dt * 2 * Math.PI * 1.6 * (1 + pressure);
-      const amp = pressure * pressure;
+      // Tension : chaque poussée dans la zone de résistance secoue et gonfle la fiole un peu plus
+      const amp = pressure * pressure * (1 + 1.6 * strain);
       const w = f.trembling;
       tremble = b.tremble * amp * (Math.sin(w) + 0.45 * Math.sin(2.37 * w + 1.3));
       shiftX = b.trembleShift * amp * Math.sin(1.71 * w + 0.4);
       shiftY = b.trembleShift * amp * 0.6 * Math.sin(2.13 * w + 2.1);
-      f.swell = b.swell * pressure * (0.75 + 0.25 * Math.sin(f.pulse));
+      f.swell = b.swell * (pressure * (0.75 + 0.25 * Math.sin(f.pulse)) + 0.6 * strain);
     } else {
       f.swell = b.swell * pressure;
     }
