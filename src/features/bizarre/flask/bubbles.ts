@@ -206,8 +206,9 @@ export function layoutBubbles(inner: number, level: number, counts: BubbleCounts
     list.push({ x, y, z, r, kind: BUBBLE_KIND.fizz, speed, phase, wobble: 0 });
   }
 
-  // Goutte à la lèvre (position et rayon donnés par le shader)
-  list.push({ x: 0, y: 0, z: 0, r: 0, kind: BUBBLE_KIND.lipDrop, speed: 0, phase: 0, wobble: 0 });
+  // Goutte à la lèvre (speed 0) et gouttes qui s'en détachent (speed 1 à 4) : position et rayon donnés
+  // par le shader
+  for (let i = 0; i <= 4; i++) list.push({ x: 0, y: 0, z: 0, r: 0, kind: BUBBLE_KIND.lipDrop, speed: i, phase: 0, wobble: 0 });
 
   // Du plus loin au plus proche (la caméra regarde vers -z) : mélange correct
   list.sort((a, b) => a.z - b.z);

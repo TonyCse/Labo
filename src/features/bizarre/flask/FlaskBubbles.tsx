@@ -49,6 +49,7 @@ uniform float uSlide;
 uniform float uCavity;
 uniform float uBurstAge;
 uniform vec4 uDrop;
+uniform vec4 uFall[4];
 uniform float uDeform;
 varying vec2 vUv;
 varying float vKind;
@@ -225,9 +226,14 @@ void main() {
       r = 0.0;
     }
   } else if (kind < 7.5) {
-    // Goutte qui perle a la levre
-    c = uDrop.xyz;
-    r = uDrop.w;
+    // Goutte qui perle a la levre (aMotion.y 0), puis celles qui s'en detachent et tombent (1 a 4)
+    vec4 dr = uDrop;
+    if (aMotion.y > 3.5) dr = uFall[3];
+    else if (aMotion.y > 2.5) dr = uFall[2];
+    else if (aMotion.y > 1.5) dr = uFall[1];
+    else if (aMotion.y > 0.5) dr = uFall[0];
+    c = dr.xyz;
+    r = dr.w;
   } else {
     // Petillement : micro-bulles sur le dessus de la mousse, qui naissent et crevent vite, ailleurs a
     // chaque fois
@@ -489,6 +495,7 @@ export function FlaskBubbles() {
           uCavity: { value: 0.5 },
           uBurstAge: { value: 99 },
           uDrop: { value: new THREE.Vector4() },
+          uFall: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) },
           uDark: { value: new THREE.Vector3() },
           uMid: { value: new THREE.Vector3() },
           uLight: { value: new THREE.Vector3() },
@@ -548,6 +555,8 @@ export function FlaskBubbles() {
     u.uBurstAge.value = Math.min(flaskMotion.burstAge, 99);
     const drop = flaskRuntime.drop;
     (u.uDrop.value as THREE.Vector4).set(drop.x, drop.y, drop.z, drop.r);
+    const falls = flaskRuntime.falls;
+    (u.uFall.value as THREE.Vector4[]).forEach((v, i) => v.set(falls[i * 4], falls[i * 4 + 1], falls[i * 4 + 2], falls[i * 4 + 3]));
     srgb(colorRuntime.dark, u.uDark.value as THREE.Vector3);
     srgb(colorRuntime.mid, u.uMid.value as THREE.Vector3);
     srgb(colorRuntime.light, u.uLight.value as THREE.Vector3);

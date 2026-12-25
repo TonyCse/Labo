@@ -489,14 +489,18 @@ export const BZ_TUNING = {
     swaySpeed: 0.33,
     reduced: 0.25,
     /**
-     * Contact du pointeur : inclinaison ajoutée (°) pointeur au bord gauche / droit de la fiole (le col
-     * plonge vers la droite) ; ressort (raideur, amortissement : dépassement), retour plus amorti ;
-     * pivot sous le centre du ballon (rayons).
+     * Contact du pointeur : inclinaison ajoutée (°) pointeur au bord gauche / droit de la fiole (2026-12-25,
+     * demandé : elle penche d'un côté comme de l'autre, presque à verser ; col à ±86° de la verticale, où
+     * le liquide affleure la lèvre), courbe (douce près du centre), dépassement permis aux bords (°) ;
+     * ressort (raideur, amortissement : dépassement), retour plus amorti ; pivot sous le centre du ballon
+     * (rayons).
      */
-    hoverLeft: -8,
-    hoverRight: 44,
+    hoverLeft: -111,
+    hoverRight: 61,
+    hoverCurve: 1.3,
+    hoverOver: 3,
     stiffness: 42,
-    damping: 4.2,
+    damping: 5.2,
     returnDamping: 6.5,
     pivot: 0.2,
     /**
@@ -510,10 +514,22 @@ export const BZ_TUNING = {
     sloshMax: 24,
     foamSlide: 0.3,
     lipMargin: 0.015,
-    /** Goutte qui perle à la lèvre quand le liquide l'affleure : rayon (modèle), écart, tenue (s). */
-    drop: 0.03,
+    /**
+     * Liquide qui gagne le col quand la fiole penche presque à verser : la lèvre à moins de `creep`
+     * (unités du modèle) au-dessus de la surface, il coule dans le col jusqu'à elle, en `creepLag` s.
+     */
+    creep: 0.25,
+    creepLag: 0.22,
+    /**
+     * Goutte qui perle à la lèvre quand le liquide l'affleure : rayon (modèle), écart, tenue (s) ; pleine
+     * depuis `dropDetach` s, elle se détache et tombe (`dropFall` rayons / s², au ralenti comme
+     * l'éclatement), une autre perle aussitôt.
+     */
+    drop: 0.034,
     dropGap: 0.05,
     dropHold: 1.4,
+    dropDetach: 0.45,
+    dropFall: 14,
     /**
      * Clic (coloris suivant) : secousse (°, Hz, constante de temps en s, part transmise au liquide),
      * gerbe (durée, accélération des bulles).
@@ -802,7 +818,8 @@ export const BZ_TUNING = {
      * (part du rayon, pulsé), secousses de plus en plus rapprochées (à partir de la part `kickFrom`,
      * intervalle en s au début → à la fin), bulles qui bouillonnent (× vitesse), fêlures du verre (à
      * partir de la part `crackFrom`). Formule vide : toutes les pastilles y sont versées d'elles-mêmes
-     * (à la part `autoAt`) ; sinon celles qui restent s'effacent.
+     * (à la part `autoAt`, tôt : leurs couleurs ont le temps de se diluer avant l'éclatement) ; sinon
+     * celles qui restent s'effacent.
      */
     tremble: 2.2,
     trembleShift: 0.012,
@@ -813,7 +830,7 @@ export const BZ_TUNING = {
     kickFast: 0.24,
     boil: 2.5,
     crackFrom: 0.55,
-    autoAt: 0.12,
+    autoAt: 0.06,
     /**
      * Résistance (zone de `manifesto.resistFrom` à l'éclatement) : arrêté avant l'éclatement, la page
      * est repoussée vers le début des fêlures (vitesse 1/s, après ce délai sans geste, s) ; défilement
@@ -844,32 +861,35 @@ export const BZ_TUNING = {
     boostMax: 1.5,
     boostRate: 1.2,
     /**
-     * Gerbe en filets continus (aucune gouttelette, demandé le 2026-12-25) : filets vers les lettres
-     * invisibles (en tout, répartis selon leur largeur, au moins deux par lettre ; même nombre à toute
-     * qualité), perles reliées par filet (assez pour qu'il reste continu), volume versé (×), filets vers le
-     * sol sous la fiole (× qualité), taille des perles (×) ; accent (petites pièces du mot) : part gardée
-     * hors de ses morsures (rongé, mais reconnaissable).
+     * Gerbe en langues épaisses (aucune gouttelette, demandé le 2026-12-25) : longueur de bord haut nappée
+     * par langue (px de maquette ; même nombre à toute qualité), perles reliées par langue (assez pour
+     * qu'elle reste continue), volume versé (épaisseur moyenne sur les lettres, px de maquette : la nappe
+     * couvre environ 90 % des lettres, demandé), langues vers le sol sous la fiole (× qualité), taille des
+     * perles (×) ; accent (petites pièces du mot) : part gardée hors de ses morsures (rongé, mais
+     * reconnaissable).
      */
-    streams: 24,
-    beads: 22,
-    volume: 0.6,
-    pour: 4,
+    reach: 320,
+    beads: 18,
+    volume: 1.3,
+    pour: 3,
     dropSize: 1,
     accent: 0.78,
     /**
      * Film sur les lettres (px de maquette) : débit (vitesse d'un film de 1 px = débit px / s, en
      * épaisseur²), pellicule laissée derrière, accroche du front sur le sec (part du débit), étalement
      * latéral, coulures qui serpentent (part du débit en biais), bord arrondi du film contre le bord des
-     * lettres (ménisque), bourrelet accroché à l'arête des lettres (hauteur, largeur).
+     * lettres (ménisque, large : la nappe s'arrondit comme un gel épais), bourrelet accroché à l'arête des
+     * lettres (hauteur, largeur), coulures (épaisseur qui varie en traits verticaux, part).
      */
-    flow: 8,
+    flow: 20,
     residual: 0.6,
     pin: 0.25,
     spread: 0.12,
     meander: 0.35,
-    edge: 5,
-    rim: 1.6,
-    rimWidth: 2.5,
+    edge: 14,
+    rim: 2.5,
+    rimWidth: 3.5,
+    streak: 0.4,
     /** Flaque au sol : écrasement de la perspective (part), profondeur (rayons), étalement. */
     squash: 0.22,
     floorDepth: 0.7,
@@ -881,20 +901,11 @@ export const BZ_TUNING = {
      */
     refract: 0.6,
     scatter: 0.22,
-    tintDepth: 0.9,
-    gloss: 1,
+    tintDepth: 0.75,
+    gloss: 1.4,
     ripple: 0.35,
     shadow: 0.35,
     caustic: 0.5,
-    /**
-     * Lettres sèches (le mot reste lisible là où le liquide n'est pas allé) : verre clair qui se devine
-     * une fois le liquide arrivé (part, 0 : invisible), biseau arrondi (px de maquette), réfraction du fond
-     * au travers du biseau (× sa largeur), ombre douce sur le fond.
-     */
-    dry: 1,
-    bevel: 7,
-    dryRefract: 0.8,
-    dryShadow: 0.06,
     /**
      * Éclats de verre (bris de la paroi en cellules de Voronoi, simulation précalculée) : nombre (×
      * qualité), vitesse de projection (rayons / s), rotation (rad / s), rebond au sol, liquide accroché

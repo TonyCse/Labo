@@ -20,7 +20,7 @@ import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
 import { buildFlaskGeometry, MODEL, neckY } from './geometry';
-import { flaskMotion, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
+import { FALLS, flaskMotion, stepFalls, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
 import { attachFlaskPointer, flaskPointer, updateFlaskContact } from './pointer';
 import { pressFlask } from './press';
 import { FLASK_BODY_FS, FLASK_SHELL_FS, FLASK_VS } from './shaders';
@@ -45,6 +45,9 @@ const down = new THREE.Vector3();
 const lipPoint = new THREE.Vector3();
 const surfaceUp = new THREE.Vector3();
 const surfacePoint = new THREE.Vector3();
+const fallFrom = { x: 0, y: 0, z: 0, r: 0 };
+/** Sol de la fiole (où les gouttes de la lèvre s'écrasent) : rayons du ballon sous son centre de repos. */
+const FLOOR_RADII = 1.04;
 const vec4s = () => Array.from({ length: INSIDE_MAX }, () => new THREE.Vector4());
 
 /** Maquette : hauteur des capitales du mot et haut des capitales sous le centre du ballon, en rayons. */
@@ -93,6 +96,7 @@ export function BizarreFlask() {
         uNeckY: { value: new THREE.Vector2(0.45, MODEL.top) },
         uNeckBase: { value: MODEL.neckFlare },
         uLipY: { value: MODEL.top },
+        uNeckRise: { value: 0 },
         uNeckPerp: { value: new THREE.Vector2(1, 0) },
         uBallPx: { value: new THREE.Vector2() },
         uBallRpx: { value: 1 },
@@ -269,6 +273,23 @@ export function BizarreFlask() {
     flaskRuntime.drop.y = lipPoint.y - flask.lipTube - dropR * 0.55;
     flaskRuntime.drop.z = lipPoint.z;
     flaskRuntime.drop.r = dropR;
+    // Gouttes qui s'en détachent : elles tombent dans la scène (la fiole qui bouge ne les emporte pas)
+    // jusqu'au sol de la fiole (ligne de base du mot, sous la pose de repos)
+    const pendant = flaskRuntime.drop;
+    fallFrom.x = at.x + pendant.x * swollen;
+    fallFrom.y = at.y + pendant.y * swollen;
+    fallFrom.z = pendant.z * swollen;
+    fallFrom.r = pendant.r * swollen;
+    stepFalls(dt, mode, fallFrom, rest.y - FLOOR_RADII * radiusWorld, motion.dropFall * radiusWorld, motion);
+    for (let i = 0; i < FALLS; i++) {
+      const d = flaskMotion.falls[i];
+      const o = i * 4;
+      const squashed = d.landed >= 0 ? 1 - d.landed / 0.16 : 1;
+      flaskRuntime.falls[o] = (d.x - at.x) / swollen;
+      flaskRuntime.falls[o + 1] = (d.y - at.y) / swollen;
+      flaskRuntime.falls[o + 2] = d.z / swollen;
+      flaskRuntime.falls[o + 3] = d.r > 0 && visible && !gone ? (d.r / swollen) * squashed : 0;
+    }
 
     // Repère local de la fiole : caméra, normale de la surface du liquide
     inverse.copy(g.matrixWorld).invert();
@@ -305,6 +326,7 @@ export function BizarreFlask() {
     u.uNeckR.value = neckInner;
     (u.uNeckY.value as THREE.Vector2).set(0.45, neckY(MODEL.top, neck));
     u.uLipY.value = lipY - flask.lipTube * 1.5;
+    u.uNeckRise.value = flaskMotion.creep * Math.cos(slope);
     u.uLevel.value = flask.level * Math.cos(slope);
     (u.uNeckPerp.value as THREE.Vector2).set(axis.y, -axis.x).normalize();
 

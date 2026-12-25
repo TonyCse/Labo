@@ -82,7 +82,7 @@ function liquidTuning(b: BurstTuning): LiquidTuning {
   return {
     duration: b.duration,
     gravity: b.gravity,
-    streams: b.streams,
+    reach: b.reach,
     beads: b.beads,
     volume: b.volume,
     pour: b.pour,
@@ -159,6 +159,9 @@ export function BurstScene() {
       attribute.setUsage(THREE.DynamicDrawUsage);
       dropGeometry.setAttribute(name, attribute);
     }
+    const backRadius = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BLOBS).fill(1), 1);
+    backRadius.setUsage(THREE.DynamicDrawUsage);
+    dropGeometry.setAttribute('aC', backRadius);
     dropGeometry.instanceCount = 0;
     const dropMaterial = new THREE.ShaderMaterial({
       vertexShader: DROPS_VS,
@@ -213,16 +216,13 @@ export function BurstScene() {
         uTintDepth: { value: 3 },
         uWetAt: { value: 0.3 },
         uRipple: { value: 0 },
+        uStreak: { value: 0 },
         uShadowOffset: { value: new THREE.Vector2() },
         uShadow: { value: 0 },
         uCaustic: { value: 0 },
         uClock: { value: 0 },
         uMist: { value: new THREE.Vector4() },
         uOpacity: { value: 1 },
-        uDry: { value: 0 },
-        uBevel: { value: 6 },
-        uDryRefract: { value: 0.5 },
-        uDryShadow: { value: 0 },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -611,17 +611,13 @@ export function BurstScene() {
     u.uRefract.value = b.refract;
     u.uGloss.value = b.gloss;
     u.uRipple.value = b.ripple;
+    u.uStreak.value = b.streak;
     u.uShadow.value = b.shadow;
     u.uCaustic.value = b.caustic;
     (u.uShadowOffset.value as THREE.Vector2).set(5 * lu, 9 * lu);
     u.uClock.value = burstRuntime.clock;
     const shape = burstShape(t, b.duration);
     (u.uMist.value as THREE.Vector4).set(flaskRuntime.restX, flaskRuntime.restY, 1.7 * R, 0.3 * shape.mist);
-    // Lettres sèches : le verre du mot se devine une fois le liquide arrivé dessus
-    u.uDry.value = b.dry * shape.glass;
-    u.uBevel.value = b.bevel;
-    u.uDryRefract.value = b.dryRefract;
-    u.uDryShadow.value = b.dryShadow;
     // Couleur : absorption telle qu'une épaisseur `tintDepth` donne le ton moyen du coloris
     const c = srgb(colorRuntime.mid, scratch.color);
     const sigma = u.uSigma.value as THREE.Vector3;
@@ -634,11 +630,14 @@ export function BurstScene() {
     // Gouttes en vol (ligaments compris)
     const aA = dropGeometry.getAttribute('aA') as THREE.InstancedBufferAttribute;
     const aB = dropGeometry.getAttribute('aB') as THREE.InstancedBufferAttribute;
+    const aC = dropGeometry.getAttribute('aC') as THREE.InstancedBufferAttribute;
     const A = aA.array as Float32Array;
     const B = aB.array as Float32Array;
+    const C = aC.array as Float32Array;
     let n = 0;
-    const push = (x: number, y: number, r: number, smear: number, dx: number, dy: number, len: number, aspect: number) => {
+    const push = (x: number, y: number, r: number, smear: number, dx: number, dy: number, len: number, aspect: number, back = 1) => {
       if (n >= MAX_BLOBS || r < 0.3) return;
+      C[n] = back;
       const o = n * 4;
       A[o] = x;
       A[o + 1] = y;
@@ -652,7 +651,7 @@ export function BurstScene() {
     };
     // Masse liquide de la fiole : elle se vide en gerbe pendant les premiers instants
     const core = 1 - Math.min(1, t / CORE_TIME);
-    if (core > 0) push(flaskRuntime.restX, flaskRuntime.restY + 0.3 * R, 0.6 * R * Math.sqrt(core), 0, 1, 0, 0, 1.45);
+    if (core > 0) push(flaskRuntime.restX, flaskRuntime.restY + 0.3 * R, 0.6 * R * core, 0, 1, 0, 0, 1.45);
     const p = scratch.p;
     const list = sim.drops;
     if (scratch.px.length < list.length) {
@@ -681,18 +680,14 @@ export function BurstScene() {
         const lx = landed ? prev.ex : scratch.px[d.link];
         const ly = landed ? prev.ey : scratch.py[d.link];
         const dist = Math.hypot(p.x - lx, p.y - ly);
-        if (dist > 1 && t >= prev.t0) push(p.x, p.y, Math.min(d.r, prev.r) * d.neck, 0, (p.x - lx) / dist, (p.y - ly) / dist, dist, 1);
-      }
-      // Queue du filet encore reliée à la masse liquide qui se vide (pas de gouttes isolées au départ)
-      // Perle la plus récente du jet : reliée à la masse liquide d'où il sort
-      if (t < d.feed) {
-        const dist = Math.hypot(p.x - d.x0, p.y - d.y0);
-        if (dist > 1) push(p.x, p.y, d.r, 0, (p.x - d.x0) / dist, (p.y - d.y0) / dist, dist, 1);
+        if (dist > 1 && t >= prev.t0) push(p.x, p.y, d.r * d.neck, 0, (p.x - lx) / dist, (p.y - ly) / dist, dist, 1, prev.r / d.r);
       }
     }
     dropGeometry.instanceCount = n;
     aA.needsUpdate = true;
     aB.needsUpdate = true;
+    aC.needsUpdate = true;
+
     (dropMaterial.uniforms.uView.value as THREE.Vector2).set(width, height);
     const previous = gl.getRenderTarget();
     gl.getClearColor(scratch.clear);

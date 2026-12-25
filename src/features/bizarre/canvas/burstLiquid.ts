@@ -2,10 +2,11 @@ import type { WordMask } from './wordTexture';
 
 // Liquide de l'éclatement (fin de /bizarre), sans three. Tout est déterministe et précalculé, puis
 // rejoué selon le temps de l'éclatement (réversible quand on remonte) :
-// - plan des gouttes : la masse liquide du ballon part en filets continus (perles reliées dont la tête va
-//   plus vite : ils s'étirent sans se rompre), versés sur les bords hauts des traits de chaque lettre
-//   (barres comprises) et sous la fiole. Balistique avec traînée. Aucune gouttelette (demandé le
-//   2026-12-25 : ni embruns, ni gouttes qui tombent, ni chapelets qui perlent) ;
+// - plan des gouttes : la masse liquide du ballon éclate en langues épaisses (perles reliées, tête renflée
+//   qui part la première, queue plus lente : la langue s'étire sans se rompre), chacune versée le long d'un
+//   morceau du bord haut d'un trait (barres et bras en biais compris), avec le volume qu'il faut pour
+//   napper le trait en dessous ; quelques-unes tombent sous la fiole. Balistique avec traînée. Aucune
+//   gouttelette (demandé le 2026-12-25 : ni embruns, ni gouttes qui tombent, ni chapelets qui perlent) ;
 // - film sur les lettres (grille sur le masque du mot) : chaque perle qui touche une lettre s'y écrase
 //   (tache étirée dans le sens de l'impact) ; le film coule vers le bas
 //   (débit en épaisseur³, rigoles par une mobilité bruitée, front qui s'accroche sur le sec), laisse
@@ -21,8 +22,11 @@ export interface LiquidTuning {
   duration: number;
   /** Pesanteur (rayons du ballon / s²). */
   gravity: number;
-  /** Filets vers les lettres (en tout), perles par filet, volume (×), filets vers le sol (× qualité). */
-  streams: number;
+  /**
+   * Langues de liquide : longueur de bord nappée par langue (px de référence), perles par langue, volume
+   * (épaisseur moyenne versée sur les lettres, px de référence), langues vers le sol (× qualité).
+   */
+  reach: number;
   beads: number;
   volume: number;
   pour: number;
@@ -73,15 +77,16 @@ export interface Drop {
   neck: number;
   ex: number;
   ey: number;
-  /** Perle la plus récente du jet jusqu'à cet instant (s) : reliée à la masse liquide (son départ). */
-  feed: number;
 }
 
-/** Bord haut d'un trait : rangée et cases de début et de fin. */
-interface Segment {
-  y: number;
-  x0: number;
-  x1: number;
+/**
+ * Morceau du bord haut d'un trait : cases (triées en x), hauteur de lettre sous chacune (cases) ; petits
+ * bords voisins (marches, coins) nappés par la tache de cette langue à son arrivée.
+ */
+interface EdgeChunk {
+  cells: number[];
+  catchment: number;
+  spill: { cells: number[]; catchment: number }[];
 }
 
 interface Deposit {
@@ -109,8 +114,8 @@ const DT = 1 / 120;
 const SUBSTEPS = Math.round(1 / (DT * FPS));
 /** Petites pièces du mot (part de ses cases). Accent de Ratfern : 4,3 % du mot ; lettres : 12 % au moins. */
 const SMALL_PART = 0.07;
-/** Durée d'émission des jets : la masse liquide se vide (s). */
-export const EMIT = 0.2;
+/** Durée de vie de la masse liquide de la fiole : elle se vide en langues (s). */
+export const EMIT = 0.16;
 /** Les huit voisines d'une case. */
 const NEIGHBOURS = [
   [0, -1],
@@ -366,156 +371,210 @@ export class LiquidSim {
     const size = tuning.dropSize * lu;
     const squash = tuning.squash;
     const depthMax = tuning.floorDepth * R;
-    const beads = Math.max(2, Math.round(tuning.beads));
-    // Départ dans la masse liquide du ballon (autour de son centre, sous le niveau) : les filets en
-    // jaillissent comme des bras, reliés à elle tant qu'elle se vide
-    const start = () => {
-      const a = Math.PI * (0.05 + 0.9 * random());
-      const rho = 0.4 * R * Math.sqrt(random());
-      return { x: cx + Math.cos(a) * rho * (random() < 0.5 ? -1 : 1) * 1.3, y: cy + Math.sin(a) * rho * 0.7 + 0.25 * R };
-    };
-    const drag = (r: number) => Math.max(0.08, 3 / Math.max(r / lu, 0.5));
+    const beads = Math.max(4, Math.round(tuning.beads));
+    const center = { x: cx, y: cy + 0.22 * R };
+    const drag = (r: number) => Math.max(0.08, 2.2 / Math.max(r / lu, 0.5));
     const p = { x: 0, y: 0, vx: 0, vy: 0 };
+    // Profil d'une langue : tête renflée qui s'amincit régulièrement vers la queue (lobe de liquide)
+    const profile = (u: number) => 0.5 + 0.55 * (1 - u) ** 1.3 + 0.25 * Math.exp(-(u * u) / 0.02);
 
-    // Filet : jet continu, perles émises l'une après l'autre depuis la masse liquide sur la même
-    // trajectoire (comme l'eau d'un tuyau), reliées sans rupture, versées au même endroit (`land` :
-    // point d'arrivée selon la part u du jet, px ; `depth` : au sol). Pas de gouttelettes.
-    const profile = (u: number) => (u === 0 ? 1.12 : 0.5 + 0.5 * Math.pow(1 - u, 0.65));
-    // Volume d'un filet : celui de 11 perles de ce profil (× `volume`), partagé entre ses perles
-    let unit = 0;
-    let shares = 0;
-    for (let b = 0; b < 11; b++) unit += profile(b / 10) ** 3;
-    for (let b = 0; b < beads; b++) shares += profile(b / (beads - 1)) ** 3;
-    const stream = (s: { x: number; y: number }, head: number, T: number, land: (u: number) => { x: number; y: number }, depth: number) => {
-      // Émission : la masse se vide pendant `emit` s (la queue du jet part la dernière)
-      const gap = (EMIT * (0.75 + 0.25 * random())) / beads;
-      const volume = (4 / 3) * Math.PI * (head / lu) ** 3 * unit * tuning.volume;
+    // Langue : perles parties presque ensemble de la masse liquide (la tête devant, la queue au fond),
+    // qui se posent l'une après l'autre le long de `land` (u : part de la langue) ; reliées sans rupture.
+    // `volume` (px³ de référence) est partagé également : le bord reçoit une nappe régulière.
+    const tongue = (head: number, T0: number, stretch: number, volume: number, land: (u: number) => { x: number; y: number }, depth: number) => {
+      const first = land(0);
+      const dx = first.x - center.x;
+      const dy = first.y - center.y;
+      const dl = Math.hypot(dx, dy) || 1;
+      const side = (random() - 0.5) * 0.16 * R;
+      // Langue courbée dès le départ (départs sur un arc) : elle vole en S léger, pas en baguette
+      const bend = (random() - 0.5) * 0.3 * R;
+      const footprint = (0.95 * head) / lu;
       for (let b = 0; b < beads; b++) {
         const u = b / (beads - 1);
         const r = head * profile(u);
-        const v = (volume * profile(u) ** 3) / shares;
         const k = drag(r);
-        const t0 = b * gap;
-        // Même départ pour tout le jet, arrivée qui glisse régulièrement (sinon il zigzague)
+        // Départ : sur la ligne qui va du fond de la masse vers la cible (la tête à sa surface)
+        const along = (0.3 - 0.3 * u) * R;
+        const off = side + bend * 4 * u * (1 - u);
+        const s = { x: center.x + (dx / dl) * along - (dy / dl) * off, y: center.y + (dy / dl) * along + (dx / dl) * off };
+        const t0 = 0.012 + 0.03 * u;
+        const T = T0 * (1 + stretch * u);
         const target = land(u);
         const launch = aim(s.x, s.y, target.x, target.y, T, k, g);
-        const d: Drop = { x0: s.x, y0: s.y, vx: launch.vx, vy: launch.vy, k, r, t0, tEnd: t0 + T, link: b > 0 ? this.drops.length - 1 : -1, neck: 1, ex: target.x, ey: target.y, feed: b < beads - 1 ? t0 + gap : t0 };
+        const d: Drop = { x0: s.x, y0: s.y, vx: launch.vx, vy: launch.vy, k, r, t0, tEnd: t0 + T, link: b > 0 ? this.drops.length - 1 : -1, neck: 1, ex: target.x, ey: target.y };
         const Th = t0 + T;
         dropAt(d, Th, g, p);
         const sp = Math.hypot(p.vx, p.vy) || 1;
-        if (depth < 0) this.events.push({ t: Th, film: true, x: target.x, y: target.y, r: r / lu, v, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
-        else this.events.push({ t: Th, film: false, x: target.x, y: depth, r: r / lu, v, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
+        const v = volume / beads;
+        if (depth < 0) this.events.push({ t: Th, film: true, x: target.x, y: target.y, r: footprint, v, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
+        else this.events.push({ t: Th, film: false, x: target.x, y: depth, r: footprint, v, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
         this.drops.push(d);
       }
     };
-    // Filet vers le haut d'un trait : arrivée sous le bord, perles un peu décalées le long du bord
-    const onLetter = (segment: Segment) => {
-      const s = start();
-      const at = segment.x0 + 0.5 + random() * Math.max(segment.x1 - segment.x0, 0);
-      const tx = this.left + at * this.cell;
-      const ty = this.top + (segment.y + 1.6) * this.cell;
-      const dist = Math.hypot(tx - s.x, ty - s.y) / R;
-      const T = 0.15 + 0.085 * dist + 0.05 * random();
-      const head = (7 + 3.5 * random()) * size;
-      // Le filet se pose en glissant le long du bord (dans un sens tiré au sort), sans en sortir
-      const sweep = (random() < 0.5 ? -1 : 1) * Math.min(segment.x1 - segment.x0, 8) * (0.4 + 0.6 * random());
-      const land = (u: number) => {
-        const x = Math.min(Math.max(at + (u - 0.5) * sweep, segment.x0 + 0.5), segment.x1 + 0.5);
-        let px = this.left + x * this.cell;
-        let py = ty + u * 1.5 * this.cell;
-        if (!this.insideAt(px, py)) {
-          px = tx;
-          py = ty;
-        }
-        return { x: px, y: py };
-      };
-      stream(s, head, T, land, -1);
-    };
 
-    // Filets vers les lettres, répartis selon leur largeur ; dans chaque lettre, une bande verticale par
-    // filet, visé sur un bord haut de trait (barres comprises : tirage pondéré par la longueur du bord)
-    const letters = this.letters.map((cells) => this.topEdges(cells));
-    const widths = letters.map((l) => l.width);
-    const sum = widths.reduce((a, w) => a + w, 0) || 1;
-    for (const letter of letters) {
-      if (!letter.segments.length) continue;
-      const n = Math.max(2, Math.round((tuning.streams * letter.width) / sum));
-      for (let k = 0; k < n; k++) {
-        const a = letter.minX + ((k + 0.15 + 0.7 * random()) / n) * letter.width;
-        const band = letter.segments.filter((sg) => sg.x1 >= a - 1.5 && sg.x0 <= a + 1.5);
-        const pool = band.length ? band : letter.segments;
-        let total = 0;
-        for (const sg of pool) total += sg.x1 - sg.x0 + 1;
-        let pick = random() * total;
-        let chosen = pool[0];
-        for (const sg of pool) {
-          pick -= sg.x1 - sg.x0 + 1;
-          if (pick <= 0) {
-            chosen = sg;
-            break;
+    // Langue posée le long d'un morceau de bord haut (dans un sens tiré au sort), juste sous le bord
+    const onEdge = (chunk: EdgeChunk) => {
+      const cells = random() < 0.5 ? chunk.cells : chunk.cells.slice().reverse();
+      const m = cells.length;
+      const at = (u: number) => {
+        const c = cells[Math.min(m - 1, Math.round(u * (m - 1)))];
+        const x = c % this.W;
+        const y = (c - x) / this.W;
+        return { x: this.left + (x + 0.5) * this.cell, y: this.top + (y + 0.9) * this.cell };
+      };
+      const mid = at(0.5);
+      const dist = Math.hypot(mid.x - center.x, mid.y - center.y) / R;
+      const T0 = 0.2 + 0.075 * dist + 0.04 * random();
+      const width = m * CELL_REF;
+      // Épaisseur de la langue : selon la longueur de bord qu'elle nappe
+      const head = (11 + 0.05 * width + 4 * random()) * size;
+      const volume = tuning.volume * chunk.catchment * CELL_REF * CELL_REF;
+      const first = this.drops.length;
+      tongue(head, T0, 0.18 + 0.17 * random(), volume, at, -1);
+      // Petits bords voisins : la tache de la perle qui se pose au plus près les nappe aussi
+      for (const spill of chunk.spill) {
+        let sx = 0;
+        let sy = 0;
+        let minX = this.W;
+        let maxX = 0;
+        for (const c of spill.cells) {
+          const x = c % this.W;
+          sx += x;
+          sy += Math.floor(c / this.W);
+          minX = Math.min(minX, x);
+          maxX = Math.max(maxX, x);
+        }
+        const px = this.left + (sx / spill.cells.length + 0.5) * this.cell;
+        const py = this.top + (sy / spill.cells.length + 1.2) * this.cell;
+        let near = first;
+        let best = Infinity;
+        for (let i = first; i < this.drops.length; i++) {
+          const d = Math.hypot(this.drops[i].ex - px, this.drops[i].ey - py);
+          if (d < best) {
+            best = d;
+            near = i;
           }
         }
-        // Filet visé au point de la bande, sur ce bord
-        const x0 = Math.max(chosen.x0, Math.floor(a) - 2);
-        const x1 = Math.min(chosen.x1, Math.ceil(a) + 2);
-        onLetter(x1 >= x0 ? { y: chosen.y, x0, x1 } : chosen);
+        const r = Math.max((0.8 * head) / lu, ((maxX - minX + 2) * CELL_REF) / 2.4);
+        this.events.push({ t: this.drops[near].tEnd + 0.02, film: true, x: px, y: py, r, v: tuning.volume * spill.catchment * CELL_REF * CELL_REF, dx: 0, dy: 1, seed: random() * 1e4 });
       }
+    };
+
+    // Bords hauts de chaque lettre (et de l'accent, hors de ses morsures), en morceaux de `reach` px
+    const pieces = [...this.letters, ...(tuning.accent > 0 ? this.small : [])];
+    for (const cells of pieces) {
+      for (const chunk of this.edgeChunks(cells, Math.max(4, Math.round(tuning.reach / CELL_REF)))) onEdge(chunk);
       yield;
     }
 
-    // Petites pièces (l'accent) : trois filets sur son bord haut (gauche, milieu, droite) ; rongé par
-    // ses morsures (`carveBites`)
-    if (tuning.accent > 0) {
-      for (const cells of this.small) {
-        const part = this.topEdges(cells);
-        for (let k = 0; k < 3; k++) {
-          const a = part.minX + ((k + 0.5) / 3) * part.width;
-          const band = part.segments.filter((sg) => sg.x1 >= a - 2 && sg.x0 <= a + 2);
-          if (!band.length) continue;
-          band.sort((u, v) => u.y - v.y);
-          onLetter(band[0]);
-        }
-      }
-    }
-    yield;
-
-    // Filets vers le sol : le reste du liquide tombe sous la fiole et s'y étale
+    // Langues vers le sol : le reste du liquide tombe sous la fiole et s'y étale
     const pour = Math.round(tuning.pour * share);
     for (let i = 0; i < pour; i++) {
-      const s = start();
-      const fx = cx + (random() - 0.5) * 2.2 * R;
-      const depth = (0.08 + 0.4 * random()) * depthMax;
-      const T = 0.3 + 0.15 * random();
-      const head = (9 + 5 * random()) * size;
-      const sweep = (random() - 0.5) * 0.25 * R;
-      stream(s, head, T, (u) => ({ x: fx + (u - 0.5) * sweep, y: baseline + depth * squash }), depth);
+      const fx = cx + (((i + 0.5) / pour - 0.5) * 2 + (random() - 0.5) * 0.4) * 1.1 * R;
+      const depth = (0.1 + 0.35 * random()) * depthMax;
+      const T0 = 0.26 + 0.1 * random();
+      const head = (12 + 5 * random()) * size;
+      const sweep = (random() < 0.5 ? -1 : 1) * (0.06 + 0.08 * random()) * R;
+      const volume = 0.5 * Math.PI * (head / lu) ** 3 * beads * tuning.volume;
+      tongue(head, T0, 0.2, volume, (u) => ({ x: fx + (u - 0.5) * sweep, y: baseline + depth * squash }), depth);
     }
     this.events.sort((a, b) => a.t - b.t);
     yield;
   }
 
-  /** Bords hauts d'une pièce (cases dont la voisine du dessus est dehors), en segments par rangée. */
-  private topEdges(cells: number[]) {
-    const { W, inside } = this;
-    let minX = W;
-    let maxX = 0;
-    const edge: number[] = [];
-    for (const c of cells) {
-      const x = c % W;
-      minX = Math.min(minX, x);
-      maxX = Math.max(maxX, x);
-      if (inside[c] && (c < W || !inside[c - W])) edge.push(c);
+  /**
+   * Bords hauts d'une pièce (cases dont la voisine du dessus est dehors), en chaînes de cases voisines
+   * (barres, bras en biais : marches comprises), coupées en morceaux d'au plus `size` cases ; pour chaque
+   * case, la hauteur de lettre en dessous (ce que la nappe aura à couvrir).
+   */
+  private edgeChunks(cells: number[], size: number): EdgeChunk[] {
+    const { W, H, inside } = this;
+    const edge = new Set<number>();
+    for (const c of cells) if (inside[c] && (c < W || !inside[c - W])) edge.add(c);
+    const chains: number[][] = [];
+    const seen = new Set<number>();
+    for (const start of edge) {
+      if (seen.has(start)) continue;
+      const chain: number[] = [];
+      const stack = [start];
+      seen.add(start);
+      while (stack.length) {
+        const c = stack.pop() as number;
+        chain.push(c);
+        const x = c % W;
+        for (const [dx, dy] of NEIGHBOURS) {
+          const nx = x + dx;
+          const j = c + dy * W + dx;
+          if (nx < 0 || nx >= W || j < 0 || j >= W * H || !edge.has(j) || seen.has(j)) continue;
+          seen.add(j);
+          stack.push(j);
+        }
+      }
+      chains.push(chain);
     }
-    edge.sort((a, b) => a - b);
-    const segments: Segment[] = [];
-    for (const c of edge) {
-      const x = c % W;
-      const y = (c - x) / W;
-      const last = segments[segments.length - 1];
-      if (last && last.y === y && last.x1 === x - 1) last.x1 = x;
-      else segments.push({ y, x0: x, x1: x });
+    const catchmentOf = (piece: number[]) => {
+      let sum = 0;
+      for (const c of piece) {
+        let y = (c - (c % W)) / W;
+        while (y < H && inside[y * W + (c % W)]) {
+          sum++;
+          y++;
+        }
+      }
+      return sum;
+    };
+    // Morceaux d'au plus `size` cases le long du bord (en x, puis en y : marches d'un bras en biais) et
+    // d'au plus `size` / 3 cases de haut : une langue se pose en glissant à peu près à plat
+    chains.sort((a, b) => b.length - a.length);
+    const minLen = Math.max(6, Math.round(size / 6));
+    const chunks: EdgeChunk[] = [];
+    const small: number[][] = [];
+    for (const chain of chains) {
+      if (chunks.length && chain.length < minLen) {
+        small.push(chain);
+        continue;
+      }
+      chain.sort((a, b) => (a % W) - (b % W) || a - b);
+      let piece: number[] = [];
+      let top = H;
+      let bottom = 0;
+      const flush = () => {
+        if (piece.length) chunks.push({ cells: piece, catchment: catchmentOf(piece), spill: [] });
+        piece = [];
+        top = H;
+        bottom = 0;
+      };
+      const parts = Math.max(1, Math.round(chain.length / size));
+      const step = Math.ceil(chain.length / parts);
+      for (const c of chain) {
+        const y = Math.floor(c / W);
+        if (piece.length >= step || Math.max(bottom, y) - Math.min(top, y) > size / 3) flush();
+        piece.push(c);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+      flush();
     }
-    return { minX, width: maxX - minX + 1, segments: segments.filter((sg) => sg.x1 - sg.x0 >= 2) };
+    // Petits bords (marches, coins) : nappés par la tache de la langue la plus proche, pas une langue
+    // chacun (sinon leur arrivée zigzague)
+    for (const chain of small) {
+      const cx = chain.reduce((a, c) => a + (c % W), 0) / chain.length;
+      const cy = chain.reduce((a, c) => a + Math.floor(c / W), 0) / chain.length;
+      let best = chunks[0];
+      let bestD = Infinity;
+      for (const chunk of chunks) {
+        for (const c of chunk.cells) {
+          const d = Math.hypot((c % W) - cx, Math.floor(c / W) - cy);
+          if (d < bestD) {
+            bestD = d;
+            best = chunk;
+          }
+        }
+      }
+      best.spill.push({ cells: chain, catchment: catchmentOf(chain) });
+    }
+    return chunks;
   }
 
   /**
@@ -614,12 +673,6 @@ export class LiquidSim {
         }
       }
     }
-  }
-
-  private insideAt(px: number, py: number) {
-    const x = Math.floor((px - this.left) / this.cell);
-    const y = Math.floor((py - this.top) / this.cell);
-    return x >= 0 && y >= 0 && x < this.W && y < this.H && this.inside[y * this.W + x] === 1;
   }
 
   // Simulation ----------------------------------------------------------------------------------------
@@ -721,7 +774,10 @@ export class LiquidSim {
     if (++this.steps % 2 === 0) this.stepFloor(DT * 2);
   }
 
-  /** Tache d'une perle sur une lettre : ellipse étirée dans le sens de l'impact (pas de satellites). */
+  /**
+   * Tache d'une perle sur une lettre : ellipse étirée dans le sens de l'impact (pas de satellites) ; tout
+   * son volume reste sur la lettre (posée contre le bord haut, la moitié de la tache serait dehors).
+   */
   private depositFilm(e: Deposit) {
     const { W, H, h } = this;
     const random = rng(e.seed);
@@ -751,8 +807,8 @@ export class LiquidSim {
           if (d2 >= 1) continue;
           const ang = Math.atan2(v, u);
           const w = (1 - d2) * (0.7 + 0.3 * Math.cos(fingers * ang + phase));
-          sum += w;
           if (x < 0 || y < 0 || x >= W || y >= H || !this.inside[y * W + x]) continue;
+          sum += w;
           weights.push(w);
           cells.push(y * W + x);
         }

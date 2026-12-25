@@ -103,6 +103,7 @@ uniform float uNeckR;
 uniform vec2 uNeckY;
 uniform float uNeckBase;
 uniform float uLipY;
+uniform float uNeckRise;
 uniform vec2 uNeckPerp;
 uniform vec2 uBallPx;
 uniform float uBallRpx;
@@ -579,8 +580,9 @@ void main() {
       vec2 perpPx = vec2(uNeckPerp.x, -uNeckPerp.y);
       vec2 npx = pxV + perpPx * (uNeckRefract * uBallRpx * sN * aN);
       vec3 neckCol = mix(backdrop(npx, aa, 1.0), uNeckGray, uNeckFog);
-      // (couche mince au fond du col, vue par la tranche : couverte des la moindre epaisseur)
-      float neckLiq = smoothstep(0.0, 0.003, span(CL));
+      // (couche mince au fond du col, vue par la tranche : couverte des la moindre epaisseur ; fiole
+      // presque a verser : le liquide y coule jusqu'a la levre, surface du col plus haute)
+      float neckLiq = smoothstep(0.0, 0.003, span(belowLevel(C, s0 - uNeckRise, sd)));
       if (neckLiq > 0.0) {
         vec3 inNeck = mix(mix(uMid, uLight, 0.3), mix(uDark, uMid, 0.5), smoothstep(0.1, 0.85, aN));
         neckCol = mix(neckCol, inNeck, neckLiq);

@@ -3,8 +3,9 @@ import type { BizarreTuning } from '../config';
 
 // Animation de la fiole (sans three) : flottaison organique autour de la pose de repos, inclinaison au
 // contact du pointeur (ressort à dépassement, pilotée par la position horizontale du pointeur sur la
-// fiole), secousse du clic, ballottement de la surface (oscillateur poussé par l'accélération angulaire
-// de la fiole, borné sous la lèvre), goutte qui perle quand le liquide affleure la lèvre, gerbe de
+// fiole : penchée à gauche ou à droite jusqu'à ce que le liquide affleure la lèvre), secousse du clic,
+// ballottement de la surface (oscillateur poussé par l'accélération angulaire de la fiole, borné sous la
+// lèvre), goutte qui perle quand le liquide affleure la lèvre puis s'en détache et tombe, gerbe de
 // bulles. Écrit dans `flaskMotion`, lu par la fiole, les bulles et le sol.
 
 type Motion = BizarreTuning['motion'];
@@ -18,6 +19,9 @@ interface Spring {
   v: number;
 }
 
+/** Gouttes qui tombent de la lèvre en même temps, au plus. */
+export const FALLS = 4;
+
 export const flaskMotion = {
   time: 0,
   /** Inclinaison ajoutée au contact (°). */
@@ -27,8 +31,19 @@ export const flaskMotion = {
   burstAge: Number.POSITIVE_INFINITY,
   /** Pente de la surface (rad, monte vers la droite de l'écran). */
   slosh: { x: 0, v: 0 } as Spring,
-  /** Goutte à la lèvre (0 → 1). */
+  /**
+   * Liquide qui gagne le col quand la lèvre approche de la surface (fiole presque à verser) : hausse de
+   * la surface dans le col seulement (unités du modèle).
+   */
+  creep: 0,
+  /** Goutte à la lèvre (0 → 1) ; temps passé pleine (s : elle se détache au bout de `dropDetach`). */
   drop: 0,
+  dropFull: 0,
+  /**
+   * Gouttes détachées de la lèvre qui tombent (repère de la scène) : position, vitesse verticale, rayon
+   * (unités de la scène ; 0 : aucune), âge depuis l'arrivée au sol (s ; < 0 : en l'air).
+   */
+  falls: Array.from({ length: FALLS }, () => ({ x: 0, y: 0, z: 0, vy: 0, r: 0, landed: -1 })),
   /** Soulèvement par le défilement (rayons, ressort qui suit la vitesse de la page). */
   lift: { x: 0, v: 0 } as Spring,
   /** Montée en pression : phases du tremblement et de la pulsation (rad), gonflement (part du rayon). */
@@ -68,6 +83,17 @@ export function burstEnvelope(age: number, duration: number) {
 }
 
 /**
+ * Inclinaison visée au contact (°, ajoutée à la pose) : `u` = position horizontale du pointeur sur la
+ * fiole (-1 à gauche → 1 à droite) ; douce près du centre, jusqu'à `hoverLeft` / `hoverRight` aux bords.
+ */
+export function hoverTarget(u: number, m: Motion) {
+  const k = clamp(u, -1, 1);
+  // Au plus dès 85 % du rayon (le pointeur n'a pas à viser le bord exact)
+  const e = Math.pow(Math.min(1, Math.abs(k) / 0.85), m.hoverCurve);
+  return k < 0 ? e * m.hoverLeft : e * m.hoverRight;
+}
+
+/**
  * Pose : flottaison, inclinaison au contact (`contact`, `u` = position horizontale du pointeur sur la
  * fiole, -1 à gauche → 1 à droite), secousse, soulèvement visé par le défilement (`lift`, rayons),
  * montée en pression de la fin (`pressure` 0 → 1 : tremblement de plus en plus vif, gonflement pulsé).
@@ -93,15 +119,22 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
   const drift = m.drift * amp * organicNoise(t * m.bobSpeed * 0.6, 7);
   const sway = m.sway * amp * organicNoise(t * m.swaySpeed, 2);
 
-  // Contact : le col plonge quand le pointeur passe à droite, se redresse à gauche (ressort à dépassement)
+  // Contact : la fiole penche du côté du pointeur (ressort à dépassement), jusqu'à presque verser ; le
+  // dépassement est borné aux extrémités (le liquide ne passe pas la lèvre)
   let hoverAlpha = 0;
   if (mode === 'reduced') {
     f.hover = { x: 0, v: 0 };
     f.lift = { x: 0, v: 0 };
     f.shakeAge = Number.POSITIVE_INFINITY;
   } else {
-    const target = contact ? m.hoverLeft + ((clamp(u, -1, 1) + 1) / 2) * (m.hoverRight - m.hoverLeft) : 0;
+    const target = contact ? hoverTarget(u, m) : 0;
     hoverAlpha = stepSpring(f.hover, target, m.stiffness, contact ? m.damping : m.returnDamping, dt);
+    const lo = m.hoverLeft - m.hoverOver;
+    const hi = m.hoverRight + m.hoverOver;
+    if (f.hover.x < lo || f.hover.x > hi) {
+      f.hover.x = clamp(f.hover.x, lo, hi);
+      f.hover.v *= -0.3;
+    }
     // La page qui défile entraîne un peu la fiole, qui revient en flottant (léger dépassement)
     stepSpring(f.lift, lift, 26, 6, dt);
   }
@@ -161,6 +194,7 @@ export function stepSlosh(dt: number, mode: MotionMode, lip: { x: number; y: num
   if (mode !== 'full') {
     s.x = s.v = 0;
     f.drop = 0;
+    f.creep = 0;
     return;
   }
   const w = 2 * Math.PI * m.sloshFreq;
@@ -188,11 +222,62 @@ export function stepSlosh(dt: number, mode: MotionMode, lip: { x: number; y: num
       s.v = Math.max(s.v, 0);
     }
   }
+  // Fiole presque à verser (lèvre près de la surface penchée) : le liquide coule dans le col jusqu'à la
+  // lèvre, avec un temps de retard
+  const above = lip.y - (level + Math.tan(s.x) * lip.x);
+  const near = 1 - clamp(above / Math.max(m.creep, 1e-3), 0, 1);
+  const creep = near * Math.max(above + 0.02, 0);
+  f.creep += (creep - f.creep) * (1 - Math.exp(-dt / Math.max(m.creepLag, 1e-3)));
   // Goutte : le liquide affleure la lèvre (elle perle vite, puis se résorbe)
-  const gap = lip.y - (level + Math.tan(s.x) * lip.x);
-  const wet = lip.x > 1e-3 ? 1 - clamp((gap - m.lipMargin) / Math.max(m.dropGap, 1e-4), 0, 1) : 0;
+  const gap = above - f.creep;
+  const wet = Math.abs(lip.x) > 1e-3 ? 1 - clamp((gap - m.lipMargin) / Math.max(m.dropGap, 1e-4), 0, 1) : 0;
   if (wet > f.drop) f.drop = Math.min(wet, f.drop + dt * 6);
   else f.drop = Math.max(wet, f.drop - dt / Math.max(m.dropHold, 0.05));
+}
+
+/**
+ * Gouttes de la lèvre : pleine depuis `dropDetach` s, la goutte qui perle (`pendant`, repère de la scène,
+ * rayon en unités de la scène) se détache et tombe (`gravity` unités / s²) jusqu'au sol (`floor`), s'y
+ * écrase et disparaît ; celle de la lèvre repart petite.
+ */
+export function stepFalls(dt: number, mode: MotionMode, pendant: { x: number; y: number; z: number; r: number }, floor: number, gravity: number, m: Motion) {
+  const f = flaskMotion;
+  if (mode !== 'full') {
+    f.dropFull = 0;
+    for (const d of f.falls) d.r = 0;
+    return;
+  }
+  if (f.drop > 0.95 && pendant.r > 0) {
+    f.dropFull += dt;
+    const free = f.falls.find((d) => d.r <= 0);
+    if (f.dropFull > m.dropDetach && free) {
+      free.x = pendant.x;
+      free.y = pendant.y;
+      free.z = pendant.z;
+      free.vy = 0;
+      free.r = pendant.r;
+      free.landed = -1;
+      f.drop = 0.25;
+      f.dropFull = 0;
+    }
+  } else {
+    f.dropFull = 0;
+  }
+  for (const d of f.falls) {
+    if (d.r <= 0) continue;
+    if (d.landed < 0) {
+      d.vy -= gravity * dt;
+      d.y += d.vy * dt;
+      if (d.y - d.r < floor) {
+        d.y = floor + d.r;
+        d.landed = 0;
+      }
+    } else {
+      // Écrasée au sol : elle s'étale et s'efface vite
+      d.landed += dt;
+      if (d.landed > 0.16) d.r = 0;
+    }
+  }
 }
 
 /** Clic sur la fiole : secousse et gerbe de bulles (jamais au gel ni en mouvement réduit). */

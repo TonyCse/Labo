@@ -18,11 +18,14 @@ export const DROPS_VS = /* glsl */ `
 uniform vec2 uView;
 attribute vec4 aA;
 attribute vec4 aB;
+attribute float aC;
 varying vec2 vLocal;
 varying vec4 vShape;
 varying float vSmear;
+varying float vBack;
 // aA : centre (px), rayon (px), masse conservee le long de la trainee (0 ou 1) ; aB : direction,
-// trainee (px, le long de -direction), aplatissement (rayon le long / rayon en travers)
+// trainee (px, le long de -direction), aplatissement (rayon le long / rayon en travers) ; aC : rayon au
+// bout arriere (part du rayon : col conique entre deux perles de tailles differentes)
 void main() {
   vec2 d = aB.xy;
   vec2 across = vec2(-d.y, d.x);
@@ -30,12 +33,14 @@ void main() {
   float ru = r * aB.w;
   float rw = r / aB.w;
   float len = aB.z;
+  float back = r * aC;
   vec2 c = position.xy + 0.5;
-  float u = mix(-len - ru - 1.5, ru + 1.5, c.x);
-  float w = mix(-rw - 1.5, rw + 1.5, c.y);
+  float u = mix(-len - max(ru, back) - 1.5, ru + 1.5, c.x);
+  float w = mix(-max(rw, back) - 1.5, max(rw, back) + 1.5, c.y);
   vLocal = vec2(u, w);
   vShape = vec4(ru, rw, len, r);
   vSmear = aA.w;
+  vBack = back;
   vec2 px = aA.xy + d * u + across * w;
   // Rangee 0 de la cible = haut de l'ecran : le calque la lit en p / taille
   gl_Position = vec4(px.x / uView.x * 2.0 - 1.0, px.y / uView.y * 2.0 - 1.0, 0.0, 1.0);
@@ -45,6 +50,7 @@ export const DROPS_FS = /* glsl */ `
 varying vec2 vLocal;
 varying vec4 vShape;
 varying float vSmear;
+varying float vBack;
 // R : epaisseur (px) ; G : couverture (part du temps de pose ou la goutte couvre le pixel). Le calque
 // ombre une goutte nette d'epaisseur R / G et la pose avec l'opacite G : vrai flou de bouge (la trainee
 // est plus transparente, pas plus mince). A : hauteur de la surface, melangee en max (union des gouttes :
@@ -63,6 +69,15 @@ void main() {
     float span = max(len, 1.0);
     f = clamp((min(span, c - u) - max(0.0, -u - c)) / span, 0.0, 1.0);
     f *= clamp((vShape.y - abs(w)) + 0.5, 0.0, 1.0);
+  } else if (abs(vBack - vShape.w) > 0.01) {
+    // Col conique : rayon qui passe de r (devant) a vBack (au bout arriere)
+    float k = clamp(-u / max(len, 1e-3), 0.0, 1.0);
+    float rr = mix(vShape.w, vBack, k);
+    float e2 = (uc * uc + w * w) / (rr * rr);
+    float cone = sqrt(max(1.0 - e2, 0.0));
+    float fc = clamp((1.0 - sqrt(e2)) * rr + 0.5, 0.0, 1.0);
+    gl_FragColor = vec4(2.0 * rr * cone * fc, fc, 0.0, rr * cone * fc);
+    return;
   } else {
     f = clamp((1.0 - sqrt(d2)) * min(vShape.x, vShape.y) + 0.5, 0.0, 1.0);
   }
@@ -159,16 +174,13 @@ uniform vec2 uRim;
 uniform float uTintDepth;
 uniform float uWetAt;
 uniform float uRipple;
+uniform float uStreak;
 uniform vec2 uShadowOffset;
 uniform float uShadow;
 uniform float uCaustic;
 uniform float uClock;
 uniform vec4 uMist;
 uniform float uOpacity;
-uniform float uDry;
-uniform float uBevel;
-uniform float uDryRefract;
-uniform float uDryShadow;
 varying vec2 vPx;
 
 const vec3 LIGHT = vec3(-0.45, 0.62, 0.64);
@@ -194,11 +206,19 @@ float filmRaw(vec2 p, out float motion) {
   return mix(hh.x, hh.y, uFilmMix);
 }
 
+// Coulures : epaisseur qui varie en traits verticaux (le film a coule de haut en bas)
+float streaks(vec2 p) {
+  vec2 s = p / uLu;
+  return 0.6 * valueNoise(vec2(s.x * 0.055, s.y * 0.005)) + 0.4 * valueNoise(vec2(s.x * 0.14 + 3.1, s.y * 0.011 + 1.7));
+}
+
 // Film sur les lettres : rogne par le mot, arrondi contre le bord (menisque sur uEdge px de reference)
 // et bourrelet le long du bord (le liquide s'accroche a l'arete de la lettre : uRim = hauteur, largeur)
 float filmAt(vec2 p, float sdf, out float motion, out float raw) {
   float h = filmRaw(p, motion);
   raw = h;
+  // Coulures sur le mouille seulement (la ligne de contact suit le film brut)
+  h *= 1.0 + uStreak * (2.0 * streaks(p) - 1.0) * smoothstep(0.3, 1.5, h);
   float d = max(-sdf, 0.0);
   float edge = sqrt(clamp(d / max(uEdge * uLu, 0.75), 0.0, 1.0));
   float rimW = max(uRim.y * uLu, 1.2);
@@ -280,8 +300,6 @@ void main() {
   vec2 gf = vec2(dFdx(hf), dFdy(hf)) / aa * uLu;
   vec2 gp = vec2(dFdx(hp), dFdy(hp)) / aa * uLu;
   float sdfW = max(fwidth(sdf), 1e-3);
-  // Pente du champ du mot (vers l'exterieur, y vers le haut de l'ecran) : biseau des lettres seches
-  vec2 gs = vec2(dFdx(sdf), dFdy(sdf)) / aa;
 
   // Ombre du film et des gouttes sur le fond (decalees, lumiere en haut a gauche)
   vec2 q = p - uShadowOffset;
@@ -293,8 +311,6 @@ void main() {
   vec3 paper = toLinear(uPaper);
   vec4 o = vec4(0.0);
   float sh = uShadow * (1.0 - exp(-0.8 * hs)) + 0.35 * uShadow * (1.0 - exp(-0.15 * hds));
-  // Ombre douce des lettres seches (verre clair : a peine)
-  sh += uDry * uDryShadow * clamp(0.5 - (sdfQ - 3.0 * uLu) / (6.0 * uLu), 0.0, 1.0) * (1.0 - smoothstep(-0.5, 0.5, -sdf));
   if (sh > 0.002) {
     vec3 tint = paper * mix(vec3(1.0), exp(-uSigma * max(hs, 1.5) * 0.7), 0.9) * 0.82;
     o = vec4(toSrgb(tint), 1.0) * min(sh, 0.9);
@@ -303,30 +319,7 @@ void main() {
     o.rgb += toSrgb(uBodyColor) * ca * 0.6;
   }
 
-  // Lettres seches : le mot, en verre clair, se devine (demande : lisible meme la ou le liquide n'est
-  // pas alle) ; biseau arrondi qui refracte le fond et prend les reflets du studio, voile tres leger,
-  // lisere sombre au bord (reflexion totale), eclat net dans la lumiere
   float inWord = clamp(0.5 - sdf / sdfW, 0.0, 1.0);
-  if (uDry > 0.001 && inWord > 0.0) {
-    float d = max(-sdf, 0.0);
-    float bev = max(uBevel * uLu, 1.5);
-    float k = clamp(d / bev, 0.0, 1.0);
-    // Profil en quart de cercle : raide au bord, plat au milieu
-    float q1 = 1.0 - k;
-    float slope = min(q1 / sqrt(max(1.0 - q1 * q1, 0.03)), 4.0);
-    vec3 n = normalize(vec3(gs * slope, 1.0));
-    vec2 off = -vec2(n.x, -n.y) * uDryRefract * bev;
-    vec3 bg = toLinear(backgroundColor(p + off, aa, 0.8));
-    float c = clamp(n.z, 0.0, 1.0);
-    float F = 0.04 + 0.96 * pow(1.0 - c, 5.0);
-    vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
-    vec3 glass = bg * vec3(0.955, 0.962, 0.97) * (1.0 - F) + studio(r) * F;
-    glass *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 1.4 * aa + 0.4, d));
-    vec3 hv = normalize(normalize(LIGHT) + vec3(0.0, 0.0, 1.0));
-    glass += vec3(1.3) * pow(max(dot(n, hv), 0.0), 300.0) * q1;
-    float a = inWord * uDry;
-    o = vec4(toSrgb(glass), 1.0) * a + o * (1.0 - a);
-  }
 
   // Film sur les lettres et flaque (au fond), puis gouttes (devant) ; ligne de contact nette (bord du
   // mouille)

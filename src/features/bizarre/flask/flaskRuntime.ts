@@ -1,8 +1,8 @@
 // Fiole (écrite par BizarreFlask à chaque image) : centre et rayon du ballon en px CSS (pose animée),
 // centre de repos (mise en page : sol, contact du pointeur) et lèvre au repos, centre dans la scène et
 // échelle (unités de la scène par unité du modèle) ; réglages du coloris en fondu (`tone`, lus aussi
-// par les bulles) ; surface du liquide (pente, glissement de la mousse) et goutte à la lèvre (repère
-// du liquide, unités du modèle), lues par les bulles.
+// par les bulles) ; surface du liquide (pente, glissement de la mousse), goutte à la lèvre et gouttes
+// qui en tombent (repère du liquide, unités du modèle), lues par les bulles.
 
 export const flaskRuntime = {
   x: 0,
@@ -32,4 +32,6 @@ export const flaskRuntime = {
   surface: { x: 0, y: 0, dx: 1, dy: 0 },
   wall: 0.955,
   drop: { x: 0, y: 0, z: 0, r: 0 },
+  /** Gouttes tombées de la lèvre (repère du liquide, unités du modèle) : x, y, z, rayon, quatre à la suite. */
+  falls: new Float32Array(16),
 };

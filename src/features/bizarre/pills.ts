@@ -318,9 +318,17 @@ function arc(fromX: number, fromY: number, k: number) {
   return { x: a * a * fromX + 2 * a * k * cx + k * k * lip.x, y: a * a * fromY + 2 * a * k * cy + k * k * lip.y };
 }
 
+/** Versement automatique de la fin : écart entre deux départs (s ; elles ne se croisent pas dans le col). */
+const AUTO_GAP = 0.25;
 /**
- * Versée par le col. `viaNeck` (clic, clavier, la fiole dessinée) : elle y entre et s'y dissout comme lâchée
- * dedans ; sinon (versement automatique de la fin, sans WebGL) elle disparaît dans l'ouverture.
+ * Libellé d'une pastille versée d'elle-même : effacé au début de son arc (s), avant que la première ne
+ * change la couleur du liquide (plus aucune écriture du DOM pendant les fondus de `--bz-accent`).
+ */
+const AUTO_LABEL = 0.3;
+
+/**
+ * Versée par le col. `viaNeck` (clic, clavier, versement automatique de la fin ; la fiole dessinée) : elle y
+ * entre et s'y dissout comme lâchée dedans ; sinon (sans WebGL) elle disparaît dans l'ouverture.
  */
 function startAbsorb(p: Pill, viaNeck = false) {
   p.state = 'absorb';
@@ -488,9 +496,10 @@ export function emptyFlask() {
 }
 
 /**
- * Fin de la page avec une formule vide : toutes les pastilles encore posées sont versées, une à une
- * (`instant` : d'un coup, la fiole a déjà éclaté ; mouvement réduit aussi). Marquées : elles ressortent
- * quand on remonte (`unpourAuto`).
+ * Fin de la page avec une formule vide : toutes les pastilles encore posées sont versées par le col, une à
+ * une (2026-12-25, demandé : leur couleur se dilue dans la fiole, comme une pastille cliquée), assez
+ * espacées pour ne pas s'y croiser (`instant` : d'un coup, la fiole a déjà éclaté ; mouvement réduit aussi).
+ * Marquées : elles ressortent quand on remonte (`unpourAuto`).
  */
 export function autoPour(instant: boolean) {
   const { reducedMotion } = useBizarre.getState();
@@ -501,16 +510,17 @@ export function autoPour(instant: boolean) {
     return;
   }
   waiting.forEach((p, order) => {
-    startAbsorb(p);
+    startAbsorb(p, true);
     // Départ échelonné (le versement attend à sa place tant que t < 0)
-    p.t = -0.13 * order;
+    p.t = -AUTO_GAP * order;
   });
 }
 
 /**
  * Le versement automatique rejoué à rebours (on remonte sous son seuil, la fiole reconstituée) : les
  * pastilles versées d'elles-mêmes ressortent du col une à une, la dernière versée d'abord, et regagnent
- * leur place ; une encore en route repart d'où elle est. Celles qu'on a versées soi-même restent (la
+ * leur place (celles dans le col, qui tombent ou se dissolvent aussi) ; une encore sur l'arc repart d'où
+ * elle est. Celles qu'on a versées soi-même restent (la
  * formule) ; seules, la fiole revient à l'eau claire. Une secousse.
  */
 export function unpourAuto() {
@@ -532,8 +542,10 @@ export function unpourAuto() {
       }
       continue;
     }
-    if (p.state !== 'in') continue;
+    if (p.state !== 'in' && p.state !== 'melt') continue;
     p.state = 'out';
+    p.melt = 0;
+    p.neck = -1;
     p.t = reducedMotion ? 0 : -0.11 * order++;
   }
   removeIngredients(back.map((p) => p.id));
@@ -731,6 +743,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         ground = 1 - smooth(k / 0.45);
         // Aspirée : la goutte s'étire vers le col (dans le sens de sa course)
         suck = d.suck * smooth(k / 0.6) * (1 - smooth((k - 0.8) / 0.2));
+        if (p.auto) domAlpha = 1 - smooth(p.t / AUTO_LABEL);
         if (k >= 1 && viaNeck) {
           startNeck(p, end, Math.max(d.neckSpeed, 0));
         } else if (k >= 1) {
@@ -745,6 +758,8 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
       case 'melt': {
         ground = 0;
         alpha = 1;
+        // Versée d'elle-même : libellé déjà effacé sur l'arc (aucune écriture du DOM jusqu'au bout)
+        if (p.auto) domAlpha = 0;
         const f = flaskShape;
         // Gel, mouvement réduit, plus de fiole : dans la fiole d'emblée
         if (still || !f.on) {
@@ -842,7 +857,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
           alpha = 1 - smooth((k - 0.3) / 0.7);
           // Le libellé se noie d'abord : plus aucune écriture du DOM quand le liquide change de couleur (à 40 %),
           // sinon elles s'ajoutent à celles du fondu de `--bz-accent` (image sautée sur téléphone)
-          domAlpha = 1 - smooth(k / 0.35);
+          domAlpha = p.auto ? 0 : 1 - smooth(k / 0.35);
           if (k >= 1) {
             addMelted(p);
             p.state = 'in';
@@ -1025,7 +1040,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     const el = p.el;
     if (!el) return;
     const half = L.size / 2;
-    const sunk = p.state === 'melt' && domAlpha >= 0 && domAlpha <= 0.001;
+    const sunk = (p.state === 'melt' || (p.state === 'absorb' && p.auto)) && domAlpha >= 0 && domAlpha <= 0.001;
     const hidden = p.state === 'in' || sunk || (appear <= 0.001 && p.state !== 'drag');
     if (!sunk) {
       writeStyle(el, 'transform', `translate3d(${(p.drawX - half).toFixed(2)}px, ${(p.drawY - half).toFixed(2)}px, 0) scale(${p.drawScale.toFixed(4)})`);
