@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { colorRuntime } from '../colors';
 import { BZ_QUALITY } from '../config';
 import { isPartVisible } from '../params';
-import { portalRuntime, portalShape } from '../portal';
+import { exitShape, portalRuntime, portalShape } from '../portal';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { framedTuning, smoothstep, tunnelView, type TunnelTuning } from '../tunnel/path';
@@ -25,7 +25,9 @@ import { srgb } from './srgb';
 // scène et sa caméra, rendus dans une cible linéaire HDR), point de fuite au centre du trou, avec le bloom
 // de l'accueil (seuil de luminance puis flou en mips de postprocessing, comme son BloomEffect) ; sa caméra
 // s'avance pendant le zoom puis le défilement la mène dans le tunnel. Mouvement réduit : pas de zoom, le
-// trou s'ouvre puis le tunnel paraît en fondu, immobile.
+// trou s'ouvre puis le tunnel paraît en fondu, immobile. Sortie (`exitShape`) : membrane de latex, ruée
+// vers le col (la lumière du bout), plus exposée à l'approche du blanc ; col franchi (`paper`), le tunnel
+// n'est plus dessiné : le ballon (`Balloon.tsx`) prend le relais sur le papier.
 
 const WHITE = new THREE.Color(1, 1, 1);
 
@@ -113,7 +115,7 @@ export function Portal() {
       depthTest: false,
       depthWrite: false,
     });
-    return { world, target, bloom, blank, material, formula: new THREE.Color() };
+    return { world, target, bloom, blank, material, formula: new THREE.Color(), membrane: new THREE.Color(), deep: new THREE.Color() };
   }, [gl]);
   useEffect(
     () => () => {
@@ -143,7 +145,7 @@ export function Portal() {
     const quad = mesh.current;
     if (!quad) return;
     const { world, target, bloom, material } = parts;
-    const { portal: p, tunnel: raw, space } = useBizarreTuning.getState();
+    const { portal: p, tunnel: raw, space, balloon } = useBizarreTuning.getState();
     const bz = useBizarre.getState();
     const q = BZ_QUALITY[bz.quality];
     const W = state.size.width;
@@ -190,7 +192,8 @@ export function Portal() {
 
     const counter = finalWord.counter;
     const zoom = portalRuntime.zoom;
-    const active = visiblePart && zoom > 0 && !!counter && !!finalWord.sdf && !!finalWord.hole && prepared.current === 'done';
+    // Col franchi : le ballon, dehors, prend le relais (le tunnel n'est plus dessiné)
+    const active = visiblePart && zoom > 0 && !portalRuntime.paper && !!counter && !!finalWord.sdf && !!finalWord.hole && prepared.current === 'done';
     quad.visible = active;
     if (!active || !counter) {
       if (zoomU.x !== 0 || zoomU.y !== 0 || zoomU.z !== 1) zoomU.set(0, 0, 1);
@@ -214,11 +217,17 @@ export function Portal() {
     if (Math.abs(x0) > 1e-3 || Math.abs(y0) > 1e-3 || scale !== 1) camera.setViewOffset(W, H, x0, y0, W / scale, H / scale);
     else if (camera.view?.enabled) camera.clearViewOffset();
 
-    // Tunnel : la caméra s'avance vers l'entrée pendant le zoom, puis le défilement la mène au bout
+    // Tunnel : la caméra s'avance vers l'entrée pendant le zoom, puis le défilement la mène au bout ; à la
+    // sortie, elle se rue vers le col (la lumière du bout) jusqu'à son ouverture
     const span = Math.max(p.tunnelSpan, 0.1);
     const arrival = smoothstep(portalRuntime.tunnel, span - 1.5, span - 0.1);
-    const goal = reduced ? 0 : portalRuntime.tunnel > 0 ? portalRuntime.tunnel * t.travel : -p.approach * shape.approach;
+    const ex = exitShape(portalRuntime.exit, p);
+    const depth = portalRuntime.tunnel * t.travel;
+    const neck = Math.max(depth, t.lightAt - 0.55);
+    const goal = reduced ? 0 : portalRuntime.exit > 0 ? depth + (neck - depth) * ex.rush : portalRuntime.tunnel > 0 ? depth : -p.approach * shape.approach;
     parts.formula.set(colorRuntime.mid).lerp(WHITE, 0.25);
+    parts.membrane.set(balloon.membrane);
+    parts.deep.set(balloon.deep);
     world.update(
       {
         goal,
@@ -235,6 +244,12 @@ export function Portal() {
         stars: reduced ? 1 : shape.stars,
         arrival,
         formula: parts.formula,
+        latex: ex.latex,
+        membrane: parts.membrane,
+        deep: parts.deep,
+        neckOpen: balloon.neckOpen,
+        neckLip: balloon.neckLip,
+        pleats: balloon.pleats,
       },
       t,
       space,
@@ -258,7 +273,8 @@ export function Portal() {
     u.uRim.value = p.rim;
     u.uShade.value = p.shade;
     u.uBloom.value = t.bloom;
-    u.uExposure.value = t.exposure;
+    // Le jour du col, à l'approche : surexposé, jusqu'au blanc
+    u.uExposure.value = t.exposure * (1 + 1.4 * ex.white);
     // Balance des blancs de l'accueil : température (bleu ↔ ambre), teinte (vert ↔ magenta), gains linéaires
     const warm = t.temperature * 0.12;
     const tint = t.tint * 0.08;

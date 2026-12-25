@@ -129,8 +129,9 @@ export function DotField() {
     const state = useBizarre.getState();
     const { dots, clusters, trail } = tuning;
     const u = backgroundUniforms;
-    // Fin : dans le tunnel (trou du R qui couvre l'écran), le fond n'est plus dessiné
-    if (mesh.current) mesh.current.visible = !portalRuntime.cover;
+    // Fin : dans le tunnel (trou du R qui couvre l'écran), le fond n'est plus dessiné ; il revient quand
+    // on sort du ballon par son col
+    if (mesh.current) mesh.current.visible = !portalRuntime.cover || portalRuntime.paper;
     const animate = !state.freeze && !state.reducedMotion;
     const r = run.current;
     // Figé ou mouvement réduit : état de repos (t = 0), celui de la maquette

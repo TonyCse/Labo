@@ -853,10 +853,13 @@ export const BZ_TUNING = {
     /**
      * Défilement pendant l'éclatement : la page ne dépasse pas le début du zoom tant que le mot n'est pas
      * formé (le tunnel ne prend pas d'avance), puis tant que le défilement continue (relâché `holdRelease`
-     * s : le geste suivant plonge dans le R) ; le défilement vers le bas pousse le liquide : avance de
-     * l'éclatement (s par écran), au plus `boostMax` s en réserve, jouées à `boostRate` s / s en plus.
+     * s : le geste suivant plonge dans le R), au plus `holdMax` s après la formation du mot (2026-12-25 :
+     * molette qu'on tourne encore ou inertie du pavé tactile, on restait bloqué) ; le défilement vers le bas
+     * pousse le liquide : avance de l'éclatement (s par écran), au plus `boostMax` s en réserve, jouées à
+     * `boostRate` s / s en plus.
      */
     holdRelease: 0.3,
+    holdMax: 0.6,
     scrollBoost: 2.5,
     boostMax: 1.5,
     boostRate: 1.2,
@@ -940,8 +943,17 @@ export const BZ_TUNING = {
      * `burst.holdRelease`) : rattrapé à cette vitesse (écrans / s).
      */
     catchUp: 1.4,
-    /** Tunnel (écrans), jusqu'au bas de la page. */
+    /** Tunnel (écrans). */
     tunnelSpan: 5,
+    /**
+     * Sortie (2026-12-25, demandé : « on était dans le ballon ») : `exitSpan` écrans où les parois du tunnel
+     * deviennent une membrane de latex rose, les anneaux des stries et la lumière du bout le col du ballon,
+     * vers lequel la caméra se rue jusqu'à le franchir (blanc) ; `turnSpan` : dehors, elle se retourne et
+     * recule du col jusqu'au ballon entier ; `inflateSpan` : il gonfle, jusqu'au bas de la page.
+     */
+    exitSpan: 2,
+    turnSpan: 1.6,
+    inflateSpan: 2.4,
   },
   tunnel: {
     /**
@@ -1037,6 +1049,37 @@ export const BZ_TUNING = {
     rim: 1,
     spin: 1,
     comet: 1,
+  },
+  balloon: {
+    /**
+     * Ballon de la fin (2026-12-25, `balloon/`, `canvas/Balloon.tsx`), latex d'après `docs/da-v2/ballon.png`.
+     * Dans le tunnel : membrane (`membrane`, lumière du jour au travers), col vu de dedans (ouverture
+     * `neckOpen` unités, lèvre `neckLip`, plis `pleats`). Dehors : transmission d'une paroi d'épaisseur 1
+     * (`transmit`), latex épais (`deep` : bords, col, lèvre), lueur du côté opposé à la fenêtre (`glow`),
+     * épaisseur optique (`thickness`, × `thickLow` au sortir du col), reflets des fenêtres du studio
+     * (`window`, `mullion`), Fresnel (`sheen`), fond réfracté (`refract` px) ; la nuit du tunnel reste dedans
+     * (`night`) et s'efface en gonflant ; plis du ballon dégonflé (`wrinkle`). Taille au sortir du col
+     * (`inflateFrom`), paliers du gonflement (`steps`), flottement (`float`), hauteur à l'écran (`frame`).
+     */
+    membrane: '#e0628c',
+    neckOpen: 0.42,
+    neckLip: 0.14,
+    pleats: 11,
+    transmit: '#ebbecc',
+    deep: '#b54a74',
+    glow: '#f7a3cf',
+    thickness: 1,
+    thickLow: 1.35,
+    window: 1.1,
+    mullion: 0.03,
+    sheen: 0.55,
+    refract: 16,
+    night: 0.6,
+    wrinkle: 0.3,
+    inflateFrom: 0.56,
+    steps: 3,
+    float: 1,
+    frame: 0.72,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

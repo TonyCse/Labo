@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { STAR_FS, STAR_VS, starColor } from '@/components/tunnel/starShader';
 import { seededRandom } from '@/lib/math';
 import { CAMERA } from '../config';
-import { layoutRings, pathPoint, tunnelView, updateTunnelView, type RingLayout, type TunnelTuning } from './path';
+import { layoutRings, pathPoint, smoothstep, tunnelView, updateTunnelView, type RingLayout, type TunnelTuning } from './path';
 import { SpaceObjects, type SpaceTuning } from './space';
 import { DUST_FS, DUST_VS, LIGHT_FS, LIGHT_VS, RING_FS, RING_VS, SKY_FS, SKY_VS } from './tunnelShaders';
 
@@ -13,8 +13,22 @@ import { DUST_FS, DUST_VS, LIGHT_FS, LIGHT_VS, RING_FS, RING_VS, SKY_FS, SKY_VS 
 // bout. Géométries refaites quand les réglages, le nombre d'étoiles ou le format changent. Objets de l'espace
 // (`space.ts` : planètes, engins, astéroïdes, comète) dessinés après les étoiles et la lumière du bout ; ils
 // écrivent la profondeur, contre laquelle anneaux et poussière sont testés (la cible a un tampon de profondeur).
+// Sortie (`latex`) : membrane rose, anneaux en stries, lumière du bout devenue le col (`tunnelShaders.ts`) ;
+// les objets de l'espace et les étoiles lointaines s'effacent derrière la membrane.
 
 const RING_SEGMENTS = 256;
+
+/** Mélange prémultiplié : alpha nul = addition (anneaux, lumière du bout), alpha > 0 = recouvrement (latex). */
+const PREMULTIPLIED = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+} as const;
+
+/** Fenêtre du studio, dehors (repère de la caméra au départ) : la membrane est plus claire de ce côté. */
+const KEY_DIR = new THREE.Vector3(-0.5, 0.75, -0.45).normalize();
 
 export interface TunnelCounts {
   stars: number;
@@ -174,6 +188,13 @@ export interface TunnelFrame {
   stars: number;
   arrival: number;
   formula: THREE.Color;
+  /** Sortie : membrane de latex (0 → 1), ses teintes (linéaires), col vu de dedans (unités, plis). */
+  latex: number;
+  membrane: THREE.Color;
+  deep: THREE.Color;
+  neckOpen: number;
+  neckLip: number;
+  pleats: number;
 }
 
 export class TunnelWorld {
@@ -188,6 +209,8 @@ export class TunnelWorld {
     uFormula: { value: new THREE.Color('#BFD3FF') },
     uTint: { value: 0.25 },
     uExit: { value: 0 },
+    uLatex: { value: 0 },
+    uMembrane: { value: new THREE.Color('#e0628c') },
   };
   private readonly sky: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly far: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -196,7 +219,14 @@ export class TunnelWorld {
   private readonly dust: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly light: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly space = new SpaceObjects();
-  private readonly scratch = { normal: new THREE.Vector3(), bulge: new THREE.Vector3(), rot: new THREE.Matrix4(), m3: new THREE.Matrix3() };
+  private readonly scratch = {
+    normal: new THREE.Vector3(),
+    bulge: new THREE.Vector3(),
+    rot: new THREE.Matrix4(),
+    m3: new THREE.Matrix3(),
+    neck: new THREE.Vector3(),
+    inverse: new THREE.Quaternion(),
+  };
 
   constructor() {
     this.scene.background = new THREE.Color(0x000000);
@@ -227,6 +257,10 @@ export class TunnelWorld {
           uBandWidth: { value: 0.085 },
           uBand: { value: 1 },
           uLanes: { value: 0.8 },
+          uLatex: this.shared.uLatex,
+          uMembrane: this.shared.uMembrane,
+          uNeckDir: { value: new THREE.Vector3(0, 0, -1) },
+          uKeyDir: { value: KEY_DIR },
         },
         { blending: THREE.NoBlending, transparent: false },
       ),
@@ -236,7 +270,21 @@ export class TunnelWorld {
     this.near = new THREE.Points(new THREE.BufferGeometry(), star(1));
     this.light = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
-      shader(LIGHT_VS, LIGHT_FS, { ...this.shared, uLightRadius: { value: 2.6 }, uLightIntensity: { value: 2.2 }, uArrival: { value: 0 } }),
+      shader(
+        LIGHT_VS,
+        LIGHT_FS,
+        {
+          ...this.shared,
+          uLightRadius: { value: 2.6 },
+          uLightIntensity: { value: 2.2 },
+          uArrival: { value: 0 },
+          uDeep: { value: new THREE.Color('#a8355f') },
+          uNeckOpen: { value: 0.42 },
+          uNeckLip: { value: 0.14 },
+          uPleats: { value: 11 },
+        },
+        PREMULTIPLIED,
+      ),
     );
     this.rings = new THREE.Mesh(
       new THREE.BufferGeometry(),
@@ -256,7 +304,7 @@ export class TunnelWorld {
           uDepth: { value: 64 },
         },
         // Rubans construits face à la caméra : leur sens de parcours dépend du regard ; cachés par les objets
-        { side: THREE.DoubleSide, depthTest: true },
+        { side: THREE.DoubleSide, depthTest: true, ...PREMULTIPLIED },
       ),
     );
     this.dust = new THREE.Mesh(
@@ -330,6 +378,8 @@ export class TunnelWorld {
     s.uTint.value = t.formulaTint;
     s.uFormula.value.copy(f.formula);
     s.uExit.value = f.arrival * 0.85;
+    s.uLatex.value = f.latex;
+    s.uMembrane.value.copy(f.membrane);
 
     const sky = this.sky.material.uniforms;
     sky.uRot.value.copy(this.scratch.m3.setFromMatrix4(this.scratch.rot.makeRotationFromQuaternion(v.rel)));
@@ -343,13 +393,18 @@ export class TunnelWorld {
     sky.uBandWidth.value = t.bandWidth;
     sky.uLanes.value = t.dustLanes;
     sky.uBand.value = t.milkyWay;
+    // Direction du col (lumière du bout) dans le repère du départ
+    if (f.latex > 0) {
+      const neck = this.scratch.neck.copy(this.light.position).sub(camera.position);
+      if (neck.lengthSq() > 1e-8) sky.uNeckDir.value.copy(neck.normalize().applyQuaternion(this.scratch.inverse.copy(v.start).invert()));
+    }
 
     // Étoiles lointaines à l'infini : autour de la caméra, dans le repère de son départ
     this.far.matrix.compose(camera.position, v.start, this.far.scale);
     this.far.matrixWorldNeedsUpdate = true;
     for (const [points, opacity] of [
-      [this.far, 1],
-      [this.near, t.starsNear],
+      [this.far, 1 - 0.8 * f.latex],
+      [this.near, t.starsNear * (1 - 0.4 * f.latex)],
     ] as const) {
       const u = points.material.uniforms;
       u.uTime.value = this.time;
@@ -379,10 +434,17 @@ export class TunnelWorld {
 
     const l = this.light.material.uniforms;
     l.uArrival.value = f.arrival;
-    l.uLightRadius.value = t.lightRadius * (w < h ? 0.7 : 1);
+    // Le col est plus large que la lumière : il s'évase jusqu'à la membrane
+    l.uLightRadius.value = t.lightRadius * (w < h ? 0.7 : 1) * (1 + 1.3 * f.latex);
     l.uLightIntensity.value = t.lightIntensity;
+    (l.uDeep.value as THREE.Color).copy(f.deep);
+    l.uNeckOpen.value = f.neckOpen;
+    l.uNeckLip.value = f.neckLip;
+    l.uPleats.value = f.pleats;
 
-    this.space.update({ delta: f.delta, still: f.still, reveal: f.stars, arrival: f.arrival, formula: f.formula }, t, space, w, h);
+    // Derrière la membrane, les objets de l'espace s'effacent
+    const veil = 1 - smoothstep(f.latex, 0, 0.6);
+    this.space.update({ delta: f.delta, still: f.still, reveal: f.stars * veil, arrival: f.arrival, formula: f.formula }, t, space, w, h);
   }
 
   /**

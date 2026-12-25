@@ -19,7 +19,7 @@ import {
 } from './manifesto';
 import { isPillBench } from './params';
 import { pillRuntime, stepPills } from './pills';
-import { portalRuntime, portalShape, stepPortal } from './portal';
+import { exitShape, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -91,6 +91,8 @@ let pushed = Number.NaN;
 /** Position de la page (px) au pas précédent, après la retenue de l'éclatement ; dernière retenue (ms). */
 let lastRaw = Number.NaN;
 let lastHold = Number.NEGATIVE_INFINITY;
+/** Mot de la fin formé depuis (ms ; NaN : pas formé). */
+let formedAt = Number.NaN;
 let lastKick = Number.NEGATIVE_INFINITY;
 /** Écran dans le tunnel : en-tête et curseur en clair (`html[data-bz-night]`). */
 let night = false;
@@ -155,7 +157,12 @@ export function stepScroll(timestamp: number) {
   // vers le bas y pousse le liquide, qui se répand plus vite
   const duration = Math.max(b.duration, 0.1);
   const formed = burstRuntime.t >= duration - 1e-3;
-  const settling = formed && timestamp - lastHold < Math.max(b.holdRelease, 0) * 1000;
+  if (!formed) formedAt = Number.NaN;
+  else if (Number.isNaN(formedAt)) formedAt = timestamp;
+  // Une fois le mot formé, l'élan du geste est retenu au plus `holdMax` s : un défilement qui continue
+  // (molette qu'on tourne encore, inertie du pavé tactile) plonge ensuite dans le R (sinon : bloqué tant
+  // qu'il ne s'arrêtait pas)
+  const settling = formed && timestamp - lastHold < Math.max(b.holdRelease, 0) * 1000 && timestamp - formedAt < Math.max(b.holdMax, 0) * 1000;
   const bursting = !still && r.started && burstRuntime.past && (!formed || settling) && burstRuntime.hold < 0;
   if (bursting) {
     const down = Number.isNaN(lastRaw) ? 0 : Math.max(0, r.target - lastRaw) / compose;
@@ -268,7 +275,10 @@ export function stepScroll(timestamp: number) {
   write(dom.pressureLine, 'opacity', alert.toFixed(3));
   write(dom.pressureLine, 'transform', `translate3d(0, ${(alertRise * m.captionRise).toFixed(2)}px, 0)`);
   // Liste des mots du tunnel (mouvement réduit, sans WebGL ; lecteurs d'écran) : remplace le mot
-  const list = smoothstep(0.55, 1, portalRuntime.zoom);
+  // (sans WebGL, elle reste : pas de ballon ; sinon elle part avec le blanc du col)
+  const drawn = !document.documentElement.hasAttribute('data-bz-nogl');
+  const exitWhite = exitShape(portalRuntime.exit, portal).white;
+  const list = smoothstep(0.55, 1, portalRuntime.zoom) * (!drawn ? 1 : portalRuntime.paper ? 0 : 1 - smoothstep(0, 0.6, exitWhite));
   const reveal = (1 - shape.core) * (1 - list);
   write(dom.finalTitle, 'opacity', reveal.toFixed(3));
   write(dom.finalTitle, 'visibility', reveal <= 0 ? 'hidden' : 'visible');
@@ -279,8 +289,9 @@ export function stepScroll(timestamp: number) {
   write(dom.finalLine, 'transform', `translate3d(0, ${captionRise.toFixed(2)}px, 0)`);
   write(dom.finalLine, 'visibility', caption <= 0 ? 'hidden' : '');
 
-  // Tunnel (dessiné : pas sans WebGL) : en-tête et curseur en clair ; liste des mots en fondu
-  const dark = ps.night && !document.documentElement.hasAttribute('data-bz-nogl');
+  // Tunnel (dessiné : pas sans WebGL) : en-tête et curseur en clair, jusqu'au blanc du col du ballon
+  // (le papier revient) ; liste des mots en fondu
+  const dark = ps.night && exitWhite < 0.3 && !portalRuntime.paper && drawn;
   if (dark !== night) {
     night = dark;
     document.documentElement.toggleAttribute('data-bz-night', night);
@@ -421,6 +432,7 @@ export function attachScroll() {
     pushed = Number.NaN;
     lastRaw = Number.NaN;
     lastHold = Number.NEGATIVE_INFINITY;
+    formedAt = Number.NaN;
     night = false;
     document.documentElement.removeAttribute('data-bz-night');
     dom = null;

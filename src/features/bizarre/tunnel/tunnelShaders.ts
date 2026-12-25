@@ -4,7 +4,12 @@ import { NOISE_GLSL } from '@/components/background/shaders/noise';
 // `GalaxySky.tsx`, inchangés) : anneaux en rubans face à la caméra, poussière en traînées, lumière du
 // bout, ciel bleu nuit et Voie lactée. Différences : la lumière du bout prend la teinte de la formule (pas
 // le rose du ballon), le ciel suit le décalage du point de fuite (centre du trou du R pendant le zoom :
-// `uShift`). Rendus dans une cible linéaire (HDR) que le portail pose dans le trou. ASCII uniquement.
+// `uShift`). Rendus dans une cible linéaire (HDR) que le portail pose dans le trou. Sortie (`uLatex`,
+// « on était dans le ballon ») : le ciel devient une membrane de latex rose (jour au travers, stries le long
+// des méridiens qui convergent vers le col), les anneaux des stries (pli sombre, filet clair), la lumière
+// du bout le col vu de dedans (ouverture sur le jour, lèvre roulée en contre-jour, plis). Anneaux et lumière
+// en mélange prémultiplié : alpha nul, c'est l'addition d'avant (image du tunnel inchangée sans latex).
+// ASCII uniquement.
 
 export const RING_VS = /* glsl */ `
 attribute vec2 aRing;
@@ -15,6 +20,7 @@ attribute vec4 iParams;
 uniform float uPixelWorld;
 uniform float uWidth;
 uniform float uPixels;
+uniform float uLatex;
 varying float vAngle;
 varying float vSide;
 varying float vDist;
@@ -29,9 +35,9 @@ void main() {
   float dist = max(length(toCam), 1e-4);
   // Ruban toujours face a la camera, jamais plus fin qu'un pixel (energie conservee au-dela)
   vec3 side = normalize(cross(normalize(mat3(modelMatrix) * tangent), toCam / dist));
-  float halfWidth = max(uWidth, dist * uPixelWorld * uPixels);
+  float halfWidth = max(uWidth, dist * uPixelWorld * uPixels) * (1.0 + uLatex * 4.0);
   world.xyz += side * aRing.y * halfWidth * 3.0;
-  vEnergy = uWidth / halfWidth;
+  vEnergy = uWidth * (1.0 + uLatex * 4.0) / halfWidth;
   vSide = aRing.y * 3.0;
   vAngle = a;
   vDist = dist;
@@ -51,6 +57,8 @@ uniform float uDepth;
 uniform float uExit;
 uniform float uTint;
 uniform vec3 uFormula;
+uniform float uLatex;
+uniform vec3 uMembrane;
 varying float vAngle;
 varying float vSide;
 varying float vDist;
@@ -85,7 +93,17 @@ void main() {
   float lit = smoothstep(threshold, threshold + 0.08, uSpace);
   // Pres de la camera (porte franchie) et au loin : fondu
   float fade = smoothstep(0.35, 2.2, vDist) * (1.0 - smoothstep(uDepth * 0.55, uDepth, vDist));
-  gl_FragColor = vec4(col * profile * lit * fade, 1.0);
+  vec4 o = vec4(col * profile * lit * fade, 0.0);
+  // Strie de latex etire : pli sombre au milieu, filets clairs de part et d'autre, l'arc glisse dessus
+  if (uLatex > 0.0) {
+    float w = lit * fade * min(vEnergy * 3.0, 1.0);
+    float fold = exp(-x * x * 1.6) * w;
+    float lips = exp(-pow(abs(x) - 1.3, 2.0) * 3.0) * w;
+    vec3 hi = uMembrane * (0.12 + 0.35 * arcs) * lips;
+    float a = fold * 0.6;
+    o = mix(o, vec4(uMembrane * 0.12 * a + hi, a), uLatex);
+  }
+  gl_FragColor = o;
   #include <colorspace_fragment>
 }`;
 
@@ -133,6 +151,8 @@ uniform vec3 uFormula;
 uniform float uTint;
 uniform float uIntensity;
 uniform float uSpace;
+uniform float uLatex;
+uniform vec3 uMembrane;
 varying float vAlong;
 varying float vSide;
 varying float vEnergy;
@@ -141,6 +161,8 @@ void main() {
   float across = exp(-vSide * vSide * 3.0);
   float along = 1.0 - vAlong * 0.85;
   vec3 col = mix(vec3(0.8, 0.87, 1.0), uFormula, uTint * 1.4);
+  // Dans le ballon : poudre rose, plus discrete
+  col = mix(col, uMembrane * 1.6, uLatex) * (1.0 - 0.6 * uLatex);
   gl_FragColor = vec4(col * across * along * vEnergy * vFade * uIntensity * uSpace, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -163,6 +185,13 @@ uniform float uSpace;
 uniform float uArrival;
 uniform float uTime;
 uniform float uExit;
+uniform float uLightRadius;
+uniform float uLatex;
+uniform vec3 uMembrane;
+uniform vec3 uDeep;
+uniform float uNeckOpen;
+uniform float uNeckLip;
+uniform float uPleats;
 varying vec2 vUv;
 void main() {
   vec2 p = vUv;
@@ -178,7 +207,33 @@ void main() {
   vec3 cool = mix(vec3(0.7, 0.82, 1.0), uFormula, 0.18);
   vec3 tint = mix(cool, uFormula, uExit);
   vec3 col = vec3(1.0) * core * 2.6 + tint * (halo * mix(0.9, 1.3, uExit) + rays);
-  gl_FragColor = vec4(col * uLightIntensity * uSpace * (0.6 + uArrival * 0.45), 1.0);
+  vec4 o = vec4(col * uLightIntensity * uSpace * (0.6 + uArrival * 0.45), 0.0);
+  // Le col du ballon vu de dedans (unites du monde) : ouverture sur le jour, levre roulee en contre-jour
+  // (filet clair cote jour), col en plis radiaux qui s'eclaircit en s'evasant vers la membrane
+  if (uLatex > 0.0) {
+    float rw = r * uLightRadius;
+    float aa = max(fwidth(rw), 1e-4) * 1.2;
+    float open = uNeckOpen;
+    float lipOut = open + uNeckLip;
+    float outer = uLightRadius * 0.96;
+    float hole = 1.0 - smoothstep(open - aa, open + aa, rw);
+    float lipIn = 1.0 - smoothstep(lipOut - aa, lipOut + aa, rw);
+    float spread = smoothstep(lipOut, outer, rw);
+    float ang = atan(p.y, p.x);
+    float wob = 0.9 * sin(ang * 3.0 + 1.3) + 0.35 * sin(rw * 5.0 - ang * 2.0);
+    float pleat = 0.5 + 0.5 * sin(ang * uPleats + wob);
+    float crease = pow(pleat, 3.0);
+    float wallLum = mix(0.22, 1.0, spread) * (0.72 + 0.5 * pleat * (1.0 - spread * 0.7) - 0.25 * crease * (1.0 - spread));
+    vec3 wall = mix(uDeep, uMembrane, spread) * wallLum;
+    // Levre : tore epais (sombre, sature), le jour l'accroche sur le bord de l'ouverture
+    float lx = clamp((rw - open) / max(uNeckLip, 1e-3), 0.0, 1.0);
+    vec3 lip = uDeep * (0.22 + 0.25 * sin(lx * 3.14159)) + uMembrane * 2.2 * exp(-lx * lx / 0.02);
+    vec3 day = vec3(1.0, 0.96, 0.97) * 4.0;
+    vec3 neck = mix(mix(wall, lip, lipIn), day, hole);
+    float cov = 1.0 - smoothstep(outer * 0.7, outer, rw);
+    o = mix(o, vec4(neck * cov, cov), uLatex);
+  }
+  gl_FragColor = o;
   #include <colorspace_fragment>
 }`;
 
@@ -202,6 +257,10 @@ uniform vec3 uCoreColor;
 uniform float uBandWidth;
 uniform float uBand;
 uniform float uLanes;
+uniform float uLatex;
+uniform vec3 uMembrane;
+uniform vec3 uNeckDir;
+uniform vec3 uKeyDir;
 varying vec2 vNdc;
 ${NOISE_GLSL}
 
@@ -237,6 +296,23 @@ void main() {
   col *= 0.78 + 0.3 * wide;
   col += uBandColor * light * uBand * 0.16;
   col += uCoreColor * band * bulge * clouds * 0.05 * uBand * (1.0 - lane * uLanes);
+  // Membrane de latex (sortie) : le jour au travers, plus clair du cote de la fenetre du studio ; stries le
+  // long des meridiens (convergent vers le col) ; latex plus epais, plus sombre et plus sature pres du col
+  if (uLatex > 0.0) {
+    vec3 ax = normalize(uNeckDir);
+    vec3 b1 = normalize(cross(ax, abs(ax.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 b2 = cross(ax, b1);
+    float th = acos(clamp(dot(d, ax), -1.0, 1.0));
+    vec2 az = normalize(vec2(dot(d, b1), dot(d, b2)) + vec2(1e-5, 0.0));
+    float st = snoise(vec3(az * 6.0, th * 0.8)) * 0.6 + snoise(vec3(az * 21.0, th * 2.2 + 4.0)) * 0.4;
+    float fine = snoise(vec3(az * 64.0, th * 5.0 + 9.0));
+    float key = 0.5 + 0.5 * dot(d, normalize(uKeyDir));
+    float thick = 1.0 - smoothstep(0.05, 1.1, th);
+    float lum = (0.3 + 0.9 * key * key) * (1.0 + 0.22 * st + 0.07 * fine) * (1.0 - 0.5 * thick);
+    vec3 deep = uMembrane * uMembrane / max(uMembrane.r, 1e-3);
+    vec3 mem = mix(uMembrane, deep, thick * 0.8) * lum * 1.35;
+    col = mix(col, mem + col * 0.2, uLatex);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;

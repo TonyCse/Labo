@@ -4,7 +4,10 @@ import { manifestoScreens } from './manifesto';
 
 // Après la fin (sans three) : une fois le mot liquide formé, le défilement plonge la caméra dans le trou
 // du R (il perce depuis son centre, grandit jusqu'à couvrir l'écran ; on y voit le tunnel, loin derrière),
-// puis la traverse dans le tunnel (repris de l'accueil). Tout est fonction du défilement lissé, réversible ;
+// puis la traverse dans le tunnel (repris de l'accueil), enfin la sortie (« on était dans le ballon ») :
+// les parois deviennent une membrane de latex rose, la lumière du bout est le col du ballon ; la caméra le
+// franchit (blanc), se retourne et découvre le ballon de dehors, sur le papier, qui gonfle au défilement
+// (`exitShape`). Tout est fonction du défilement lissé, réversible ;
 // seul le départ attend que le mot soit formé (l'éclatement se joue en temps réel ; la page y est retenue,
 // `scroll.ts`) : un défilement arrivé avant malgré tout est rattrapé en douceur. Appelé par le pas du
 // défilement (`stepScroll`) : DOM et canvas en phase.
@@ -22,7 +25,16 @@ export const portalRuntime = {
   cover: false,
   /** Avance permise (écrans) : 0 tant que le mot n'est pas formé, puis croît à `catchUp` / s. */
   cap: 0,
+  /** Sortie (écrans après le tunnel) : membrane, col franchi, retournement, gonflement. */
+  exit: 0,
+  /** Col franchi : le papier est revenu, le ballon est dehors (le tunnel n'est plus dessiné). */
+  paper: false,
 };
+
+/** Longueur de la sortie (écrans) : membrane et col, retournement, gonflement. */
+export function exitScreens(p: Portal) {
+  return Math.max(p.exitSpan, 0.1) + Math.max(p.turnSpan, 0.1) + Math.max(p.inflateSpan, 0.1);
+}
 
 function smoothstep(a: number, b: number, x: number) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -36,7 +48,8 @@ function smoothstep(a: number, b: number, x: number) {
 export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal, duration: number, instant: boolean) {
   const r = portalRuntime;
   const span = Math.max(p.zoomSpan, 0.05);
-  const total = span + Math.max(p.tunnelSpan, 0);
+  const tunnel = Math.max(p.tunnelSpan, 0);
+  const total = span + tunnel + exitScreens(p);
   const raw = Math.min(total, Math.max(0, screens - manifestoScreens(m)));
   const formed = burstRuntime.past && burstRuntime.t >= Math.max(duration, 0.1) - 1e-3;
   if (!formed) r.cap = 0;
@@ -44,8 +57,10 @@ export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal,
   else r.cap = Math.max(r.cap, r.progress) + dt * Math.max(p.catchUp, 0.05);
   r.progress = Math.min(raw, r.cap);
   r.zoom = Math.min(1, r.progress / span);
-  r.tunnel = Math.max(0, r.progress - span);
+  r.tunnel = Math.min(tunnel, Math.max(0, r.progress - span));
+  r.exit = Math.max(0, r.progress - span - tunnel);
   r.cover = r.zoom >= 1;
+  r.paper = r.exit >= Math.max(p.exitSpan, 0.1);
 }
 
 /** Étapes du zoom (`zoom` 0 → 1), partagées par le canvas et le DOM. */
@@ -68,5 +83,27 @@ export function portalShape(zoom: number, p: Portal) {
     caption: 1 - smoothstep(0, 0.12, zoom),
     /** Écran presque tout dans le tunnel : en-tête et curseur passent en clair. */
     night: zoom >= 0.68,
+  };
+}
+
+/**
+ * Étapes de la sortie (`exit`, écrans après le tunnel), partagées par le canvas et le DOM : membrane de
+ * latex (parois roses, anneaux en stries, lumière du bout devenue le col), ruée vers le col, blanc du col
+ * franchi (monte à la fin de `exitSpan`, retombe au début du retournement), retournement et recul de la
+ * caméra dehors, gonflement.
+ */
+export function exitShape(exit: number, p: Portal) {
+  const e = Math.max(p.exitSpan, 0.1);
+  const turn = Math.max(p.turnSpan, 0.1);
+  const out = exit - e;
+  const k = Math.min(1, Math.max(0, exit / e));
+  return {
+    latex: smoothstep(0, e * 0.55, exit),
+    /** Avance vers le col (0 → 1), qui accélère. */
+    rush: k * k * (2 - k),
+    white: out < 0 ? Math.pow(smoothstep(e * 0.68, e, exit), 1.6) : 1 - smoothstep(0, turn * 0.22, out),
+    paper: out >= 0,
+    turn: Math.min(1, Math.max(0, out / turn)),
+    inflate: Math.min(1, Math.max(0, (out - turn) / Math.max(p.inflateSpan, 0.1))),
   };
 }

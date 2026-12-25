@@ -36,9 +36,14 @@ export function manifestoScreens(m: Manifesto) {
   return pressureStart(m) + pressureLength(m) + m.burstTail;
 }
 
-/** Défilement total de la page (écrans) : jusqu'au mot liquide, puis le zoom dans le R et le tunnel. */
+/**
+ * Défilement total de la page (écrans) : jusqu'au mot liquide, puis le zoom dans le R, le tunnel et la
+ * sortie par le col du ballon (même somme que `exitScreens` de `portal.ts`).
+ */
 export function pageScreens(t: Pick<BizarreTuning, 'manifesto' | 'portal'>) {
-  return manifestoScreens(t.manifesto) + Math.max(t.portal.zoomSpan, 0.05) + Math.max(t.portal.tunnelSpan, 0);
+  const p = t.portal;
+  const exit = Math.max(p.exitSpan, 0.1) + Math.max(p.turnSpan, 0.1) + Math.max(p.inflateSpan, 0.1);
+  return manifestoScreens(t.manifesto) + Math.max(p.zoomSpan, 0.05) + Math.max(p.tunnelSpan, 0) + exit;
 }
 
 /**
