@@ -10,6 +10,8 @@ import { GLASS_MAX, SHAPE_TEXELS } from '../../glassLayer';
 // Fresnel du studio, reflets du biseau et lisere qui suivent la lumiere (le pointeur). Autour : l'ombre
 // des pastilles (lueur, contact et caustique de leur couleur posees dessous, vues aussi au travers du
 // verre ; ombre neutre), halo, filet sous le bord bas, anneau de focus. Vues de debogage (uDebug).
+// La goutte qu'on tient (ou qui se dissout) est dans la fiole la ou elle recouvre sa silhouette : elle n'est
+// pas dessinee ici a cet endroit (la fiole la dessine sous son verre), ni son ombre.
 // Tout en sRGB, compose en un calque premultiplie sur l'image : sortie sans conversion.
 
 export const DROPLET_VS = /* glsl */ `
@@ -186,11 +188,13 @@ vec3 oklabToSrgb(vec3 lab) {
 }
 
 // Ombre de couleur posee sous les pastilles (comme le sol de la fiole) : lueur gaussienne, coeur de
-// contact du ton sombre, caustique claire ; la derniere forme par-dessus
-vec4 groundAt(vec2 px) {
+// contact du ton sombre, caustique claire ; la derniere forme par-dessus (pas sur la fiole pour celles qui
+// y sont : skipEnter)
+vec4 groundAt(vec2 px, bool skipEnter) {
   vec4 g = vec4(0.0);
   for (int i = 0; i < MAX_SHAPES; i++) {
     if (i >= uCount) break;
+    if (skipEnter && shapeTexel(i, 12).a > 0.5) continue;
     vec4 a = shapeTexel(i, 0);
     float alpha = shapeTexel(i, 2).y;
     vec4 box = shapeTexel(i, 10);
@@ -279,6 +283,10 @@ void main() {
   float k = max(uFuse, 1e-3);
   vec3 flaskF = vec3(1e5, 0.0, -1.0);
   if (uFlaskOn > 0.5) flaskF = flaskField(px);
+  // Dans la silhouette (un peu en retrait : jamais de jour entre la goutte et le bord de la fiole) : la
+  // goutte qui y entre est dessinee par la fiole ; bord anticrenele (keepOut)
+  bool inFlask = flaskF.x < -1.5 - aa;
+  float keepOut = smoothstep(-1.5 - aa, -1.5 + aa, flaskF.x);
   vec3 fieldA = vec3(1e5, 0.0, -1.0);
   vec3 fieldB = vec3(1e5, 0.0, -1.0);
   vec3 fieldO = vec3(1e5, 0.0, -1.0);
@@ -289,6 +297,10 @@ void main() {
     if (i >= uCount) break;
     vec3 f = shapeField(i, px);
     dist[i] = f.x;
+    if (inFlask && shapeTexel(i, 12).a > 0.5) {
+      dist[i] = 1e5;
+      continue;
+    }
     if (shapeTexel(i, 2).x < 0.5) {
       if (f.x < fieldA.x) fieldA = f;
       continue;
@@ -328,6 +340,7 @@ void main() {
   vec4 mState = vec4(0.0);
   vec2 mLight = vec2(0.0);
   vec3 mCenter = vec3(0.0);
+  float mEnter = 0.0;
   float shade = 0.0;
   bool glassNear = d < aa + 2.0;
   for (int i = 0; i < MAX_SHAPES; i++) {
@@ -335,13 +348,17 @@ void main() {
     vec4 st = shapeTexel(i, 2);
     vec4 lt = shapeTexel(i, 3);
     vec4 a = shapeTexel(i, 0);
+    vec4 mixed = shapeTexel(i, 12);
+    bool gone = inFlask && mixed.a > 0.5;
     // Ombre neutre (decalee vers le bas, floue)
     vec4 sh = shapeTexel(i, 11);
-    float blur = max(shapeTexel(i, 6).a, 0.5);
-    float sd = shapeField(i, px - vec2(0.0, sh.x)).x;
-    shade += (1.0 - shade) * lt.w * (1.0 - smoothstep(-blur, blur, sd)) * st.y;
+    if (!gone) {
+      float blur = max(shapeTexel(i, 6).a, 0.5);
+      float sd = shapeField(i, px - vec2(0.0, sh.x)).x;
+      shade += (1.0 - shade) * lt.w * (1.0 - smoothstep(-blur, blur, sd)) * st.y;
+    }
     bool same = fused ? st.x >= 0.5 : st.x < 0.5;
-    if (!same) continue;
+    if (!same || gone) continue;
     float mixI = sh.z;
     float marble = 0.5;
     if (glassNear && mixI > 0.001) marble = marbleAt(px - a.xy, max(a.z, a.w), sh.w);
@@ -350,7 +367,7 @@ void main() {
     float w = fused ? exp(-(di - d) / tau) : (dist[i] <= d + 1e-3 ? 1.0 : 0.0);
     wsum += w;
     vec4 tint = shapeTexel(i, 4);
-    vec3 lab = mix(tint.rgb, shapeTexel(i, 12).rgb, 0.8 * mixI * smoothstep(0.38, 0.72, marble));
+    vec3 lab = mix(tint.rgb, mixed.rgb, 0.8 * mixI * smoothstep(0.38, 0.72, marble));
     mLab += w * lab;
     mChroma += w * length(lab.yz);
     mTintAmount += w * lt.z * (1.0 + uMixBoost * mixI);
@@ -360,6 +377,7 @@ void main() {
     mState += w * vec4(st.y, st.z, st.w, 0.0);
     mLight += w * lt.xy;
     mCenter += w * vec3(a.xy, max(a.z, a.w));
+    mEnter += w * mixed.a;
   }
   float inv = 1.0 / max(wsum, 1e-6);
   mLab *= inv;
@@ -369,14 +387,16 @@ void main() {
   mBand *= inv;
   mState *= inv;
   mCenter *= inv;
+  mEnter *= inv;
   float abLength = length(mLab.yz);
   if (abLength > 1e-5) mLab.yz *= mChroma / abLength;
   vec4 mTint = vec4(oklabToSrgb(mLab), mTintAmount);
   vec2 light = length(mLight) > 1e-4 ? normalize(mLight) : vec2(-0.29, -0.96);
-  float alpha = mState.x;
+  // Goutte qui entre dans la fiole : coupee au bord de la silhouette
+  float alpha = mState.x * mix(1.0, keepOut, clamp(mEnter, 0.0, 1.0));
   float hover = mState.y;
 
-  vec4 layer = groundAt(px);
+  vec4 layer = groundAt(px, inFlask);
   lay(layer, vec3(0.0), shade);
   // Occlusion serree le long du contour (le bord se lit sur le papier), et du pont vers la fiole
   float occlusion = exp(-max(dOwn, 0.0) / uOutlineSpread);
@@ -417,7 +437,7 @@ void main() {
     }
     vec3 seen = acc / max(weight, vec3(1e-4));
     shift = shiftAt(depth, 1.0 / uIor);
-    vec4 groundSeen = groundAt(px - outward * shift);
+    vec4 groundSeen = groundAt(px - outward * shift, inFlask);
     seen = groundSeen.rgb + seen * (1.0 - groundSeen.a);
     float luma = dot(seen, vec3(0.2126, 0.7152, 0.0722));
     seen = max(mix(vec3(luma), seen, uSaturation) * uBrightness, 0.0);
@@ -468,7 +488,7 @@ void main() {
     color = d < 0.0 ? hue(ang) * clamp(length(off) / 30.0, 0.0, 1.0) : base * 0.35;
   } else if (uDebug == 4) {
     // Hauteur (blanc = haut) et ombres sur fond blanc
-    vec4 g = groundAt(px);
+    vec4 g = groundAt(px, inFlask);
     vec3 paper = g.rgb + vec3(1.0) * (1.0 - g.a);
     paper *= 1.0 - shade;
     color = d < 0.0 ? vec3(0.25 + 0.75 * profileHeight(x)) : paper;

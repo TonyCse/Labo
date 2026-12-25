@@ -15,16 +15,18 @@ import { useBizarreTuning } from './tuning';
 // image (`stepPills`, appelé par le pas du défilement : DOM et canvas en phase).
 // Une pastille est posée (elle flotte à sa place : celle de la mise en page, ou là où on l'a lâchée),
 // tenue (elle suit le pointeur), versée (arc jusqu'au col, elle rapetisse et s'efface ; à l'arrivée le
-// liquide prend le mélange, secousse et gerbe), dans la fiole (cachée) ou en sortie (du col à sa place :
-// la fiole vidée). Ressorts à la SwiftUI (réponse, amortissement) intégrés à 240 Hz : position, échelle
+// liquide prend le mélange, secousse et gerbe), dissoute (lâchée dans la fiole ou à son contact : elle finit
+// d'entrer, tombe jusqu'au liquide et s'y dissout, sans repasser par le col), dans la fiole (cachée) ou en
+// sortie (du col à sa place : la fiole vidée). Tenue ou dissoute, la part de la goutte qui recouvre la
+// fiole est dans la fiole : c'est la fiole qui la dessine (pillGlass.ts → BizarreFlask). Ressorts à la SwiftUI (réponse, amortissement) intégrés à 240 Hz : position, échelle
 // à l'appui, gelée (étirement à surface conservée : tenseur qui somme le mouvement, le contact des autres
 // gouttes et celui de la fiole, rebond à l'arrêt). Au contact, les couleurs se mêlent (chacune reçoit
-// celle de l'autre, marbrée, et la garde un temps). Tenue, elle fusionne avec la fiole qu'elle touche ;
-// lâchée en contact (ou au-dessus), versée. Lâchées en chevauchement, elles s'écartent doucement.
+// celle de l'autre, marbrée, et la garde un temps). Tenue, elle fusionne avec la fiole qu'elle touche et
+// y entre ; lâchée en contact ou dedans, dissoute (sans WebGL : versée). Lâchées en chevauchement, elles s'écartent doucement.
 // Clic ou touche sans glisser : versée d'elle-même. Clic sur la fiole qui en contient : vidée
 // (`emptyFlask`), toutes ressortent.
 
-type PillState = 'slot' | 'drag' | 'absorb' | 'in' | 'out';
+type PillState = 'slot' | 'drag' | 'absorb' | 'melt' | 'in' | 'out';
 type Rgb = [number, number, number];
 
 /** Teinte de chaque ingrédient dans le verre (mix(clair, accent), en OKLab). */
@@ -84,6 +86,15 @@ export interface Pill {
   touching: boolean;
   pullX: number;
   pullY: number;
+  /**
+   * Dans la fiole : là où elle la recouvre, la goutte est dessinée par la fiole (tenue, dissoute) ; part
+   * entrée (0 → 1) ; dissolution (0 → 1) ; tombée dans le liquide (ajoutée à la formule).
+   */
+  enter: boolean;
+  inside: number;
+  melt: number;
+  splashed: boolean;
+  added: boolean;
   /** Échelle à l'appui et tenue (ressort). */
   grip: Spring;
   /** Dessin (lu par le canvas) : centre soulevé, échelle, opacité du verre, ombre de couleur (0 → 1). */
@@ -147,6 +158,11 @@ function newPill(id: IngredientId): Pill {
     touching: false,
     pullX: 0,
     pullY: 0,
+    enter: false,
+    inside: 0,
+    melt: 0,
+    splashed: false,
+    added: false,
     grip: { x: 1, v: 0 },
     drawX: 0,
     drawY: 0,
@@ -284,6 +300,33 @@ function startAbsorb(p: Pill) {
   p.t = 0;
 }
 
+/** Lâchée dans la fiole (ou à son contact) : elle finit d'entrer, tombe jusqu'au liquide, s'y dissout. */
+function startMelt(p: Pill) {
+  p.state = 'melt';
+  p.t = 0;
+  p.melt = 0;
+  p.splashed = false;
+  p.added = false;
+}
+
+/**
+ * Tombée dans le liquide : secousse et gerbe ; ajoutée à la formule (le liquide prend le mélange) au cours
+ * de la dissolution (`added`), d'emblée au gel et en mouvement réduit.
+ */
+function splash(p: Pill, still: boolean) {
+  p.splashed = true;
+  p.t = 0;
+  handFocus(p);
+  if (still) addMelted(p);
+  else kickFlask();
+}
+
+function addMelted(p: Pill) {
+  if (p.added) return;
+  p.added = true;
+  addIngredient(p.id);
+}
+
 /** Place choisie : là où on l'a lâchée (gardée dans l'écran), en part de l'écran (suit un redimensionnement). */
 function setHome(p: Pill, x: number, y: number) {
   const { bounds: b, width, height } = pillRuntime;
@@ -311,7 +354,7 @@ export function emptyFlask() {
   let order = 0;
   for (const id of recipe) {
     const p = pillRuntime.pills.find((pill) => pill.id === id);
-    if (!p || p.state !== 'in') continue;
+    if (!p || !(p.state === 'in' || (p.state === 'melt' && p.added))) continue;
     p.state = 'out';
     p.t = reducedMotion ? 0 : -0.09 * order++;
   }
@@ -427,7 +470,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
   touchMax.fill(0);
   partnerW.fill(0);
   for (const c of partner) c.fill(0);
-  const shown = (p: Pill) => p.placed && p.state !== 'in' && p.alpha > 0.01;
+  const shown = (p: Pill) => p.placed && p.state !== 'in' && p.state !== 'melt' && p.alpha > 0.01;
   for (let i = 0; i < n; i++) {
     const a = r.pills[i];
     if (!shown(a)) continue;
@@ -488,6 +531,8 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     // Apparition : elle grossit avec un léger rebond (lié au défilement, réversible)
     let scale = reduced ? 1 : t.pop + (1 - t.pop) * easeOutBack(appear);
     let alpha = appear;
+    // Libellé (DOM) : comme le verre, sauf pendant la dissolution où il part avant (ci-dessous)
+    let domAlpha = -1;
     let ground = 1;
     let suck = 0;
     // Position : ressort vers sa cible (place, pointeur) ; versement et sortie : sur l'arc
@@ -525,6 +570,91 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         }
         break;
       }
+      case 'melt': {
+        ground = 0;
+        alpha = 1;
+        const f = flaskShape;
+        // Gel, mouvement réduit, plus de fiole : dans la fiole d'emblée
+        if (still || !f.on) {
+          if (!p.splashed) splash(p, true);
+          addMelted(p);
+          p.state = 'in';
+          alpha = 0;
+          break;
+        }
+        const rad = (L.size / 2) * p.drawScale;
+        // Cercle où son centre se tient (toute la goutte dans le ballon) ; surface du liquide
+        const inner = Math.max(f.r * flaskRuntime.wall - rad * 1.05, rad * 0.2);
+        const sf = flaskRuntime.surface;
+        const ox = p.x - f.x;
+        const oy = p.y - f.y;
+        const dist = Math.hypot(ox, oy);
+        const keepInside = () => {
+          const cx = p.x - f.x;
+          const cy = p.y - f.y;
+          const l = Math.hypot(cx, cy);
+          if (l <= inner || l < 1e-3) return;
+          p.x = f.x + (cx / l) * inner;
+          p.y = f.y + (cy / l) * inner;
+          // Contre la paroi : elle glisse le long (vitesse sortante retirée)
+          const out = (p.vx * cx + p.vy * cy) / l;
+          if (out > 0) {
+            p.vx -= (out * cx) / l;
+            p.vy -= (out * cy) / l;
+          }
+        };
+        if (!p.splashed) {
+          if (dist > inner * 1.02) {
+            // Elle finit d'entrer (depuis le contact, le col) : vers le cercle intérieur, ressort rapide
+            const k = 1 - Math.exp(-dt / Math.max(d.enterTime, 0.02));
+            const gx = f.x + (ox / Math.max(dist, 1e-3)) * inner;
+            const gy = f.y + (oy / Math.max(dist, 1e-3)) * inner;
+            const nx = p.x + (gx - p.x) * k;
+            const ny = p.y + (gy - p.y) * k;
+            if (dt > 0) {
+              p.vx = (nx - p.x) / dt;
+              p.vy = (ny - p.y) / dt;
+            }
+            p.x = nx;
+            p.y = ny;
+          } else {
+            // Elle tombe (pesanteur), glisse contre la paroi
+            p.vy += Math.max(d.fallGravity, 0) * dt;
+            p.vx *= Math.exp(-2.5 * dt);
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            keepInside();
+          }
+          // Sous la surface (centre un peu dessous) : ajoutée à la formule
+          const above = (p.x - sf.x) * sf.dy - (p.y - sf.y) * sf.dx;
+          if (above < -0.15 * rad) splash(p, false);
+        } else {
+          // Elle s'enfonce en ralentissant et se dissout : grossit, s'efface, volutes de sa couleur
+          p.t += dt;
+          const k = p.t / Math.max(d.meltTime, 0.05);
+          const drag = 1 - Math.exp(-6 * dt);
+          p.vx += (0 - p.vx) * drag;
+          p.vy += (28 - p.vy) * drag;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          keepInside();
+          p.melt = smooth(k);
+          // Le liquide prend sa couleur une fois les volutes parties (elles se voient d'abord)
+          if (k >= 0.4) addMelted(p);
+          scale = 1 + Math.max(d.meltGrow, 0) * p.melt;
+          alpha = 1 - smooth((k - 0.3) / 0.7);
+          // Le libellé se noie d'abord : plus aucune écriture du DOM quand le liquide change de couleur (à 40 %),
+          // sinon elles s'ajoutent à celles du fondu de `--bz-accent` (image sautée sur téléphone)
+          domAlpha = 1 - smooth(k / 0.35);
+          if (k >= 1) {
+            addMelted(p);
+            p.state = 'in';
+            p.melt = 0;
+            alpha = 0;
+          }
+        }
+        break;
+      }
       case 'out': {
         p.t += dt;
         const k = outTime > 0 ? clamp01(p.t / outTime) : 1;
@@ -547,11 +677,22 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     // Fiole : tenue (et au début du versement), elle fusionne avec la silhouette qu'elle touche ; étirée
     // vers elle en approchant, écrasée contre elle, attirée un peu ; en contact, lâchée : versée
     const absorbing = p.state === 'absorb' && (absorbTime <= 0 || p.t / absorbTime < 0.75);
-    const flaskTarget = flaskShape.on && (p.state === 'drag' || absorbing) ? 1 : 0;
+    const entering = p.state === 'melt' && !p.splashed;
+    const flaskTarget = flaskShape.on && (p.state === 'drag' || absorbing || entering) ? 1 : 0;
     if (still) p.flaskFuse = flaskTarget;
     else p.flaskFuse += (flaskTarget - p.flaskFuse) * (1 - Math.exp(-dt / (flaskTarget > p.flaskFuse ? 0.08 : 0.3)));
     p.touching = false;
     p.pullX = p.pullY = 0;
+    // Tenue ou dissoute : là où elle recouvre la fiole, elle est dedans (part entrée : son centre)
+    p.enter = flaskShape.on && (p.state === 'drag' || p.state === 'melt');
+    if (p.enter) {
+      const rad = (L.size / 2) * p.drawScale;
+      flaskDistance(p.x, p.y, field);
+      const share = smooth((0.5 * rad - field[0]) / Math.max(rad, 1));
+      p.inside = p.state === 'melt' ? Math.max(p.inside, share) : share;
+    } else {
+      p.inside = 0;
+    }
     if (p.flaskFuse > 0.001 && flaskShape.on) {
       const rad = (L.size / 2) * p.drawScale;
       flaskDistance(p.x, p.y, field);
@@ -672,7 +813,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     const raise = reduced ? 0 : lift * p.hover.x;
     p.drawX = p.x + p.pullX;
     p.drawY = p.y - raise + p.pullY;
-    p.drawScale = scale * p.grip.x * (1 + 0.06 * p.over.x);
+    p.drawScale = scale * p.grip.x * (1 + 0.06 * p.over.x) * (1 - Math.max(d.insideShrink, 0) * p.inside);
     p.alpha = alpha;
     p.ground = ground;
 
@@ -680,13 +821,18 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     const el = p.el;
     if (!el) return;
     const half = L.size / 2;
-    const hidden = p.state === 'in' || (appear <= 0.001 && p.state !== 'drag');
-    writeStyle(el, 'transform', `translate3d(${(p.drawX - half).toFixed(2)}px, ${(p.drawY - half).toFixed(2)}px, 0) scale(${p.drawScale.toFixed(4)})`);
-    writeStyle(el, 'opacity', alpha.toFixed(3));
+    const sunk = p.state === 'melt' && domAlpha >= 0 && domAlpha <= 0.001;
+    const hidden = p.state === 'in' || sunk || (appear <= 0.001 && p.state !== 'drag');
+    if (!sunk) {
+      writeStyle(el, 'transform', `translate3d(${(p.drawX - half).toFixed(2)}px, ${(p.drawY - half).toFixed(2)}px, 0) scale(${p.drawScale.toFixed(4)})`);
+      writeStyle(el, 'opacity', (domAlpha >= 0 ? domAlpha : alpha).toFixed(3));
+    }
     writeStyle(el, 'visibility', hidden ? 'hidden' : 'visible');
     if (el.dataset.state !== p.state) el.dataset.state = p.state;
     const labelStretch = Math.max(d.labelStretch, 0) * p.stretch;
-    if (p.label) {
+    if (p.label && !sunk) {
+      // Dans la fiole : vu au travers du verre et du liquide
+      writeStyle(p.label, 'opacity', p.inside > 0.001 ? (1 - 0.45 * p.inside).toFixed(3) : '');
       const deg = (p.angle * 180) / Math.PI;
       writeStyle(
         p.label,
@@ -730,8 +876,11 @@ export function attachPills(container: HTMLElement) {
       p.dropOver = false;
       p.skipClick = true;
       cursor().setGrip(null);
-      if (drop && (overFlask(x, y) || overFlask(p.tx, p.ty) || p.touching)) startAbsorb(p);
-      else {
+      if (drop && (overFlask(x, y) || overFlask(p.tx, p.ty) || p.touching || p.inside > 0.2)) {
+        // Déjà dans la fiole (ou à son contact) : elle s'y dissout ; sans WebGL, versée par le col
+        if (flaskRuntime.visible && flaskShape.on) startMelt(p);
+        else startAbsorb(p);
+      } else {
         // Elle reste là où on l'a lâchée (le ressort finit le trajet, la gelée rebondit)
         p.state = 'slot';
         setHome(p, p.tx, p.ty);

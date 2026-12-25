@@ -22,7 +22,7 @@ import { createSceneTarget, sizeSceneTarget } from './sceneTarget';
 const FOCUS_INK = '#0e0e12';
 const DEBUG_VIEWS = 5;
 
-/** Une forme dans la texture de données : 12 texels RGBA (ordre lu par dropletShader). */
+/** Une forme dans la texture de données : `SHAPE_TEXELS` texels RGBA (ordre lu par dropletShader). */
 function packShape(data: Float32Array, i: number) {
   const s = glassLayer.shapes[i];
   let o = i * SHAPE_TEXELS * 4;
@@ -45,7 +45,7 @@ function packShape(data: Float32Array, i: number) {
   put(s.caustic[0], s.caustic[1], s.caustic[2], s.causticAmount);
   put(s.glowX, s.glowY, s.glowW, s.glowH);
   put(s.shadowOffset, s.flask, s.mix, s.seed);
-  put(s.mixColor[0], s.mixColor[1], s.mixColor[2], 0);
+  put(s.mixColor[0], s.mixColor[1], s.mixColor[2], s.enter);
 }
 
 export function GlassLayer() {

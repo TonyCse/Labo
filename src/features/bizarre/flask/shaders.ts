@@ -5,7 +5,11 @@ import { BACKGROUND_GLSL } from '../canvas/backgroundGlsl';
 //   est recalculé là où le regard le rencontre : réduit et décalé dans la partie vide du ballon (comme
 //   la maquette, où les lettres paraissent plus petites), voilé de buée ; le liquide (surface
 //   horizontale du monde) est teint par les trois tons du coloris ; bords du verre (ballon, col,
-//   lèvre) dessinés en profils relevés sur la maquette (filets, liserés, reflets des fenêtres) ;
+//   lèvre) dessinés en profils relevés sur la maquette (filets, liserés, reflets des fenêtres). Les
+//   gouttes de la formule qu'on y fait entrer (pillGlass.ts : `insideDrops`) sont dans la cavité : le
+//   regard qui les traverse est réfracté (même lentille que le calque de verre), elles prennent leur
+//   teinte et leurs reflets, le liquide devant elles, puis la paroi, les bulles et les reflets du verre
+//   passent par-dessus ; en se dissolvant, elles s'effrangent en volutes de leur couleur ;
 // - bulles (FlaskBubbles) ;
 // - surface (mélange prémultiplié, profondeur égale) : reflets du studio (Fresnel).
 // Couleurs en sRGB (mélanges « comme sur la maquette »), écrites telles quelles (canvas `flat`, sans
@@ -135,6 +139,22 @@ uniform float uEdgeDark;
 uniform float uSee;
 uniform float uLens;
 uniform float uLensBlur;
+// Gouttes de la formule dans la fiole (au plus DROPS) : centre et demi-tailles (px), coins (rayon,
+// exposant), gelee (axe, etirement), opacite, dissolution, graine, lumiere (x en C.w, y en T.w), teinte
+// sRGB, couleur des volutes (I) ; lentille (biseau, epaisseur, refraction, indice), reflets (biseau, lisere, oppose, Fresnel),
+// aspect (teinte, liquide devant, largeur du lisere, fusion), F0, saturation, luminosite, volutes
+#define DROPS 3
+uniform float uDropCount;
+uniform vec4 uDropA[DROPS];
+uniform vec4 uDropB[DROPS];
+uniform vec4 uDropC[DROPS];
+uniform vec4 uDropT[DROPS];
+uniform vec4 uDropI[DROPS];
+uniform vec4 uDropLens;
+uniform vec4 uDropShine;
+uniform vec4 uDropLook;
+uniform vec4 uDropMore;
+uniform float uDropTime;
 
 varying vec3 vLocal;
 varying vec3 vNormalView;
@@ -228,6 +248,111 @@ float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// Goutte k : distance signee (px) et direction sortante, comme dropletShader (disque ou capsule a coins
+// en superellipse, etiree de (1 + e) le long de son axe, 1 / (1 + e) en travers)
+vec3 dropField(int k, vec2 px) {
+  vec4 a = uDropA[k];
+  vec4 b = uDropB[k];
+  vec2 p = px - a.xy;
+  float c = cos(b.z);
+  float s = sin(b.z);
+  vec2 l = vec2(c * p.x + s * p.y, -s * p.x + c * p.y);
+  float along = max(1.0 + b.w, 0.3);
+  float across = 1.0 / along;
+  vec2 q = vec2(l.x / along, l.y / across);
+  float r = min(b.x, min(a.z, a.w));
+  vec2 e = abs(q) - (a.zw - r);
+  vec2 sg = vec2(q.x < 0.0 ? -1.0 : 1.0, q.y < 0.0 ? -1.0 : 1.0);
+  float d;
+  vec2 g;
+  if (e.x > 0.0 && e.y > 0.0) {
+    float m = max(e.x, e.y);
+    vec2 en = pow(e / m, vec2(b.y));
+    float len = m * pow(en.x + en.y, 1.0 / b.y);
+    d = len - r;
+    g = pow(e / len, vec2(b.y - 1.0));
+  } else if (e.x > e.y) {
+    d = e.x - r;
+    g = vec2(1.0, 0.0);
+  } else {
+    d = e.y - r;
+    g = vec2(0.0, 1.0);
+  }
+  g *= sg;
+  g = vec2(g.x / along, g.y / across);
+  g = vec2(c * g.x - s * g.y, s * g.x + c * g.y);
+  float gl = length(g);
+  return vec3(d * min(along, across), gl > 1e-6 ? g / gl : vec2(0.0, -1.0));
+}
+
+vec3 dropSmin(vec3 a, vec3 b, float k) {
+  float h = max(k - abs(a.x - b.x), 0.0) / k;
+  float w = a.x < b.x ? 0.5 * h : 1.0 - 0.5 * h;
+  return vec3(min(a.x, b.x) - h * h * k * 0.25, mix(a.yz, b.yz, w));
+}
+
+// Lentille de la goutte (profil squircle du biseau, Snell, sans inversion), comme dropletShader
+float dropProfileH(float x) {
+  float u = 1.0 - x;
+  return pow(max(1.0 - u * u * u * u, 0.0), 0.25);
+}
+
+float dropSlope(float depth) {
+  float u = 1.0 - clamp(depth / uDropLens.x, 0.0, 1.0);
+  float slope = u * u * u * pow(max(1.0 - u * u * u * u, 1e-4), -0.75);
+  return min(uDropLens.y * slope / uDropLens.x, 60.0);
+}
+
+float dropInward(float depth) {
+  if (depth >= uDropLens.x) return 0.0;
+  vec3 nrm = normalize(vec3(dropSlope(depth), 0.0, 1.0));
+  vec3 ray = refract(vec3(0.0, 0.0, -1.0), nrm, 1.0 / uDropLens.w);
+  float z = uDropLens.y * dropProfileH(depth / uDropLens.x);
+  return -ray.x / max(-ray.z, 0.05) * z * uDropLens.z;
+}
+
+float dropShift(float depth) {
+  float reach = depth + dropInward(depth);
+  float span_ = uDropLens.x - depth;
+  if (span_ <= 0.0) return 0.0;
+  for (int j = 1; j <= 6; j++) {
+    float dj = depth + span_ * float(j) / 6.0;
+    reach = min(reach, dj + dropInward(dj));
+  }
+  return reach - depth;
+}
+
+// Volutes de la dissolution (0 -> 1)
+float dropFbm(vec2 p) {
+  return 0.5 + 0.5 * (0.58 * valueNoise(p) + 0.3 * valueNoise(p * 2.03 + 7.1) + 0.12 * valueNoise(p * 4.01 - 3.7));
+}
+
+// Surface de la goutte sur ce qu'on voit au travers (seen) : saturation, teinte (plus dense vers le bord :
+// le regard y traverse plus de gelee), contour sombre serre, reflet de Fresnel, reflets du biseau et
+// lisere cote lumiere, caustique a l'oppose (la goutte concentre la lumiere), effaces en se dissolvant ;
+// dans le liquide, le liquide devant elle
+vec3 dropLook(vec3 seen, float depth, vec2 outward, vec3 tint, vec2 light, float melt, float wet, float aa) {
+  float luma = dot(seen, vec3(0.2126, 0.7152, 0.0722));
+  vec3 c = max(mix(vec3(luma), seen, uDropMore.y) * uDropMore.z, 0.0);
+  float x = clamp(depth / uDropLens.x, 0.0, 1.0);
+  float edge = (1.0 - x) * (1.0 - x);
+  c = mix(c, tint, clamp(uDropLook.x * (0.65 + 1.6 * edge + 0.8 * melt), 0.0, 1.0));
+  c = mix(c, c * tint, 0.35 * edge * (1.0 - melt));
+  vec3 n = normalize(vec3(outward * dropSlope(depth), 1.0));
+  float facing = dot(outward, light);
+  float fresnel = uDropMore.x + (1.0 - uDropMore.x) * pow(1.0 - n.z, 5.0);
+  vec3 env = vec3(mix(0.84, 1.0, 0.5 + 0.5 * facing));
+  c = mix(c, env, clamp(fresnel * uDropShine.w, 0.0, 1.0) * (1.0 - melt));
+  float spec = uDropShine.x * pow(max(facing, 0.0), 2.0) * exp(-pow((x - 0.18) / 0.2, 2.0));
+  float caustic = 0.35 * uDropShine.x * pow(max(-facing, 0.0), 1.5) * exp(-pow((x - 0.55) / 0.25, 2.0));
+  float rimMask = smoothstep(0.0, aa, depth) * (1.0 - smoothstep(uDropLook.z, uDropLook.z + aa, depth));
+  float rim = (uDropShine.y * pow(max(facing, 0.0), 0.7) + uDropShine.z * pow(max(-facing, 0.0), 0.7)) * rimMask;
+  float shade = 0.3 * exp(-max(depth - uDropLook.z, 0.0) / 1.6) * (1.0 - rimMask);
+  c *= 1.0 - shade * (1.0 - melt);
+  c = mix(c, vec3(1.0), clamp(spec + rim + caustic, 0.0, 1.0) * (1.0 - melt));
+  return mix(c, seen, uDropLook.y * wet);
+}
+
 // Teinte du liquide le long de la rampe : profond -> sombre -> moyen -> clair -> presque blanc
 vec3 liquidRamp(float t) {
   vec3 deep = uDark * uDeep;
@@ -251,18 +376,98 @@ void main() {
   // Cavite traversee en ligne droite (paroi fine) : ballon + col, partie sous la surface
   vec3 ro = uCamLocal;
   vec3 rd = normalize(vLocal - uCamLocal);
-  vec2 S = sphereHit(ro, rd, uInnerR);
-  vec2 C = neckHit(ro, rd);
+  // Deplacement lateral du regard par px d'ecran (derivees hors de tout branchement)
+  vec3 ex = dFdx(vLocal);
+  vec3 ey = dFdy(vLocal);
+  ex -= rd * dot(ex, rd);
+  ey -= rd * dot(ey, rd);
+  float dpx = dFdx(px.x);
+  float dpy = dFdy(px.y);
+  vec3 perPxX = abs(dpx) > 1e-6 ? ex / dpx : vec3(0.0);
+  vec3 perPxY = abs(dpy) > 1e-6 ? ey / dpy : vec3(0.0);
+
+  // Gouttes dans la cavite : champ fusionne (minimum lisse), materiaux meles selon la distance ; le regard
+  // qui les traverse est decale (lentille) : tout ce qui est derriere elles (fond, buee, paroi du fond,
+  // liquide) est lu au point vu au travers (roV, pxV) ; la paroi avant reste a sa place
+  vec3 roV = ro;
+  vec2 pxV = px;
+  float dropD = 1e5;
+  vec2 dropOut = vec2(0.0, -1.0);
+  vec3 dropTint = vec3(1.0);
+  vec2 dropLight = vec2(-0.29, -0.96);
+  float dropAlpha = 0.0;
+  float dropMelt = 0.0;
+  vec4 ink = vec4(0.0);
+  if (uDropCount > 0.5) {
+    vec3 f = vec3(1e5, 0.0, -1.0);
+    float k = max(uDropLook.w, 1e-3);
+    float dist[DROPS];
+    for (int i = 0; i < DROPS; i++) {
+      dist[i] = 1e5;
+      if (float(i) >= uDropCount) break;
+      vec3 fi = dropField(i, px);
+      dist[i] = fi.x;
+      f = dropSmin(f, fi, k);
+    }
+    dropD = f.x;
+    dropOut = length(f.yz) > 1e-5 ? normalize(f.yz) : vec2(0.0, -1.0);
+    float wsum = 0.0;
+    vec3 tint = vec3(0.0);
+    vec2 light = vec2(0.0);
+    vec2 look = vec2(0.0);
+    for (int i = 0; i < DROPS; i++) {
+      if (float(i) >= uDropCount) break;
+      float w = exp(-(dist[i] - dropD) / (0.2 * k));
+      vec4 c = uDropC[i];
+      vec4 t = uDropT[i];
+      wsum += w;
+      tint += w * t.rgb;
+      light += w * vec2(c.w, t.w);
+      look += w * c.xy;
+      // Dissolution : volutes de sa couleur autour d'elle, portees de plus en plus loin
+      float radius = max(uDropA[i].z, uDropA[i].w);
+      float reach = radius * (0.35 + 1.4 * c.y);
+      if (c.y > 0.001 && dist[i] < reach * 3.0) {
+        vec2 local = (px - uDropA[i].xy) / max(radius * 0.5, 1.0);
+        vec2 flow = vec2(c.z * 7.3, c.z * 3.1 - uDropTime * 0.35);
+        float n = dropFbm(local + 1.6 * vec2(dropFbm(local + flow), dropFbm(local * 1.3 - flow)));
+        float body = exp(-max(dist[i], 0.0) / reach);
+        float swirl = smoothstep(0.42, 0.78, n + 0.3 * body);
+        float a = uDropMore.w * pow(sin(3.14159265 * min(c.y * 1.15, 1.0)), 0.7) * body * swirl * c.x;
+        a = clamp(a, 0.0, 1.0);
+        ink = vec4(uDropI[i].rgb * a, a) + ink * (1.0 - a);
+      }
+    }
+    float inv = 1.0 / max(wsum, 1e-6);
+    dropTint = tint * inv;
+    dropLight = length(light) > 1e-4 ? normalize(light) : vec2(-0.29, -0.96);
+    dropAlpha = look.x * inv;
+    dropMelt = look.y * inv;
+    if (dropD < 0.0) {
+      float o = dropShift(-dropD) * (1.0 - dropMelt);
+      vec2 off = -dropOut * o;
+      pxV = px + off;
+      roV = ro + perPxX * off.x + perPxY * off.y;
+    }
+  }
+  vec2 qV = (pxV - uBallPx) / uBallRpx;
+  float phiV = degrees(atan(-qV.y, qV.x));
+  if (phiV < 0.0) phiV += 360.0;
+
+  vec2 S = sphereHit(roV, rd, uInnerR);
+  vec2 C = neckHit(roV, rd);
   float cav = span(S) + span(C) - overlapLen(S, C);
-  float s0 = dot(ro, uUpLocal) - uLevel;
+  float s0 = dot(roV, uUpLocal) - uLevel;
   float sd = dot(rd, uUpLocal);
   vec2 SL = belowLevel(S, s0, sd);
   vec2 CL = belowLevel(C, s0, sd);
   float liq = span(SL) + span(CL) - overlapLen(SL, CL);
   float air = max(cav - liq, 0.0);
   bool inBall = span(S) > 0.0;
-  // Distance du regard au centre du ballon (part du rayon exterieur : 1 sur la silhouette)
+  // Distance du regard au centre du ballon (part du rayon exterieur : 1 sur la silhouette) ; au travers
+  // d'une goutte (rhoV) pour ce qui est derriere elle
   float rho = length(cross(ro, rd)) / uOuterR;
+  float rhoV = length(cross(roV, rd)) / uOuterR;
   float wall = uInnerR / uOuterR;
   bool onLip = vLocal.y > uLipY;
   bool onNeck = !onLip && vLocal.y > uNeckBase;
@@ -282,47 +487,60 @@ void main() {
   } else if (inBall) {
     float airShare = smoothstep(0.0, 0.35, air / (2.0 * uInnerR));
     // Buee plus dense en haut du ballon, plus legere pres de la surface
-    float fog = mix(uFogLow, uFog, clamp((-q.y - 0.1) / 0.4, 0.0, 1.0));
-    fog = max(fog, uFogSide * smoothstep(0.42, 0.8, abs(q.x)));
-    col = mix(airView(q, aa, uFogBlur * airShare), uFogColor, fog * airShare);
+    float fog = mix(uFogLow, uFog, clamp((-qV.y - 0.1) / 0.4, 0.0, 1.0));
+    fog = max(fog, uFogSide * smoothstep(0.42, 0.8, abs(qV.x)));
+    col = mix(airView(qV, aa, uFogBlur * airShare), uFogColor, fog * airShare);
     if (!onNeck && !onLip) {
-      float ringW = smoothstep(0.84, 0.9, rho) * (1.0 - smoothstep(wall - 0.006, wall, rho));
-      ringW *= mix(0.6, 1.0, max(sin(radians(phi)), 0.0));
+      float ringW = smoothstep(0.84, 0.9, rhoV) * (1.0 - smoothstep(wall - 0.006, wall, rhoV));
+      ringW *= mix(0.6, 1.0, max(sin(radians(phiV)), 0.0));
       col = mix(col, uRingColor, uRing * ringW * airShare);
       float arcs = max(
-        arc(rho, phi, vec4(108.0, 144.0, 0.895, 0.95), ps),
-        0.85 * arc(rho, phi, vec4(14.0, 58.0, 0.898, 0.936), ps)
+        arc(rhoV, phiV, vec4(108.0, 144.0, 0.895, 0.95), ps),
+        0.85 * arc(rhoV, phiV, vec4(14.0, 58.0, 0.898, 0.936), ps)
       );
       col = mix(col, vec3(1.0), uArcs * arcs * airShare);
     }
   } else {
     // Col : fond assombri (verre epais vu au travers)
-    col = mix(backdrop(px, aa, 1.5), uNeckGray, cav > 0.0 ? uNeckFog : 0.5 * uNeckFog);
+    col = mix(backdrop(pxV, aa, 1.5), uNeckGray, cav > 0.0 ? uNeckFog : 0.5 * uNeckFog);
   }
 
   // Liquide : rampe selon la profondeur sous la surface (le regard est presque horizontal), flancs
   // lumineux, anneau sombre contre la paroi sur les cotes, bleu moyen jusqu'au verre
   if (liq > 0.0) {
-    vec3 pIn = ro + rd * (span(SL) > 0.0 ? SL.x : CL.x);
+    vec3 pIn = roV + rd * (span(SL) > 0.0 ? SL.x : CL.x);
     float depth = -(dot(pIn, uUpLocal) - uLevel) / max(uLevel + uInnerR, 1e-3);
     float t = clamp(depth, 0.0, 1.0);
     vec3 liqCol = liquidRamp(t);
-    float sideW = smoothstep(0.3, 0.8, abs(cos(radians(phi))));
-    float glow = smoothstep(0.8, 0.87, rho) * (1.0 - smoothstep(0.886, 0.9, rho));
+    float sideW = smoothstep(0.3, 0.8, abs(cos(radians(phiV))));
+    float glow = smoothstep(0.8, 0.87, rhoV) * (1.0 - smoothstep(0.886, 0.9, rhoV));
     glow *= smoothstep(0.03, 0.2, t) * sideW * sideW;
-    float core = pulse(rho, 0.865, 0.89, ps) * sideW;
+    float core = pulse(rhoV, 0.865, 0.89, ps) * sideW;
     liqCol = mix(liqCol, mix(uLight, vec3(1.0), uSideWhite * (1.0 + 3.0 * core)), uSide * glow);
-    liqCol = mix(liqCol, uDark * 0.6, uEdgeDark * sideW * pulse(rho, 0.9, 0.927, ps) * smoothstep(0.1, 0.3, t));
-    liqCol = mix(liqCol, mix(uMid, uLight, 0.15 + 0.5 * (1.0 - sideW)), smoothstep(0.925, 0.935, rho));
+    liqCol = mix(liqCol, uDark * 0.6, uEdgeDark * sideW * pulse(rhoV, 0.9, 0.927, ps) * smoothstep(0.1, 0.3, t));
+    liqCol = mix(liqCol, mix(uMid, uLight, 0.15 + 0.5 * (1.0 - sideW)), smoothstep(0.925, 0.935, rhoV));
     if (uSee > 0.0) {
       // Ballon plein : lentille convergente, le fond y parait renverse (champ de uLens rayons autour du
       // centre) ; il assombrit le liquide la ou il est sombre (lettres des mots)
       bool lens = uLens > 0.0;
-      vec2 lensPx = lens ? uBallPx - q * (uLens * uBallRpx) : px;
+      vec2 lensPx = lens ? uBallPx - qV * (uLens * uBallRpx) : pxV;
       vec3 behind = backdrop(lensPx, lens ? aa * uLens : aa, lens ? uLensBlur : 4.0);
       liqCol *= mix(1.0, clamp(luma(behind) / max(luma(uPaper), 1e-3), 0.0, 1.0), uSee);
     }
     col = mix(col, liqCol, liqCover);
+  }
+
+  // Gouttes : leur surface sur ce qu'on voit au travers ; volutes de celles qui se dissolvent (dans le
+  // liquide seulement) ; bord adouci en se dissolvant
+  float dropCover = 0.0;
+  if (uDropCount > 0.5) {
+    float soft = aa + dropMelt * 0.3 * max(uDropA[0].z, 1.0);
+    dropCover = (1.0 - smoothstep(-soft, aa, dropD)) * dropAlpha;
+    if (dropCover > 0.0) {
+      vec3 g = dropLook(col, max(-dropD, 0.0), dropOut, dropTint, dropLight, dropMelt, liqCover, aa);
+      col = mix(col, g, dropCover);
+    }
+    if (ink.a > 0.0) col = mix(col, ink.rgb / ink.a, ink.a * liqCover);
   }
 
   // Col : ses profils prennent le relais du ballon sur le conge
@@ -359,13 +577,18 @@ void main() {
       // leger (meme la ou le regard plonge dans le ballon) ; liquide qui y monte en ballottant : ton
       // moyen eclairci au milieu, sombre contre les bords
       vec2 perpPx = vec2(uNeckPerp.x, -uNeckPerp.y);
-      vec2 npx = px + perpPx * (uNeckRefract * uBallRpx * sN * aN);
+      vec2 npx = pxV + perpPx * (uNeckRefract * uBallRpx * sN * aN);
       vec3 neckCol = mix(backdrop(npx, aa, 1.0), uNeckGray, uNeckFog);
       // (couche mince au fond du col, vue par la tranche : couverte des la moindre epaisseur)
       float neckLiq = smoothstep(0.0, 0.003, span(CL));
       if (neckLiq > 0.0) {
         vec3 inNeck = mix(mix(uMid, uLight, 0.3), mix(uDark, uMid, 0.5), smoothstep(0.1, 0.85, aN));
         neckCol = mix(neckCol, inNeck, neckLiq);
+      }
+      // Goutte dans le col (sous ses reflets et ses filets)
+      if (dropCover > 0.0) {
+        vec3 g = dropLook(neckCol, max(-dropD, 0.0), dropOut, dropTint, dropLight, dropMelt, neckLiq, aa);
+        neckCol = mix(neckCol, g, dropCover);
       }
       neckCol = mix(neckCol, vec3(1.0), uStreaks * clamp(streak, 0.0, 1.0) * (1.0 - 0.5 * neckLiq));
       neckCol = mix(neckCol, mix(uAccent, vec3(1.0), 0.45), 0.6 * uEdgeLine * pulse(aN, 0.68, 0.72, sp));

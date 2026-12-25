@@ -103,6 +103,10 @@ const UNIT_KEYS = new Set([
   'flaskNeck',
   'flaskLip',
   'flaskLipDepth',
+  'insideTint',
+  'submerge',
+  'insideShrink',
+  'ink',
 ]);
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
@@ -136,6 +140,11 @@ const RANGES: Record<string, [number, number]> = {
   mixBoost: [0, 8],
   marbleScale: [0.1, 2],
   flaskFuse: [0, 140],
+  insideShine: [0, 2],
+  enterTime: [0.04, 1],
+  fallGravity: [200, 6000],
+  meltTime: [0.2, 4],
+  meltGrow: [0, 1],
 };
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {

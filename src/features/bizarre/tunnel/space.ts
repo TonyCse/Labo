@@ -1,0 +1,592 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { seededRandom } from '@/lib/math';
+import type { BizarreTuning } from '../config';
+import { pathPoint, type TunnelTuning } from './path';
+import {
+  COMET_FS,
+  COMET_VS,
+  CRAFT_FS,
+  CRAFT_VS,
+  PLANET_FS,
+  PLANET_VS,
+  RING_PLANET_FS,
+  RING_PLANET_VS,
+  ROCK_FS,
+  ROCK_VS,
+  SHELL_FS,
+  SHELL_VS,
+} from './spaceShaders';
+
+// Objets de l'espace qui défilent autour de la caméra du tunnel de la fin (2026-12-25, demandé : « des
+// éléments de l'espace qui passent tout autour de nous au fur et à mesure du scroll ») : géante gazeuse à
+// anneau (elle grandit à droite jusqu'au bout), monde océanique et ses nuages, monde de lave, lune
+// cratérisée, deux satellites, une sonde, une station en anneau aux hublots allumés, un amas d'astéroïdes,
+// une comète au loin. Posés le long de la trajectoire (`pathPoint`, écart en unités dans le repère de la
+// marche : droite, haut), hors des anneaux ; en portrait, écarts horizontaux resserrés, verticaux élargis,
+// tailles réduites. Tout est procédural (shaders `spaceShaders.ts`), rien n'est téléchargé. Solides :
+// mélange normal, écrivent la profondeur (anneaux et poussière du tunnel testés contre elle) ; ordre de
+// rendu après les étoiles et la lumière du bout (ils les cachent), avant les anneaux. Rotations sur une
+// horloge propre (vitesse réglable, intégrée), arrêtées au gel et en mouvement réduit.
+
+export type SpaceTuning = BizarreTuning['space'];
+
+const UP = new THREE.Vector3(0, 1, 0);
+// Planètes, puis leurs halos et l'anneau, puis engins et astéroïdes (fondus par-dessus l'anneau), puis comète
+const ORDER_SOLID = -700;
+const ORDER_GLOW = -650;
+const ORDER_RING = -640;
+const ORDER_SMALL = -600;
+const ORDER_COMET = -590;
+
+type PlanetSpec = {
+  /** 0 géante gazeuse, 1 monde océanique, 2 lune cratérisée, 3 monde de lave. */
+  kind: 0 | 1 | 2 | 3;
+  /** Profondeur sur la trajectoire, écart (droite, haut), rayon (unités). */
+  s: number;
+  x: number;
+  y: number;
+  radius: number;
+  /** Axe penché vers la caméra puis tourné dans le plan de l'écran (°). */
+  tilt: [number, number];
+  /** Rotation propre (rad/s), nuages (rad/s, monde océanique). */
+  spin: number;
+  clouds?: number;
+  colors: [string, string, string];
+  /** Atmosphère : couleur, intensité ; rayon du halo en rayons (0 : sans halo). */
+  atmo: [string, number];
+  shell: number;
+  seed: number;
+  /** Distance (unités) où elle est pleine, où elle n'est pas encore là : elle sort du lointain. */
+  fade: [number, number];
+  ring?: { inner: number; outer: number; opacity: number; a: string; b: string };
+};
+
+// Caméra du tunnel : de -3,5 (début du zoom) à 26 (bas de la page). Un objet d'écart (x, y) sort du cadre
+// (paysage) vers min(|x| / 0,48, |y| / 0,27) unités devant elle : les engins et la lune passent tour à tour,
+// la géante (au fond, en bas à droite) et le monde océanique (en haut à gauche) grandissent jusqu'au bout.
+const PLANETS: PlanetSpec[] = [
+  {
+    kind: 0,
+    s: 62,
+    x: 13,
+    y: -5.5,
+    radius: 5.5,
+    tilt: [22, 28],
+    spin: 0.05,
+    colors: ['#dcc19a', '#b27a55', '#f1e4c9'],
+    atmo: ['#f2d3a6', 0.35],
+    shell: 1.12,
+    seed: 3.7,
+    ring: { inner: 1.3, outer: 2.2, opacity: 0.85, a: '#d8c4a0', b: '#8a735a' },
+    fade: [74, 96],
+  },
+  {
+    kind: 1,
+    s: 46,
+    x: -9,
+    y: 4.4,
+    radius: 2.8,
+    tilt: [18, 20],
+    spin: 0.04,
+    clouds: 0.015,
+    colors: ['#0b2a5c', '#3f6b3a', '#9a8458'],
+    atmo: ['#6fb6ff', 0.9],
+    shell: 1.18,
+    seed: 11.2,
+    fade: [40, 54],
+  },
+  { kind: 3, s: 31, x: 5, y: 3.2, radius: 0.95, tilt: [10, 30], spin: 0.07, colors: ['#1a1210', '#3a2a22', '#ff5a1a'], atmo: ['#ff7a33', 0.4], shell: 1.15, seed: 23.5, fade: [26, 36] },
+  { kind: 2, s: 13, x: -2.8, y: 1.6, radius: 0.45, tilt: [0, 12], spin: 0.03, colors: ['#8d8a84', '#5a5752', '#000000'], atmo: ['#000000', 0], shell: 0, seed: 5.1, fade: [20, 28] },
+];
+
+/** Engins et astéroïdes : pleins à 20 unités, pas encore là à 28. */
+const SMALL_FADE: [number, number] = [20, 28];
+
+type CraftKind = 'satellite' | 'probe' | 'station';
+type CraftSpec = {
+  kind: CraftKind;
+  s: number;
+  x: number;
+  y: number;
+  scale: number;
+  /** Orientation de départ (°, dans le repère de la marche), axe de rotation propre et vitesse (rad/s). */
+  euler: [number, number, number];
+  axis: [number, number, number];
+  speed: number;
+};
+
+const CRAFTS: CraftSpec[] = [
+  { kind: 'satellite', s: 7, x: 2.4, y: -1.2, scale: 0.62, euler: [20, -35, 10], axis: [0.2, 1, 0.1], speed: 0.12 },
+  { kind: 'probe', s: 18, x: -2.6, y: -1.5, scale: 0.75, euler: [-25, 40, -15], axis: [1, 0.3, 0.2], speed: 0.08 },
+  { kind: 'satellite', s: 24, x: 2.8, y: 1.8, scale: 0.6, euler: [-10, 60, 25], axis: [0.3, 0.2, 1], speed: 0.1 },
+  { kind: 'station', s: 33, x: -3.8, y: -2.2, scale: 1, euler: [55, 0, 20], axis: [0, 1, 0], speed: 0.15 },
+];
+
+/** Comète : départ (profondeur, écart), sens de la course (droite, haut, arrière), course, vitesse, queue. */
+const COMET = { s: 46, x: 10, y: 7.5, dir: [-0.78, -0.3, 0.2] as const, travel: 10, speed: 0.11, tail: [0.72, 0.55, -0.2] as const, tailLength: 6, coma: 0.07, width: 0.55 };
+
+/** Parties des engins (attribut `aPart`, lu par `CRAFT_FS`). */
+const FOIL = 0;
+const CELLS = 1;
+const METAL = 2;
+const WHITE = 3;
+const LAMP = 4;
+const HABITAT = 5;
+
+function tag(geometry: THREE.BufferGeometry, part: number | ((index: number) => number)) {
+  const count = geometry.getAttribute('position').count;
+  const parts = new Float32Array(count);
+  for (let i = 0; i < count; i++) parts[i] = typeof part === 'number' ? part : part(i);
+  geometry.setAttribute('aPart', new THREE.BufferAttribute(parts, 1));
+  return geometry;
+}
+
+const transform = new THREE.Matrix4();
+const euler = new THREE.Euler();
+function at(geometry: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
+  return geometry.applyMatrix4(transform.makeRotationFromEuler(euler.set(rx, ry, rz, 'XYZ')).setPosition(x, y, z));
+}
+
+/** Panneau solaire à plat (cellules dessus, dos blanc dessous, tranche en métal). */
+function panel(width: number, depth: number) {
+  // Faces de BoxGeometry dans l'ordre +x, -x, +y, -y, +z, -z (4 sommets chacune)
+  return tag(new THREE.BoxGeometry(width, 0.01, depth), (i) => (i >= 8 && i < 12 ? CELLS : i >= 12 && i < 16 ? WHITE : METAL));
+}
+
+const rod = (radius: number, length: number) => tag(new THREE.CylinderGeometry(radius, radius, length, 8), METAL);
+const lamp = (size: number) => tag(new THREE.BoxGeometry(size, size, size), LAMP);
+
+function merge(parts: THREE.BufferGeometry[]) {
+  const merged = mergeGeometries(parts) ?? parts[0];
+  for (const part of parts) if (part !== merged) part.dispose();
+  return merged;
+}
+
+/** Satellite : corps en feuille d'or, antenne parabolique dessous, deux ailes de panneaux, feux au bout. */
+function createSatellite() {
+  return merge([
+    tag(new THREE.BoxGeometry(0.26, 0.3, 0.26), FOIL),
+    at(tag(new THREE.BoxGeometry(0.18, 0.06, 0.18), METAL), 0, 0.18, 0),
+    at(tag(new THREE.CylinderGeometry(0.14, 0.02, 0.05, 28, 1, true), WHITE), 0, -0.18, 0, Math.PI),
+    at(rod(0.008, 0.12), 0, -0.24, 0),
+    at(rod(0.005, 0.26), 0.08, 0.33, 0.05),
+    at(rod(0.012, 0.16), -0.21, 0, 0, 0, 0, Math.PI / 2),
+    at(rod(0.012, 0.16), 0.21, 0, 0, 0, 0, Math.PI / 2),
+    at(panel(0.5, 0.2), -0.54, 0, 0),
+    at(panel(0.5, 0.2), 0.54, 0, 0),
+    at(lamp(0.03), -0.81, 0, 0),
+    at(lamp(0.03), 0.81, 0, 0),
+  ]);
+}
+
+/** Sonde : corps hexagonal, grande parabole, perche à instruments, générateur, petits panneaux. */
+function createProbe() {
+  return merge([
+    tag(new THREE.CylinderGeometry(0.17, 0.17, 0.2, 6), FOIL),
+    at(tag(new THREE.CylinderGeometry(0.44, 0.05, 0.11, 40, 1, true), WHITE), 0, 0.16, 0),
+    at(tag(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 16), WHITE), 0, 0.105, 0),
+    at(rod(0.01, 0.34), 0, 0.33, 0),
+    at(tag(new THREE.BoxGeometry(0.05, 0.05, 0.05), METAL), 0, 0.5, 0),
+    at(rod(0.007, 0.95), 0.62, -0.02, 0, 0, 0, Math.PI / 2),
+    at(tag(new THREE.BoxGeometry(0.06, 0.04, 0.04), METAL), 1.1, -0.02, 0),
+    at(rod(0.035, 0.24), -0.36, -0.05, 0.08, 0, 0, Math.PI / 2 - 0.3),
+    at(panel(0.2, 0.46), 0, -0.13, 0.4),
+    at(panel(0.2, 0.46), 0, -0.13, -0.4),
+    at(lamp(0.025), 1.14, 0.02, 0),
+  ]);
+}
+
+/** Station : anneau habité (hublots), trois rayons, moyeu, mât et ses panneaux, feux de position. */
+function createStation() {
+  const parts = [
+    at(tag(new THREE.TorusGeometry(1, 0.085, 16, 120), HABITAT), 0, 0, 0, Math.PI / 2),
+    tag(new THREE.CylinderGeometry(0.13, 0.13, 0.42, 20), METAL),
+    at(tag(new THREE.CylinderGeometry(0.09, 0.13, 0.06, 20), WHITE), 0, 0.24, 0),
+    at(tag(new THREE.CylinderGeometry(0.13, 0.09, 0.06, 20), WHITE), 0, -0.24, 0),
+    rod(0.02, 1.3),
+    at(panel(0.62, 0.2), 0.42, 0.62, 0),
+    at(panel(0.62, 0.2), -0.42, 0.62, 0),
+    at(panel(0.62, 0.2), 0.42, -0.62, 0),
+    at(panel(0.62, 0.2), -0.42, -0.62, 0),
+    at(lamp(0.04), -1.09, 0, 0),
+    at(lamp(0.04), 1.09, 0, 0),
+  ];
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2 + 0.5;
+    // Cylindre vertical couché (axe -x) puis tourné autour du moyeu
+    parts.push(at(rod(0.022, 0.8), -Math.cos(a) * 0.52, 0, Math.sin(a) * 0.52, 0, a, Math.PI / 2));
+  }
+  return merge(parts);
+}
+
+/** Repère de la marche à la profondeur `s` : point, droite et haut de l'écran. */
+const ahead = new THREE.Vector3();
+const behind = new THREE.Vector3();
+const tangent = new THREE.Vector3();
+function pathFrame(s: number, t: TunnelTuning, point: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3) {
+  pathPoint(s, t, point);
+  pathPoint(s + 0.05, t, ahead);
+  pathPoint(s - 0.05, t, behind);
+  tangent.subVectors(ahead, behind).normalize();
+  right.crossVectors(tangent, UP).normalize();
+  up.crossVectors(right, tangent).normalize();
+  return tangent;
+}
+
+const basis = new THREE.Matrix4();
+const frameQuat = new THREE.Quaternion();
+const localQuat = new THREE.Quaternion();
+const backward = new THREE.Vector3();
+/** Orientation dans le repère de la marche (droite, haut, arrière) puis rotation locale (°). */
+function frameOrientation(right: THREE.Vector3, up: THREE.Vector3, forward: THREE.Vector3, deg: [number, number, number], target: THREE.Quaternion, order: THREE.EulerOrder = 'XYZ') {
+  basis.makeBasis(right, up, backward.copy(forward).negate());
+  frameQuat.setFromRotationMatrix(basis);
+  const r = THREE.MathUtils.degToRad;
+  localQuat.setFromEuler(euler.set(r(deg[0]), r(deg[1]), r(deg[2]), order));
+  return target.copy(frameQuat).multiply(localQuat);
+}
+
+function shader(vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>, extra: Partial<THREE.ShaderMaterialParameters> = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader,
+    fragmentShader,
+    uniforms,
+    transparent: true,
+    depthWrite: true,
+    depthTest: true,
+    toneMapped: false,
+    ...extra,
+  });
+}
+
+const additive = { depthWrite: false, blending: THREE.AdditiveBlending } as const;
+const rotation = new THREE.Matrix4();
+
+type Planet = {
+  spec: PlanetSpec;
+  group: THREE.Group;
+  body: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  shell: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> | null;
+  ring: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial> | null;
+};
+
+type Craft = { spec: CraftSpec; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; base: THREE.Quaternion; axis: THREE.Vector3 };
+
+export interface SpaceFrame {
+  delta: number;
+  still: boolean;
+  /** Apparition (étoiles allumées), arrivée au bout, teinte de la formule. */
+  reveal: number;
+  arrival: number;
+  formula: THREE.Color;
+}
+
+export class SpaceObjects {
+  readonly group = new THREE.Group();
+  /** Maillages liés pendant le rendu à vide (`TunnelWorld.warm`). */
+  readonly meshes: THREE.Mesh[] = [];
+  private key = '';
+  /** Horloge des rotations (s × `spin`), arrêtée au gel et en mouvement réduit. */
+  private clock = 0;
+  private readonly shared = {
+    uSunDir: { value: new THREE.Vector3(-0.85, 0.35, 0.3).normalize() },
+    uSunColor: { value: new THREE.Color() },
+    uAmbient: { value: new THREE.Color() },
+    uEndPos: { value: new THREE.Vector3() },
+    uEndColor: { value: new THREE.Color() },
+    uReveal: { value: 0 },
+    uTime: { value: 0 },
+  };
+  private readonly smallFade = { value: new THREE.Vector2(...SMALL_FADE) };
+  private readonly sphere = new THREE.SphereGeometry(1, 96, 64);
+  private readonly planets: Planet[] = [];
+  private readonly crafts: Craft[] = [];
+  private readonly craftGeometries: Record<CraftKind, THREE.BufferGeometry>;
+  private readonly rocks: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  private readonly rockShape = new THREE.IcosahedronGeometry(1, 3);
+  private readonly comet: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly cometStart = new THREE.Vector3();
+  private readonly cometDir = new THREE.Vector3();
+  private readonly scratch = { point: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), color: new THREE.Color() };
+
+  constructor() {
+    const s = this.shared;
+    for (const spec of PLANETS) {
+      const group = new THREE.Group();
+      const ringOn = !!spec.ring;
+      const body = new THREE.Mesh(
+        this.sphere,
+        shader(PLANET_VS, PLANET_FS, {
+          ...s,
+          uColA: { value: new THREE.Color(spec.colors[0]) },
+          uColB: { value: new THREE.Color(spec.colors[1]) },
+          uColC: { value: new THREE.Color(spec.colors[2]) },
+          uAtmo: { value: new THREE.Vector4() },
+          uSeed: { value: spec.seed },
+          uCenter: { value: new THREE.Vector3() },
+          uRadius: { value: 1 },
+          uAxis: { value: new THREE.Vector3(0, 1, 0) },
+          uRing: { value: new THREE.Vector4(spec.ring?.inner ?? 1, spec.ring?.outer ?? 2, spec.ring?.opacity ?? 0, ringOn ? 1 : 0) },
+          uCloudTurn: { value: 0 },
+          uRot: { value: new THREE.Matrix3() },
+          uFade: { value: new THREE.Vector2(...spec.fade) },
+        }),
+      );
+      body.material.defines = { KIND: spec.kind };
+      const atmo = new THREE.Color(spec.atmo[0]);
+      body.material.uniforms.uAtmo.value.set(atmo.r, atmo.g, atmo.b, spec.atmo[1]);
+      body.renderOrder = ORDER_SOLID;
+      group.add(body);
+      let shell: Planet['shell'] = null;
+      if (spec.shell > 1) {
+        shell = new THREE.Mesh(
+          this.sphere,
+          shader(
+            SHELL_VS,
+            SHELL_FS,
+            {
+              ...s,
+              uCenter: body.material.uniforms.uCenter,
+              uRadius: body.material.uniforms.uRadius,
+              uOuter: { value: spec.shell },
+              uAtmo: body.material.uniforms.uAtmo,
+              uFade: body.material.uniforms.uFade,
+            },
+            { ...additive, side: THREE.BackSide },
+          ),
+        );
+        shell.scale.setScalar(spec.shell);
+        shell.renderOrder = ORDER_GLOW;
+        group.add(shell);
+      }
+      let ring: Planet['ring'] = null;
+      if (spec.ring) {
+        ring = new THREE.Mesh(
+          new THREE.RingGeometry(spec.ring.inner, spec.ring.outer, 192, 1),
+          shader(
+            RING_PLANET_VS,
+            RING_PLANET_FS,
+            {
+              ...s,
+              uCenter: body.material.uniforms.uCenter,
+              uRadius: body.material.uniforms.uRadius,
+              uAxis: body.material.uniforms.uAxis,
+              uRing: body.material.uniforms.uRing,
+              uRingA: { value: new THREE.Color(spec.ring.a) },
+              uRingB: { value: new THREE.Color(spec.ring.b) },
+              uFade: body.material.uniforms.uFade,
+            },
+            { depthWrite: false, side: THREE.DoubleSide },
+          ),
+        );
+        // Anneau dans le plan de l'équateur (normale = axe de la planète)
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = ORDER_RING;
+        group.add(ring);
+      }
+      this.planets.push({ spec, group, body, shell, ring });
+      this.group.add(group);
+      for (const mesh of [body, shell, ring]) if (mesh) this.meshes.push(mesh);
+    }
+
+    this.craftGeometries = { satellite: createSatellite(), probe: createProbe(), station: createStation() };
+    const craftMaterial = shader(CRAFT_VS, CRAFT_FS, { ...s, uFade: this.smallFade }, { side: THREE.DoubleSide });
+    for (const spec of CRAFTS) {
+      const mesh = new THREE.Mesh(this.craftGeometries[spec.kind], craftMaterial);
+      mesh.renderOrder = ORDER_SMALL;
+      this.crafts.push({ spec, mesh, base: new THREE.Quaternion(), axis: new THREE.Vector3(...spec.axis).normalize() });
+      this.group.add(mesh);
+      this.meshes.push(mesh);
+    }
+
+    this.rocks = new THREE.Mesh(new THREE.InstancedBufferGeometry(), shader(ROCK_VS, ROCK_FS, { ...s, uFade: this.smallFade }));
+    this.rocks.renderOrder = ORDER_SMALL;
+    this.group.add(this.rocks);
+    this.meshes.push(this.rocks);
+
+    // Ruban de la comète : x de -1 (devant la tête) à 1 (bout de la queue), y en travers
+    const along = [-1, 0, 0.04, 0.1, 0.2, 0.35, 0.55, 0.8, 1];
+    const quad: number[] = [];
+    const index: number[] = [];
+    along.forEach((x, i) => {
+      quad.push(x, -1, x, 1);
+      if (i < along.length - 1) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    });
+    const cometGeometry = new THREE.BufferGeometry();
+    cometGeometry.setIndex(index);
+    cometGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(along.length * 2 * 3), 3));
+    cometGeometry.setAttribute('aQuad', new THREE.BufferAttribute(new Float32Array(quad), 2));
+    this.comet = new THREE.Mesh(
+      cometGeometry,
+      shader(
+        COMET_VS,
+        COMET_FS,
+        {
+          ...s,
+          uHead: { value: new THREE.Vector3() },
+          uTail: { value: new THREE.Vector3() },
+          uResolution: { value: new THREE.Vector2(1, 1) },
+          uComa: { value: COMET.coma },
+          uWidth: { value: COMET.width },
+          uCycle: { value: 0 },
+          uFade: { value: new THREE.Vector2(1e4, 2e4) },
+        },
+        { ...additive, side: THREE.DoubleSide },
+      ),
+    );
+    this.comet.renderOrder = ORDER_COMET;
+    this.group.add(this.comet);
+    this.meshes.push(this.comet);
+
+    for (const mesh of this.meshes) mesh.frustumCulled = false;
+  }
+
+  /** Places et astéroïdes pour ce tracé, ce nombre d'astéroïdes et ce format (refaits s'ils changent). */
+  build(t: TunnelTuning, rocks: number, aspect: number, tuning: SpaceTuning) {
+    // Portrait : écarts horizontaux resserrés (champ étroit), verticaux élargis, tailles réduites
+    const portrait = Math.round(THREE.MathUtils.smoothstep(1 - aspect, 0, 0.35) * 20) / 20;
+    const key = JSON.stringify([t.helix, t.twist, t.twistPhase, t.lightAt, rocks, portrait, tuning.scale, tuning.spread]);
+    if (key === this.key) return;
+    this.key = key;
+    const kx = THREE.MathUtils.lerp(1, 0.5, portrait) * tuning.spread;
+    const ky = THREE.MathUtils.lerp(1, 1.2, portrait) * tuning.spread;
+    const ks = THREE.MathUtils.lerp(1, 0.78, portrait) * tuning.scale;
+    const { point, right, up } = this.scratch;
+    const placed: { at: THREE.Vector3; radius: number }[] = [];
+
+    for (const planet of this.planets) {
+      const { spec, group, body } = planet;
+      const forward = pathFrame(spec.s, t, point, right, up);
+      group.position.copy(point).addScaledVector(right, spec.x * kx).addScaledVector(up, spec.y * ky);
+      // Axe penché vers la caméra, puis tourné dans le plan de l'écran
+      frameOrientation(right, up, forward, [spec.tilt[0], 0, spec.tilt[1]], group.quaternion, 'ZYX');
+      const radius = spec.radius * ks;
+      body.scale.setScalar(radius);
+      if (planet.ring) planet.ring.scale.setScalar(radius);
+      if (planet.shell) planet.shell.scale.setScalar(radius * spec.shell);
+      const u = body.material.uniforms;
+      (u.uCenter.value as THREE.Vector3).copy(group.position);
+      u.uRadius.value = radius;
+      (u.uAxis.value as THREE.Vector3).set(0, 1, 0).applyQuaternion(group.quaternion);
+      placed.push({ at: group.position, radius: radius * (spec.ring ? spec.ring.outer : spec.shell || 1) });
+    }
+
+    for (const craft of this.crafts) {
+      const { spec, mesh } = craft;
+      const forward = pathFrame(spec.s, t, point, right, up);
+      mesh.position.copy(point).addScaledVector(right, spec.x * kx).addScaledVector(up, spec.y * ky);
+      frameOrientation(right, up, forward, spec.euler, craft.base);
+      mesh.quaternion.copy(craft.base);
+      mesh.scale.setScalar(spec.scale * ks);
+      placed.push({ at: mesh.position, radius: spec.scale * ks * 1.2 });
+    }
+
+    this.layoutRocks(t, rocks, kx, ky, ks, placed);
+
+    const forward = pathFrame(COMET.s, t, point, right, up);
+    this.cometStart.copy(point).addScaledVector(right, COMET.x * kx).addScaledVector(up, COMET.y * ky);
+    this.cometDir
+      .set(0, 0, 0)
+      .addScaledVector(right, COMET.dir[0])
+      .addScaledVector(up, COMET.dir[1])
+      .addScaledVector(forward, -COMET.dir[2])
+      .normalize();
+    const tail = this.comet.material.uniforms.uTail.value as THREE.Vector3;
+    tail
+      .set(0, 0, 0)
+      .addScaledVector(right, COMET.tail[0])
+      .addScaledVector(up, COMET.tail[1])
+      .addScaledVector(forward, -COMET.tail[2])
+      .normalize()
+      .multiplyScalar(COMET.tailLength * ks);
+    this.comet.material.uniforms.uComa.value = COMET.coma * ks;
+    this.comet.material.uniforms.uWidth.value = COMET.width * ks;
+  }
+
+  /** Amas d'astéroïdes en bas à gauche au milieu du trajet, quelques-uns épars ; jamais sur un autre objet. */
+  private layoutRocks(t: TunnelTuning, count: number, kx: number, ky: number, ks: number, placed: { at: THREE.Vector3; radius: number }[]) {
+    const random = seededRandom(73);
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.setAttribute('position', this.rockShape.getAttribute('position'));
+    const pos = new Float32Array(count * 4);
+    const axis = new Float32Array(count * 4);
+    const shape = new Float32Array(count * 4);
+    const { point, right, up } = this.scratch;
+    const at = new THREE.Vector3();
+    const a = new THREE.Vector3();
+    let n = 0;
+    for (let tries = 0; n < count && tries < count * 20; tries++) {
+      const belt = random() < 0.7;
+      const s = belt ? 18 + random() * 14 : 5 + random() * 40;
+      const angle = belt ? THREE.MathUtils.degToRad(-150 + (random() * 2 - 1) * 38) : random() * Math.PI * 2;
+      const distance = belt ? 2.8 + Math.pow(random(), 0.7) * 4.6 : 3.2 + random() * 6;
+      const size = (0.04 + Math.pow(random(), 3) * 0.3) * ks;
+      pathFrame(s, t, point, right, up);
+      at.copy(point)
+        .addScaledVector(right, Math.cos(angle) * distance * kx)
+        .addScaledVector(up, Math.sin(angle) * distance * ky);
+      if (placed.some((p) => p.at.distanceTo(at) < p.radius + size + 0.4)) continue;
+      a.set(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1).normalize();
+      pos.set([at.x, at.y, at.z, size], n * 4);
+      axis.set([a.x, a.y, a.z, (0.1 + random() * 0.5) * (random() < 0.5 ? -1 : 1)], n * 4);
+      shape.set([1, 0.6 + random() * 0.4, 0.5 + random() * 0.4, random()], n * 4);
+      n++;
+    }
+    geometry.setAttribute('iPos', new THREE.InstancedBufferAttribute(pos, 4));
+    geometry.setAttribute('iAxis', new THREE.InstancedBufferAttribute(axis, 4));
+    geometry.setAttribute('iShape', new THREE.InstancedBufferAttribute(shape, 4));
+    geometry.instanceCount = n;
+    this.rocks.geometry.dispose();
+    this.rocks.geometry = geometry;
+  }
+
+  /** Rotations, comète et lumières de l'image. */
+  update(f: SpaceFrame, t: TunnelTuning, tuning: SpaceTuning, width: number, height: number) {
+    this.group.visible = tuning.objects > 0;
+    if (!this.group.visible) return;
+    const dt = f.still ? 0 : Math.min(f.delta, 1 / 30);
+    this.clock += dt * tuning.spin;
+    const clock = this.clock;
+    const s = this.shared;
+    s.uTime.value = clock;
+    s.uReveal.value = f.reveal * Math.min(tuning.objects, 1);
+    s.uSunColor.value.setRGB(1, 0.95, 0.88).multiplyScalar(tuning.sun);
+    s.uAmbient.value.setRGB(0.1, 0.14, 0.28).multiplyScalar(tuning.ambient);
+    pathPoint(t.lightAt, t, s.uEndPos.value);
+    s.uEndColor.value
+      .setRGB(0.7, 0.82, 1)
+      .lerp(f.formula, 0.5)
+      .multiplyScalar(tuning.rim * (0.6 + 0.6 * f.arrival));
+
+    for (const { spec, group, body } of this.planets) {
+      body.rotation.y = clock * spec.spin;
+      if (spec.clouds) body.material.uniforms.uCloudTurn.value = clock * spec.clouds;
+      // Repère de la planète vers le monde (relief de la lune, calculé dans le repère de la planète)
+      localQuat.copy(group.quaternion).multiply(body.quaternion);
+      (body.material.uniforms.uRot.value as THREE.Matrix3).setFromMatrix4(rotation.makeRotationFromQuaternion(localQuat));
+    }
+    for (const craft of this.crafts) {
+      craft.mesh.quaternion.copy(craft.base).multiply(localQuat.setFromAxisAngle(craft.axis, clock * craft.spec.speed));
+    }
+
+    // Comète : traverse sa course, paraît puis s'efface, recommence (posée au tiers à l'arrêt)
+    const phase = (((0.35 + (clock * COMET.speed) / COMET.travel) % 1) + 1) % 1;
+    const c = this.comet.material.uniforms;
+    (c.uHead.value as THREE.Vector3).copy(this.cometStart).addScaledVector(this.cometDir, (phase - 0.5) * COMET.travel);
+    c.uCycle.value = Math.pow(Math.sin(Math.PI * phase), 0.6) * tuning.comet;
+    (c.uResolution.value as THREE.Vector2).set(width, height);
+  }
+
+  dispose() {
+    this.sphere.dispose();
+    this.rockShape.dispose();
+    for (const geometry of Object.values(this.craftGeometries)) geometry.dispose();
+    const materials = new Set<THREE.Material>();
+    for (const mesh of this.meshes) {
+      materials.add(mesh.material as THREE.Material);
+      if (mesh.geometry !== this.sphere && !Object.values(this.craftGeometries).includes(mesh.geometry)) mesh.geometry.dispose();
+    }
+    for (const material of materials) material.dispose();
+  }
+}

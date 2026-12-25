@@ -24,5 +24,12 @@ export const flaskRuntime = {
   toneReady: false,
   slope: 0,
   slide: 0,
+  /**
+   * Surface du liquide à l'écran (px CSS) : un point de la ligne et sa direction (unitaire, vers la
+   * droite) ; paroi (part du rayon : rayon intérieur du ballon). Lus par les gouttes de la formule qui
+   * tombent dans la fiole.
+   */
+  surface: { x: 0, y: 0, dx: 1, dy: 0 },
+  wall: 0.955,
   drop: { x: 0, y: 0, z: 0, r: 0 },
 };

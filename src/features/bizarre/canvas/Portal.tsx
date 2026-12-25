@@ -59,7 +59,8 @@ export function Portal() {
     const world = new TunnelWorld();
     // Tunnel en HDR linéaire ; bloom : parties vives à demi-résolution, puis flou en mips
     const hdr = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false } as const;
-    const target = new THREE.WebGLRenderTarget(1, 1, hdr);
+    // Profondeur : les objets de l'espace cachent anneaux et poussière
+    const target = new THREE.WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: true });
     const bright = new THREE.WebGLRenderTarget(1, 1, hdr);
     const brightMaterial = new LuminanceMaterial(true);
     const brightQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), brightMaterial);
@@ -142,7 +143,7 @@ export function Portal() {
     const quad = mesh.current;
     if (!quad) return;
     const { world, target, bloom, material } = parts;
-    const { portal: p, tunnel: raw } = useBizarreTuning.getState();
+    const { portal: p, tunnel: raw, space } = useBizarreTuning.getState();
     const bz = useBizarre.getState();
     const q = BZ_QUALITY[bz.quality];
     const W = state.size.width;
@@ -154,7 +155,7 @@ export function Portal() {
     const key = `${W}x${H}`;
     if (framed.current.raw !== raw || framed.current.key !== key) framed.current = { raw, key, tuning: framedTuning(raw, W, H) };
     const t = framed.current.tuning as TunnelTuning;
-    world.build(t, { stars: q.stars, nearStars: q.nearStars, dust: q.dust });
+    world.build(t, { stars: q.stars, nearStars: q.nearStars, dust: q.dust, asteroids: q.asteroids }, W / Math.max(H, 1), space);
     const pr = Math.min(state.viewport.dpr, q.tunnelDpr);
     const rw = Math.max(1, Math.round(W * pr));
     const rh = Math.max(1, Math.round(H * pr));
@@ -236,6 +237,7 @@ export function Portal() {
         formula: parts.formula,
       },
       t,
+      space,
     );
     const previous = gl.getRenderTarget();
     gl.setRenderTarget(target);

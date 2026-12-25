@@ -237,11 +237,12 @@ export const BZ_QUALITY: Record<
     dust: number;
     tunnelDpr: number;
     glassTaps: number;
+    asteroids: number;
   }
 > = {
-  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10 },
-  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6 },
-  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4 },
+  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10, asteroids: 90 },
+  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6, asteroids: 60 },
+  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4, asteroids: 32 },
 };
 
 /** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */
@@ -748,6 +749,23 @@ export const BZ_TUNING = {
     flaskNeck: 0.2,
     flaskLip: 0.31,
     flaskLipDepth: 0.12,
+    /**
+     * Dans la fiole (demandé : tenue dedans, elle y est déjà ; lâchée dedans, elle ne repasse pas par le col) :
+     * la fiole dessine elle-même la part de la goutte qui la recouvre (sous ses reflets, ses bulles et sa
+     * paroi, réfractant ce qu'il y a derrière) : teinte de l'ingrédient (part), part du liquide devant elle,
+     * goutte rétrécie à mesure qu'elle entre (profondeur), reflets (×). Lâchée dedans ou au contact : elle
+     * finit d'entrer (réponse du ressort, s), tombe jusqu'au liquide (px/s²), s'y dissout (s ; grossit de
+     * `meltGrow`, volutes de sa couleur `ink`).
+     */
+    insideTint: 0.3,
+    submerge: 0.16,
+    insideShrink: 0.08,
+    insideShine: 1.2,
+    enterTime: 0.16,
+    fallGravity: 2400,
+    meltTime: 1.3,
+    meltGrow: 0.35,
+    ink: 0.85,
     /** Vue de débogage (D en ?debug) : 0 rendu, 1 distance, 2 normales, 3 déplacement, 4 hauteur et ombre. */
     debugView: 0,
   },
@@ -952,6 +970,21 @@ export const BZ_TUNING = {
     aberrationStart: 0.42,
     grain: 0.034,
     grainRate: 24,
+  },
+  space: {
+    /**
+     * Objets de l'espace du tunnel de la fin (`tunnel/space.ts`, 2026-12-25) : part visible (0 : aucun),
+     * taille, écart à la trajectoire ; lumière : soleil derrière la caméra (clé), ciel (ambiance), contre-jour
+     * de la lumière du bout (teinte de la formule) ; vitesse des rotations ; comète (0 : cachée).
+     */
+    objects: 1,
+    scale: 1,
+    spread: 1,
+    sun: 1.5,
+    ambient: 0.35,
+    rim: 1,
+    spin: 1,
+    comet: 1,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

@@ -3,13 +3,16 @@ import { STAR_FS, STAR_VS, starColor } from '@/components/tunnel/starShader';
 import { seededRandom } from '@/lib/math';
 import { CAMERA } from '../config';
 import { layoutRings, pathPoint, tunnelView, updateTunnelView, type RingLayout, type TunnelTuning } from './path';
+import { SpaceObjects, type SpaceTuning } from './space';
 import { DUST_FS, DUST_VS, LIGHT_FS, LIGHT_VS, RING_FS, RING_VS, SKY_FS, SKY_VS } from './tunnelShaders';
 
 // Scène du tunnel de la fin, hors React et hors de la scène de /bizarre : elle a sa caméra et se rend dans
 // une cible linéaire que le portail pose dans le trou du R (puis sur tout l'écran). Contenu repris du
 // tunnel de l'accueil : ciel bleu nuit et Voie lactée, étoiles lointaines (à l'infini) et proches
 // (parallaxe), anneaux à arcs brillants le long de l'hélice, poussière étirée par la vitesse, lumière du
-// bout. Géométries refaites quand les réglages, le nombre d'étoiles ou le format changent.
+// bout. Géométries refaites quand les réglages, le nombre d'étoiles ou le format changent. Objets de l'espace
+// (`space.ts` : planètes, engins, astéroïdes, comète) dessinés après les étoiles et la lumière du bout ; ils
+// écrivent la profondeur, contre laquelle anneaux et poussière sont testés (la cible a un tampon de profondeur).
 
 const RING_SEGMENTS = 256;
 
@@ -17,6 +20,7 @@ export interface TunnelCounts {
   stars: number;
   nearStars: number;
   dust: number;
+  asteroids: number;
 }
 
 function createRingGeometry(layout: RingLayout) {
@@ -191,6 +195,7 @@ export class TunnelWorld {
   private readonly rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly dust: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly light: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly space = new SpaceObjects();
   private readonly scratch = { normal: new THREE.Vector3(), bulge: new THREE.Vector3(), rot: new THREE.Matrix4(), m3: new THREE.Matrix3() };
 
   constructor() {
@@ -250,8 +255,8 @@ export class TunnelWorld {
           uArcSpeed: { value: 0.05 },
           uDepth: { value: 64 },
         },
-        // Rubans construits face à la caméra : leur sens de parcours dépend du regard
-        { side: THREE.DoubleSide },
+        // Rubans construits face à la caméra : leur sens de parcours dépend du regard ; cachés par les objets
+        { side: THREE.DoubleSide, depthTest: true },
       ),
     );
     this.dust = new THREE.Mesh(
@@ -266,7 +271,7 @@ export class TunnelWorld {
           uWidthPx: { value: 1.4 },
           uIntensity: { value: 0.9 },
         },
-        { side: THREE.DoubleSide },
+        { side: THREE.DoubleSide, depthTest: true },
       ),
     );
     const items: [THREE.Object3D, number][] = [
@@ -282,10 +287,12 @@ export class TunnelWorld {
       object.frustumCulled = false;
       this.scene.add(object);
     }
+    this.scene.add(this.space.group);
   }
 
-  /** Géométries pour ces réglages et ces nombres (refaites seulement s'ils changent). */
-  build(t: TunnelTuning, counts: TunnelCounts) {
+  /** Géométries pour ces réglages, ces nombres et ce format (refaites seulement s'ils changent). */
+  build(t: TunnelTuning, counts: TunnelCounts, aspect: number, space: SpaceTuning) {
+    this.space.build(t, counts.asteroids, aspect, space);
     const key = JSON.stringify([t.helix, t.twist, t.twistPhase, t.firstRing, t.spacing, t.ringRadius, t.lightAt, t.bandTilt, t.bandWidth, t.bandOffset, counts]);
     if (key === this.key) return;
     this.key = key;
@@ -301,7 +308,7 @@ export class TunnelWorld {
   }
 
   /** Avance la caméra et pose les uniforms de l'image. */
-  update(f: TunnelFrame, t: TunnelTuning) {
+  update(f: TunnelFrame, t: TunnelTuning, space: SpaceTuning) {
     const camera = this.camera;
     const dt = Math.min(f.delta, 1 / 30);
     if (!f.still) this.time += dt;
@@ -374,6 +381,8 @@ export class TunnelWorld {
     l.uArrival.value = f.arrival;
     l.uLightRadius.value = t.lightRadius * (w < h ? 0.7 : 1);
     l.uLightIntensity.value = t.lightIntensity;
+
+    this.space.update({ delta: f.delta, still: f.still, reveal: f.stars, arrival: f.arrival, formula: f.formula }, t, space, w, h);
   }
 
   /**
@@ -381,13 +390,14 @@ export class TunnelWorld {
    * sans le coût des pixels. Fait une fois à l'arrivée : le premier vrai rendu (zoom) ne saute pas.
    */
   warm(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
-    const objects = [this.sky, this.far, this.near, this.rings, this.dust, this.light];
-    for (const object of objects) object.geometry.setDrawRange(0, 0);
+    const objects: THREE.Mesh[] = [this.sky, this.rings, this.dust, this.light, ...this.space.meshes];
+    const points = [this.far, this.near];
+    for (const object of [...objects, ...points]) object.geometry.setDrawRange(0, 0);
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(previous);
-    for (const object of objects) object.geometry.setDrawRange(0, Infinity);
+    for (const object of [...objects, ...points]) object.geometry.setDrawRange(0, Infinity);
   }
 
   dispose() {
@@ -395,5 +405,6 @@ export class TunnelWorld {
       object.geometry.dispose();
       object.material.dispose();
     }
+    this.space.dispose();
   }
 }

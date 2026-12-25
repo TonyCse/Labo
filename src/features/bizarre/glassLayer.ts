@@ -43,6 +43,11 @@ export interface GlassShape {
   mixColor: Rgb;
   seed: number;
   flask: number;
+  /**
+   * Dans la fiole (1 : la goutte qu'on tient ou qui s'y dissout) : là où elle recouvre la silhouette de la
+   * fiole, elle n'est pas dessinée ici (la fiole la dessine, sous son verre).
+   */
+  enter: number;
   /** Halo de sa couleur, filet sous le bord bas (couleur, intensité). */
   accent: Rgb;
   halo: number;
@@ -88,6 +93,7 @@ function newShape(): GlassShape {
     mixColor: [1, 0, 0],
     seed: 0,
     flask: 0,
+    enter: 0,
     accent: [1, 1, 1],
     halo: 0,
     band: [1, 1, 1],

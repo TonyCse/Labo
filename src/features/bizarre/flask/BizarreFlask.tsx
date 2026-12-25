@@ -13,6 +13,8 @@ import { colorRuntime } from '../colors';
 import { FLASK_BALL, WORD } from '../config';
 import { heroLayout } from '../layout';
 import { isPartVisible } from '../params';
+import { INSIDE_MAX, writeInsideDrops } from '../pillGlass';
+import { pillRuntime } from '../pills';
 import { composeHeight, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
@@ -42,6 +44,8 @@ const axis = new THREE.Vector3();
 const down = new THREE.Vector3();
 const lipPoint = new THREE.Vector3();
 const surfaceUp = new THREE.Vector3();
+const surfacePoint = new THREE.Vector3();
+const vec4s = () => Array.from({ length: INSIDE_MAX }, () => new THREE.Vector4());
 
 /** Maquette : hauteur des capitales du mot et haut des capitales sous le centre du ballon, en rayons. */
 const REF_CAP = (WORD.box.baseline - WORD.box.capTop) / FLASK_BALL.radius;
@@ -125,6 +129,17 @@ export function BizarreFlask() {
         uSee: { value: 0 },
         uLens: { value: 0 },
         uLensBlur: { value: 0 },
+        uDropCount: { value: 0 },
+        uDropA: { value: vec4s() },
+        uDropB: { value: vec4s() },
+        uDropC: { value: vec4s() },
+        uDropT: { value: vec4s() },
+        uDropI: { value: vec4s() },
+        uDropLens: { value: new THREE.Vector4(30, 44, 1.2, 1.5) },
+        uDropShine: { value: new THREE.Vector4() },
+        uDropLook: { value: new THREE.Vector4() },
+        uDropMore: { value: new THREE.Vector4() },
+        uDropTime: { value: 0 },
       },
       transparent: true,
       blending: THREE.NoBlending,
@@ -171,7 +186,7 @@ export function BizarreFlask() {
   useFrame(({ size }, delta) => {
     const g = group.current;
     if (!g) return;
-    const { flask, flaskGlass: glass, liquid, motion, manifesto, burst } = useBizarreTuning.getState();
+    const { flask, flaskGlass: glass, liquid, motion, manifesto, burst, droplets } = useBizarreTuning.getState();
     const state = useBizarre.getState();
     const width = size.width;
     const height = size.height;
@@ -261,6 +276,14 @@ export function BizarreFlask() {
     (u.uCamLocal.value as THREE.Vector3).copy(camera.position).applyMatrix4(inverse);
     surfaceUp.set(-Math.sin(slope), Math.cos(slope), 0);
     (u.uUpLocal.value as THREE.Vector3).copy(surfaceUp).applyQuaternion(rotation.copy(g.quaternion).invert());
+    // Surface du liquide à l'écran (gouttes de la formule qui y tombent) : point du plan le plus proche du
+    // centre, direction le long de la pente
+    surfacePoint.set(at.x, at.y, 0).addScaledVector(surfaceUp, flask.level * Math.cos(slope) * swollen).project(camera);
+    flaskRuntime.surface.x = ((surfacePoint.x + 1) / 2) * width;
+    flaskRuntime.surface.y = ((1 - surfacePoint.y) / 2) * height;
+    flaskRuntime.surface.dx = Math.cos(slope);
+    flaskRuntime.surface.dy = -Math.sin(slope);
+    flaskRuntime.wall = glass.wall;
     (u.uBallPx.value as THREE.Vector2).set(ballX, ballY);
     u.uBallRpx.value = radiusPx;
     (u.uProj.value as THREE.Matrix4).copy(camera.projectionMatrix);
@@ -342,6 +365,26 @@ export function BizarreFlask() {
     u.uSee.value = Math.max(liquid.see, lens);
     u.uLens.value = lens > 0 ? manifesto.lens : 0;
     u.uLensBlur.value = manifesto.lensBlur;
+
+    // Gouttes de la formule dans la fiole (celle qu'on tient, celles qui s'y dissolvent), état de l'image
+    const drops = writeInsideDrops();
+    u.uDropCount.value = drops.count;
+    for (let i = 0; i < drops.count; i++) {
+      const drop = drops.drops[i];
+      (u.uDropA.value as THREE.Vector4[])[i].set(drop.x, drop.y, drop.hx, drop.hy);
+      (u.uDropB.value as THREE.Vector4[])[i].set(drop.corner, drop.power, drop.angle, drop.stretch);
+      (u.uDropC.value as THREE.Vector4[])[i].set(drop.alpha, drop.melt, drop.seed, drop.lightX);
+      (u.uDropT.value as THREE.Vector4[])[i].set(drop.tint[0], drop.tint[1], drop.tint[2], drop.lightY);
+      (u.uDropI.value as THREE.Vector4[])[i].set(drop.ink[0], drop.ink[1], drop.ink[2], 0);
+    }
+    if (drops.count > 0) {
+      const shine = Math.max(droplets.insideShine, 0);
+      (u.uDropLens.value as THREE.Vector4).set(Math.max(droplets.bevel, 1), droplets.thickness, droplets.refraction, Math.max(droplets.ior, 1.01));
+      (u.uDropShine.value as THREE.Vector4).set(droplets.specular * shine, droplets.rim * shine, droplets.rimOpposite * shine, droplets.reflect * shine);
+      (u.uDropLook.value as THREE.Vector4).set(droplets.insideTint, droplets.submerge, droplets.rimWidth, Math.max(droplets.fuse, 1));
+      (u.uDropMore.value as THREE.Vector4).set(droplets.fresnel, droplets.saturation, droplets.brightness, droplets.ink);
+      u.uDropTime.value = pillRuntime.time;
+    }
 
     const s = shell.uniforms;
     s.uReflect.value = glass.reflect;
