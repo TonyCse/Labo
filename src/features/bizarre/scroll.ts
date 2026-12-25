@@ -17,6 +17,7 @@ import {
   wordShift,
   wordTravel,
 } from './manifesto';
+import { isPillBench } from './params';
 import { stepPills } from './pills';
 import { portalRuntime, portalShape, stepPortal } from './portal';
 import { useBizarre } from './store';
@@ -255,7 +256,9 @@ export function stepScroll(timestamp: number) {
   const lineRise = r.recipe < 1 ? 1 - line : line - 1;
   write(dom.recipeLine, 'opacity', line.toFixed(3));
   write(dom.recipeLine, 'transform', `translate3d(0, ${(lineRise * m.captionRise).toFixed(2)}px, 0)`);
-  stepPills(dt, r.recipe, layout, r.width, compose, burstRuntime.leave);
+  // Banc d'essai (?focus=pastilles) : posées d'emblée, quel que soit le défilement
+  const bench = isPillBench(state.focus);
+  stepPills(dt, bench ? 1 : r.recipe, layout, r.width, compose, bench ? 0 : burstRuntime.leave);
 
   // Fin : alerte de la pression (partie à l'éclatement), puis le mot (repli sans WebGL) et sa légende
   const shape = burstShape(burstRuntime.t, useBizarreTuning.getState().burst.duration);

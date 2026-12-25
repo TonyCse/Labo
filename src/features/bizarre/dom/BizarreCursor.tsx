@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ContextCursor, type CursorContext } from '@/components/ui/ContextCursor';
 import { CURSOR_LABELS, useCursor, type CursorVerb } from '@/store/useCursor';
+import { CURSOR_GRAB_HAND } from '../config';
 import { flaskEmpties } from '../flask/press';
 import { scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
@@ -12,8 +13,9 @@ import { useBizarre } from '../store';
 // « Retourner » quand elle contient des pastilles de la formule (clic : vidée ; ses lettres tombent au
 // fond de la pastille qui bascule) ; « Défiler » après un temps sans geste, en haut de la page seulement
 // (invitation au manifeste ; ses lettres défilent), « Glisser » sur les pastilles (elle glisse, ses
-// lettres traînent), « Verser » au-dessus de la fiole (elle s'incline, ses lettres s'en écoulent). Styles
-// propres à /bizarre (`bizarre.css`, verbe en Megrim).
+// lettres traînent), « Verser » au-dessus de la fiole (elle s'incline, ses lettres s'en écoulent) ; une
+// pastille tenue : main fermée (`CURSOR_GRAB_HAND`, sinon ces deux verbes). Styles propres à /bizarre
+// (`bizarre.css`, verbe en Megrim).
 
 const BIZARRE_CURSOR: CursorContext = {
   sceneVerb: () => (useCursor.getState().target === 'flask' ? (flaskEmpties() ? 'retourner' : 'secouer') : null),
@@ -163,6 +165,14 @@ function CursorWarmup() {
 /** `warm` : copies de chauffe (faux sans WebGL : rien ne les retirerait, `ready` n'arrive jamais). */
 export function BizarreCursor({ warm = true }: { warm?: boolean }) {
   useLetterVerbs();
+  useEffect(() => {
+    if (!CURSOR_GRAB_HAND) return;
+    const html = document.documentElement;
+    html.dataset.bzGrab = 'hand';
+    return () => {
+      delete html.dataset.bzGrab;
+    };
+  }, []);
   return (
     <>
       <ContextCursor context={BIZARRE_CURSOR} />

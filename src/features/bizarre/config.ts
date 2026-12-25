@@ -31,12 +31,22 @@ export const PALETTE: Record<ColorKey, Coloris> = {
 /** Durée d'un changement de coloris (interpolation OKLCH), en secondes. */
 export const COLOR_TRANSITION = 0.7;
 
-/** Éléments isolables par `?focus=` (`page` = tout). */
-export const FOCUS_PARTS = ['fond', 'typo', 'bouton', 'fiole'] as const;
+/**
+ * Éléments isolables par `?focus=` (`page` = tout). `pastilles` : banc d'essai des pastilles de la
+ * formule, posées d'emblée sur l'accueil (seule, avec tout l'accueil derrière ; avec d'autres parties,
+ * sur celles-là seulement).
+ */
+export const FOCUS_PARTS = ['fond', 'typo', 'bouton', 'fiole', 'pastilles'] as const;
 export type FocusPart = (typeof FOCUS_PARTS)[number];
 
 /** Fond de page (maquette : #FEFEFE). */
 export const PAGE_BG = '#FEFEFE';
+
+/**
+ * Curseur pendant qu'on tient une pastille de la formule : main fermée (demandé le 2026-12-25) ; faux :
+ * les verbes animés « Glisser » puis « Verser » au-dessus de la fiole (code gardé, `bizarre.css`).
+ */
+export const CURSOR_GRAB_HAND = true;
 
 /** Caméra de la scène (la fiole est à z = 0). */
 export const CAMERA = { fov: 30, z: 10 } as const;
@@ -212,14 +222,26 @@ export type QualityTier = 'low' | 'medium' | 'high';
  * (PerformanceMonitor), réglable en ?debug. Résolution du canvas (`dpr` : bornes), fluide du curseur ;
  * bulles (part dessinée) dans FlaskBubbles, dispersion coupée en basse qualité (fiole). Tunnel de la fin :
  * étoiles lointaines et proches, grains de poussière, résolution de son rendu (px par px CSS, au plus).
+ * Gouttes de verre de la formule : prises de la dispersion (une lecture de la scène par longueur d'onde).
  */
 export const BZ_QUALITY: Record<
   QualityTier,
-  { dpr: [number, number]; fluid: boolean; sim: number; dye: number; iterations: number; stars: number; nearStars: number; dust: number; tunnelDpr: number }
+  {
+    dpr: [number, number];
+    fluid: boolean;
+    sim: number;
+    dye: number;
+    iterations: number;
+    stars: number;
+    nearStars: number;
+    dust: number;
+    tunnelDpr: number;
+    glassTaps: number;
+  }
 > = {
-  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5 },
-  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25 },
-  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1 },
+  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10 },
+  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6 },
+  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4 },
 };
 
 /** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */
@@ -284,38 +306,12 @@ export const BZ_TUNING = {
     outer: 1,
     see: 0.85,
     seeBlur: 7,
-    /**
-     * Liquid Glass (bouton et pastilles de la formule) : biseau (px), réfraction du fond au bord (px,
-     * positive = loupe), dispersion chromatique (part de la réfraction).
-     */
+    /** Biseau (px), réfraction du fond au bord (px, positive = loupe), dispersion (part de la réfraction). */
     bevel: 18,
     refraction: 16,
     dispersion: 0.14,
-    /**
-     * Verre laiteux : part de blanc, flou du fond vu au travers (px), teinte du coloris (plat, bouts
-     * arrondis), lumière du dessous (le bas du verre blanchit).
-     */
-    frost: 0.55,
-    frostBlur: 2.5,
-    glassColor: '#f9fbff',
-    tint: 0.15,
-    edgeTint: 0.22,
-    bottomLight: 0.42,
-    /** Reflets : filet du bord (intensité, épaisseur px), reflets des biseaux (haut, bas), éclats. */
-    rim: 0.95,
-    rimWidth: 2.4,
+    /** Reflets des biseaux. */
     specular: 0.95,
-    specularLow: 0.85,
-    glint: 0.85,
-    /** Bande saturée sous le bord bas (intensité, épaisseur px), halo du coloris (intensité, portée px). */
-    band: 0.97,
-    bandWidth: 7.5,
-    halo: 0.3,
-    haloSpread: 18,
-    /** Ombre neutre (opacité, flou px, décalage px). */
-    shadow: 0.1,
-    shadowBlur: 16,
-    shadowOffset: 9,
     /** Survol : soulèvement (px), lueur sous le pointeur, reflets renforcés. Appui : écrasement. */
     lift: 2.5,
     hoverGlow: 0.35,
@@ -598,13 +594,17 @@ export const BZ_TUNING = {
   },
   recipe: {
     /**
-     * Pastilles (verre du bouton, rondes), dispersées autour de la fiole : diamètre (px de maquette,
-     * × --s ; portrait : part de la largeur, au plus 10 % de la hauteur), écart minimal à la fiole, à
-     * la consigne et entre elles (px de maquette), corps du texte (au diamètre `size`).
+     * Pastilles (gouttes de verre, `droplets`), dispersées autour de la fiole : diamètre (px de maquette,
+     * × --s, borné à `sizeMin` → `sizeMax` px et à 14 % de la hauteur ; portrait : part de la largeur, au
+     * plus 10 % de la hauteur), écart minimal à la fiole, à la consigne et entre elles (px de maquette ;
+     * jamais moins que la moitié de `droplets.fuse` + 6 : au repos, elles ne fusionnent pas), corps du
+     * texte (au diamètre `size`).
      */
-    size: 104,
-    portraitSize: 0.18,
-    gap: 18,
+    size: 100,
+    sizeMin: 96,
+    sizeMax: 104,
+    portraitSize: 0.205,
+    gap: 30,
     font: 23,
     /**
      * Apparition : montée (px), échelle de départ (puis léger rebond), échelonnement (part de la
@@ -615,22 +615,21 @@ export const BZ_TUNING = {
     stagger: 0.12,
     float: 5,
     floatPeriod: 4.6,
-    /**
-     * Glisser : agrandie quand on la tient, retour à sa place (ressort : raideur, amortissement) ;
-     * versement (durée en s, échelle à l'arrivée dans le col).
-     */
-    grab: 1.1,
-    returnStiffness: 150,
-    returnDamping: 16,
+    /** Versement (durée en s, échelle à l'arrivée dans le col). */
     absorb: 0.6,
     absorbScale: 0.14,
-    /** Verre : biseau (part du rayon), halo (× celui du bouton), filet coloré sous le bord bas (intensité, px). */
-    bevel: 0.38,
-    halo: 0.25,
+    /**
+     * Autour du verre : halo de sa couleur (intensité, portée px ; ravivé au-dessus de la fiole), filet
+     * coloré sous le bord bas (intensité, px).
+     */
+    halo: 0.075,
+    haloSpread: 18,
     band: 0.3,
     bandWidth: 1.6,
-    /** Ombre neutre (× celle du bouton). */
-    shadow: 0.35,
+    /** Ombre neutre (opacité ; flou et décalage en part du rayon). */
+    shadow: 0.035,
+    shadowBlur: 0.3,
+    shadowOffset: 0.16,
     /**
      * Ombre de couleur posée sous la pastille (comme le sol de la fiole) : lueur gaussienne
      * mix(ton moyen, ton clair) (intensité, part du clair), cœur de contact du ton sombre, caustique
@@ -645,6 +644,81 @@ export const BZ_TUNING = {
     glowWidth: 1.05,
     glowHeight: 0.26,
     heldShadow: 16,
+  },
+  droplets: {
+    /**
+     * Pastilles en gouttes de Liquid Glass (calque `canvas/glassLayer`) : disque (rayon = demi-taille) ou
+     * capsule (`capsule` : largeur × `capsuleWidth`, coins en superellipse d'exposant `superellipse`) ;
+     * fusion entre gouttes (px : rayon du minimum lisse, pont de verre continu).
+     */
+    capsule: false,
+    capsuleWidth: 1.6,
+    superellipse: 3.25,
+    fuse: 40,
+    /**
+     * Lentille : indice, épaisseur (px), biseau (px, profil squircle), dalle de base (px), réfraction (×),
+     * sans inversion (0 → 1 : l'image ne se retourne pas au bord, elle s'étire le long du contour).
+     */
+    ior: 1.5,
+    thickness: 44,
+    bevel: 30,
+    slab: 0,
+    refraction: 1.2,
+    noInvert: 1,
+    /**
+     * Dispersion (écart d'indice du rouge au violet ; prises : `BZ_QUALITY.glassTaps`), flou (px),
+     * saturation et luminosité du fond vu au travers, teinte de l'ingrédient (part).
+     */
+    dispersion: 0.06,
+    blur: 0.5,
+    saturation: 1.35,
+    brightness: 1.04,
+    tint: 0.1,
+    /**
+     * Lumière (part qui suit le pointeur ; sinon en haut à gauche) : liseré spéculaire (px, intensité
+     * côté lumière, à l'opposé), reflets du biseau, reflet du bord (Fresnel : F0, part), lueur au survol.
+     */
+    lightFollow: 0.85,
+    rimWidth: 1.3,
+    rim: 0.9,
+    rimOpposite: 0.4,
+    specular: 0.35,
+    fresnel: 0.04,
+    reflect: 0.6,
+    hoverRim: 0.5,
+    /**
+     * Occlusion serrée tout autour du contour (comme la démo : le bord se lit sur le papier blanc) :
+     * assombrissement au contact, décroissance (px).
+     */
+    outline: 0.1,
+    outlineSpread: 2.2,
+    /**
+     * Ressorts (réponse en s, amortissement ; intégrés à 240 Hz) : position (suit le pointeur), échelle
+     * à l'appui et quand on la tient (× `press`), gelée (amplitude de l'étirement).
+     */
+    followResponse: 0.2,
+    followDamping: 0.7,
+    press: 1.1,
+    pressResponse: 0.3,
+    pressDamping: 0.55,
+    jellyResponse: 0.34,
+    jellyDamping: 0.46,
+    /**
+     * Gelée : vitesse du plein étirement (px/s), étirement maximal (part, à surface conservée), lissage
+     * de la vitesse et de sa direction (s), part de l'étirement prise par le libellé, étirement ajouté
+     * vers le col quand elle y est aspirée.
+     */
+    jellySpeed: 2800,
+    jellyMax: 0.28,
+    velocityLag: 0.06,
+    angleLag: 0.045,
+    labelStretch: 0.3,
+    suck: 0.18,
+    /** Lâchées en chevauchement : écart gardé entre deux pastilles (px), vitesse de la répulsion (1/s). */
+    repelGap: 24,
+    repel: 7,
+    /** Vue de débogage (D en ?debug) : 0 rendu, 1 distance, 2 normales, 3 déplacement, 4 hauteur et ombre. */
+    debugView: 0,
   },
   burst: {
     /**

@@ -1,13 +1,14 @@
+import { isPillBench } from '../params';
 import { emptyFlask } from '../pills';
 import { nextColor, RECIPE_STAGE, useBizarre } from '../store';
 import { kickFlask } from './motion';
 
 // Action de la fiole (sans three : partagée par le pointeur du canvas et le bouton clavier du DOM).
 
-/** La fiole se vide au clic : formule affichée et au moins une pastille dedans. */
+/** La fiole se vide au clic : formule affichée (ou banc d'essai des pastilles) et au moins une pastille dedans. */
 export function flaskEmpties() {
-  const { word, recipe } = useBizarre.getState();
-  return word === RECIPE_STAGE && recipe.length > 0;
+  const { word, recipe, focus } = useBizarre.getState();
+  return (word === RECIPE_STAGE || isPillBench(focus)) && recipe.length > 0;
 }
 
 /**

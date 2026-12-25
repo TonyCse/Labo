@@ -111,6 +111,8 @@ export interface PillLayout {
   font: number;
   /** Centres des pastilles à leur place (ordre de INGREDIENTS). */
   slots: { x: number; y: number }[];
+  /** Zone où une pastille peut être posée (centres, px) : dans l'écran, sous l'en-tête. */
+  bounds: { left: number; right: number; top: number; bottom: number };
 }
 
 /**
@@ -168,15 +170,19 @@ export function pillLayout(
   height: number,
   count: number,
   r: BizarreTuning['recipe'],
+  fuse = 0,
 ): PillLayout {
   const sx = width / REF.width;
   const sy = height / REF.height;
   const s = Math.min(sx, sy);
   const { x: cx, y: cy, radius: R } = layout.flask;
-  const size = layout.portrait ? Math.max(56, Math.min(r.portraitSize * width, 0.1 * height, 110)) : Math.max(64, r.size * s);
+  const size = layout.portrait
+    ? Math.max(56, Math.min(r.portraitSize * width, 0.1 * height, 110))
+    : Math.max(56, Math.min(Math.max(r.size * s, r.sizeMin), r.sizeMax, 0.14 * height));
   const font = Math.max(16, (size * r.font) / r.size);
   const half = size / 2;
-  const gap = Math.max(10, r.gap * s);
+  // Au repos, deux gouttes ne fusionnent pas (pont dès que l'écart passe sous la moitié de la fusion)
+  const gap = Math.max(fuse / 2 + 6, r.gap * s);
 
   const slots: Point[] = [];
   for (let i = 0; i < count; i++) {
@@ -237,5 +243,5 @@ export function pillLayout(
       pt.y = Math.min(Math.max(pt.y, minY), Math.max(minY, maxY));
     }
   }
-  return { size, font, slots };
+  return { size, font, slots, bounds: { left: half + 12, right: width - half - 12, top: minY, bottom: Math.max(minY, maxY) } };
 }

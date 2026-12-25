@@ -46,9 +46,17 @@ export function paramsToSearch(p: BizarreParams): string {
   return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
 
-/** Élément visible selon le focus. */
+/** Banc d'essai des pastilles (`?focus=pastilles`, seule ou avec d'autres parties). */
+export function isPillBench(focus: readonly FocusPart[] | null): boolean {
+  return focus !== null && focus.includes('pastilles');
+}
+
+/**
+ * Élément visible selon le focus. `pastilles` seule : tout l'accueil derrière les pastilles (la
+ * réfraction de la vraie scène) ; avec d'autres parties, celles-là seulement.
+ */
 export function isPartVisible(focus: readonly FocusPart[] | null, part: FocusPart): boolean {
-  return focus === null || focus.includes(part);
+  return focus === null || focus.includes(part) || (focus.length === 1 && focus[0] === 'pastilles');
 }
 
 /**

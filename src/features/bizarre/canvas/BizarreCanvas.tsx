@@ -14,12 +14,13 @@ import { BizarreWords } from './BizarreWords';
 import { BurstScene } from './BurstScene';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
-import { GlassPills } from './GlassPills';
+import { GlassLayer } from './glassLayer/GlassLayer';
 import { Portal } from './Portal';
 import { ReadyStage, SceneReady } from './SceneReady';
 
 // Canvas unique de /bizarre (fixe, sous le DOM). `flat` : pas de tone mapping, le blanc #FEFEFE et
-// le noir du mot sortent exacts.
+// le noir du mot sortent exacts. Le rendu passe par GlassLayer (priorité 1) : la scène droit à l'écran,
+// ou, quand des gouttes de verre la réfractent (formule), dans une cible puis à l'écran avec le verre.
 
 /**
  * Images trop lentes (plus de 3 mesures sur 4 sous 40 i/s, sur 2,5 s) : qualité baissée d'un cran,
@@ -50,7 +51,6 @@ export default function BizarreCanvas() {
           <DotField />
           <GlassButton />
           <BizarreWords />
-          <GlassPills />
           <FlaskGround />
           <BurstScene />
           <Portal />
@@ -60,6 +60,7 @@ export default function BizarreCanvas() {
             <SceneReady />
           </Suspense>
         </ReadyStage>
+        <GlassLayer />
       </Canvas>
     </div>
   );

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { colorwaySpec, mixSpec, type ColorSpec } from './colors';
-import { COLOR_ORDER, MANIFESTO_WORDS, type ColorKey, type IngredientId, type QualityTier } from './config';
+import { COLOR_ORDER, MANIFESTO_WORDS, type ColorKey, type FocusPart, type IngredientId, type QualityTier } from './config';
 import { DEFAULT_PARAMS, paramsToSearch, writeRootDataset, type BizarreParams } from './params';
 
 // État de /bizarre (zustand, sans three) : paramètres de la planche, coloris affiché, réglages de
@@ -54,8 +54,15 @@ export const useBizarre = create<BizarreState>()(() => ({
  * manifeste, sinon celui de l'accueil (`current`). Mémorisée : même état, même objet.
  */
 let shown: { key: string; spec: ColorSpec } | null = null;
-export function displaySpec(s: { current: ColorKey; word: number; recipe: readonly IngredientId[] }): ColorSpec {
-  const word = s.word >= RECIPE_STAGE ? null : s.word > 0 ? MANIFESTO_WORDS[s.word - 1]?.color : s.current;
+export function displaySpec(s: {
+  current: ColorKey;
+  word: number;
+  recipe: readonly IngredientId[];
+  focus?: readonly FocusPart[] | null;
+}): ColorSpec {
+  // Banc d'essai des pastilles : le mélange dès qu'une pastille est versée
+  const bench = s.focus?.includes('pastilles') && s.recipe.length > 0;
+  const word = s.word >= RECIPE_STAGE || bench ? null : s.word > 0 ? MANIFESTO_WORDS[s.word - 1]?.color : s.current;
   const key = word ?? `mix:${s.recipe.join('+')}`;
   if (shown?.key !== key) shown = { key, spec: word ? colorwaySpec(word) : mixSpec(s.recipe) };
   return shown.spec;

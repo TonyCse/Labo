@@ -88,6 +88,12 @@ const UNIT_KEYS = new Set([
   'hold',
   'heroStart',
   'maxWidth',
+  'noInvert',
+  'lightFollow',
+  'rimOpposite',
+  'labelStretch',
+  'fresnel',
+  'blur',
 ]);
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
@@ -107,6 +113,14 @@ const RANGES: Record<string, [number, number]> = {
   hoverRight: [0, 80],
   pivot: [-0.5, 1],
   sloshMax: [0, 45],
+  debugView: [0, 4],
+  superellipse: [2, 6],
+  capsuleWidth: [1, 3],
+  jellyMax: [0, 0.6],
+  suck: [0, 0.6],
+  dispersion: [0, 0.3],
+  ior: [1, 2.4],
+  press: [0.9, 1.4],
 };
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {

@@ -7,7 +7,7 @@ import { applyParams, useBizarre } from '../store';
 
 // ?debug : petit panneau de la planche (focus, coloris, overlay, gel) et lien partageable.
 
-const PART_LABELS: Record<FocusPart, string> = { fond: 'Fond', typo: 'Typo', bouton: 'Bouton', fiole: 'Fiole' };
+const PART_LABELS: Record<FocusPart, string> = { fond: 'Fond', typo: 'Typo', bouton: 'Bouton', fiole: 'Fiole', pastilles: 'Pastilles' };
 
 export function ControlPanel() {
   const focus = useBizarre((s) => s.focus);

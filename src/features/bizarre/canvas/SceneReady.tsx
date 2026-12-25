@@ -1,7 +1,7 @@
 'use client';
 
 import { useThree } from '@react-three/fiber';
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type * as THREE from 'three';
 import { useBizarre } from '../store';
 
@@ -48,15 +48,16 @@ export function ReadyStage({ children }: { children: ReactNode }) {
 
 /**
  * Monté avec la fiole : compile toute la scène en parallèle, puis la montre. La compilation part une
- * image après le montage : en développement, StrictMode libère puis recrée les matériaux juste après
- * l'effet.
+ * image après le montage, d'un effet passif : en développement, StrictMode libère les matériaux (fiole)
+ * en rejouant les effets passifs ; parti d'un effet de mise en page, l'image pouvait passer avant ce
+ * rejeu, et la compilation interrogeait des programmes supprimés (« Program object expected »).
  */
 export function SceneReady() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (useBizarre.getState().ready) return;
     let cancelled = false;
     let frame = requestAnimationFrame(() => {

@@ -469,10 +469,12 @@ html[data-bz-glass][data-bz-ready] .bz-explore::before {
     visibility 0s 0.7s;
 }
 
-/* Focus (?focus=) : seuls les éléments demandés restent visibles */
-html[data-bz-focus]:not([data-bz-focus~="typo"]) [data-bz-part="typo"],
-html[data-bz-focus]:not([data-bz-focus~="bouton"]) [data-bz-part="bouton"],
-html[data-bz-focus]:not([data-bz-focus~="fiole"]) [data-bz-part="fiole"] {
+/* Focus (?focus=) : seuls les éléments demandés restent visibles ; `pastilles` seule (banc d'essai des
+   pastilles) : tout l'accueil derrière elles */
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="typo"]) [data-bz-part="typo"],
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="bouton"]) [data-bz-part="bouton"],
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="fiole"]) [data-bz-part="fiole"],
+html[data-bz-focus]:not([data-bz-focus~="pastilles"]) [data-bz-part="pastilles"] {
   visibility: hidden;
 }
 
@@ -850,9 +852,12 @@ html[data-bz-night] .bz-header {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Interlettrage compensé à droite : le mot reste centré */
+/* Interlettrage compensé à droite : le mot reste centré. Il prend une part de la gelée de la goutte
+   (transform écrit par pills.ts). */
 .bz-pill__label {
   padding-left: 0.1em;
+  transform-origin: 50% 50%;
+  will-change: transform;
 }
 
 .bz-pill[data-state="drag"] {
@@ -1112,6 +1117,57 @@ html[data-bz-nogl] .bz-flask-key {
 /* Verbes sans icône (demandé) : la pastille se mesure sur le texte seul (ContextCursor) */
 .lab-cursor__icon {
   display: none;
+}
+
+/* Pastille de la formule tenue (`CURSOR_GRAB_HAND`, html[data-bz-grab="hand"]) : main fermée à la place
+   du verbe, dans une lentille ronde qui se resserre en la saisissant. Les verbes animés « Glisser » puis
+   « Verser » (plus bas) restent : sans l'attribut, ils reviennent. */
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__pill {
+  width: 46px !important;
+  height: 46px !important;
+  animation: bz-hand-grip 0.34s cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__verb {
+  display: none;
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__icon {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  color: var(--bz-ink);
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__icon svg {
+  display: none;
+  grid-area: 1 / 1;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  stroke-width: 2;
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__icon svg[data-icon="saisir"] {
+  display: block;
+}
+
+@keyframes bz-hand-grip {
+  0% {
+    transform: scale(1.12);
+  }
+  55% {
+    transform: scale(0.9);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"] .lab-cursor__pill {
+    animation: none;
+  }
 }
 
 /* « Secouer » : la pastille entière se secoue (comme l'ancienne icône en vague), puis un temps de repos */

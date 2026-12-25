@@ -6,10 +6,10 @@ import { attachPills } from '../pills';
 import { useBizarre } from '../store';
 
 // Formule, après le manifeste : consigne à la place des légendes, pastilles (vrais boutons) dispersées
-// autour de la fiole. Placées, glissées et versées par `pills.ts` ; leur verre est dessiné dans le
-// canvas (canvas/GlassPills). Une pastille versée disparaît (sa place reste vide) ; un clic sur la
-// fiole la vide et toutes reprennent leur place. React ne rend que l'état versé (aria-pressed,
-// annonce) : rien par image.
+// autour de la fiole. Placées, glissées et versées par `pills.ts` ; leur verre (gouttes de Liquid Glass
+// qui fusionnent) est dessiné dans le canvas (canvas/glassLayer). Une pastille versée disparaît ; un
+// clic sur la fiole la vide et toutes reprennent leur place. React ne rend que l'état versé
+// (aria-pressed, annonce) : rien par image.
 
 export function Recipe() {
   const root = useRef<HTMLElement>(null);
@@ -27,7 +27,7 @@ export function Recipe() {
         <span className="bz-word__dot" aria-hidden="true" />
         Glissez les pastilles dans la fiole.
       </p>
-      <div className="bz-pills" data-bz-part="bouton">
+      <div className="bz-pills" data-bz-part="pastilles">
         {INGREDIENTS.map((item) => {
           const poured = recipe.includes(item.id);
           return (
@@ -38,7 +38,7 @@ export function Recipe() {
               data-bz-pill={item.id}
               data-cursor={poured ? undefined : 'glisser'}
               aria-pressed={poured}
-              aria-label={`${item.label} (${item.name})`}
+              aria-label={`Ajouter ${item.label} à la recette`}
               aria-describedby="bz-recipe-help"
               style={{ '--pill-accent': item.tones.accent } as CSSProperties}
             >
