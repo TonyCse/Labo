@@ -182,34 +182,57 @@ html[data-bz-ready] .bz-canvas {
   background: var(--bz-accent);
 }
 
-/* Repère vertical : + (y 324), EXPE. (capitales 355), 001 (375), + (407), + (435), filet (466 → 583) */
+/* Repère vertical : la timeline du manifeste (dom/Hero ; `--step` écrite par scroll.ts, `--last` : dernière
+   étape). Étape 0, maquette : + (y 324), EXPE. (capitales 355), 001 (375), + (407), + (435), filet
+   (466 → 583). Croix i à 28 px de la précédente, 55 de plus sous celle dont le nom est déroulé ; croix
+   visibles jusqu'à deux après l'étape en cours (les suivantes sortent du haut du filet) ; nom de l'étape
+   sous sa croix, rétracté vers elle quand on passe à la suivante. Le repère monte d'un cran (28 px) par
+   étape : la croix en cours et son nom restent à la place d'EXPE. 001 (au-dessus des mots du manifeste),
+   les croix passées s'empilent au-dessus, le filet raccourcit. Au-delà du dernier mot (formule), il
+   s'efface. Transitions seulement une fois en place (`.is-live`). */
 .bz-mark {
+  --at: min(var(--step), var(--last));
+  --ease-mark: cubic-bezier(0.65, 0, 0.3, 1);
   position: absolute;
   left: calc(50 * var(--sx));
-  top: calc(324 * var(--sy));
+  top: calc((324 - 28 * var(--at)) * var(--sy));
   font-family: var(--megrim);
   font-size: max(16px, calc(24.3 * var(--s)));
   line-height: 1;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+  opacity: calc(1 - clamp(0, var(--step) - var(--last), 1));
 }
 
 .bz-mark__label {
-  margin: 0;
-}
-
-.bz-mark__label > span[aria-hidden] {
+  /* Déroulé (1) sur son étape, rétracté (0) ailleurs */
+  --d: calc(var(--step) - var(--i));
+  --open: calc(1 - min(1, var(--d) * var(--d)));
   position: absolute;
   left: 0;
+  /* Une ligne : centrée dans la place des deux lignes d'EXPE. 001 */
+  top: calc((28 * var(--i) + 41) * var(--sy) - var(--cap));
+  margin: 0;
+  white-space: nowrap;
+  /* Rogné par le bas (marges pour les accents, la largeur jamais) */
+  clip-path: inset(-0.4em -100vw calc((1 - var(--open)) * (100% + 0.8em) - 0.4em) -0.5em);
+  transform: translateY(calc((var(--open) - 1) * 0.35em));
+}
+
+.bz-mark__label--expe {
+  top: calc(31 * var(--sy) - var(--cap));
+  height: calc(20 * var(--sy) + 1em);
+}
+
+.bz-mark__label--expe > span[aria-hidden] {
+  position: absolute;
+  left: 0;
+  top: 0;
   white-space: nowrap;
 }
 
-.bz-mark__label > span[aria-hidden]:nth-of-type(2) {
-  top: calc(31 * var(--sy) - var(--cap));
-}
-
-.bz-mark__label > span[aria-hidden]:nth-of-type(3) {
-  top: calc(51 * var(--sy) - var(--cap));
+.bz-mark__label--expe > span[aria-hidden]:nth-of-type(3) {
+  top: calc(20 * var(--sy));
 }
 
 .bz-cross {
@@ -236,25 +259,55 @@ html[data-bz-ready] .bz-canvas {
   width: max(1.5px, calc(2.6 * var(--s)));
 }
 
-.bz-mark__cross1 {
-  top: 0;
-}
-
-.bz-mark__cross2 {
-  top: calc(83 * var(--sy));
-}
-
-.bz-mark__cross3 {
-  top: calc(111 * var(--sy));
+.bz-mark__cross {
+  /* Visible jusqu'à deux étapes après celle en cours ; sinon dans le filet, à plat */
+  --show: clamp(0, var(--at) + 3 - var(--i), 1);
+  top: calc((28 * var(--i) + 55 * clamp(0, var(--i) - var(--at), 1)) * var(--sy));
+  transform: scale(var(--show)) rotate(calc((1 - var(--show)) * -90deg));
 }
 
 .bz-mark__rule {
+  --shown: min(var(--at) + 2, var(--last));
   position: absolute;
   left: calc(7 * var(--s));
-  top: calc(142 * var(--sy));
+  top: calc((28 * var(--shown) + 86) * var(--sy));
   width: max(1px, calc(1.6 * var(--s)));
-  height: calc(117 * var(--sy));
+  height: calc((173 - 28 * var(--shown)) * var(--sy));
   background: var(--bz-ink);
+}
+
+.bz-mark.is-live {
+  transition:
+    top 0.75s var(--ease-mark),
+    opacity 0.6s ease;
+}
+
+/* Le nom qui part se rétracte vite (avant que la croix suivante ne monte sur lui) ; celui qui arrive
+   attend un peu puis se déroule plus lentement (durée et délai lus après le changement : `--open` 1) */
+.bz-mark.is-live .bz-mark__label {
+  transition-property: clip-path, transform;
+  transition-duration: calc(0.38s + var(--open) * 0.34s);
+  transition-delay: calc(var(--open) * 0.22s);
+  transition-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+.bz-mark.is-live .bz-mark__cross {
+  transition:
+    top 0.75s var(--ease-mark),
+    transform 0.6s var(--ease-mark) calc(var(--show) * 0.2s);
+}
+
+.bz-mark.is-live .bz-mark__rule {
+  transition:
+    top 0.75s var(--ease-mark),
+    height 0.75s var(--ease-mark);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-mark.is-live,
+  .bz-mark.is-live * {
+    transition: none;
+  }
 }
 
 /* Titre : le mot visible est dans la scène WebGL ; sans WebGL, repli en CSS au même endroit */

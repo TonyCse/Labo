@@ -5,8 +5,9 @@ import { useBizarreTuning } from './tuning';
 
 // Fin de /bizarre (sans three) : la fiole monte en pression au défilement (tremblement, gonflement,
 // secousses de plus en plus rapprochées, fêlures), éclate au seuil, et son liquide, répandu à la place
-// de son ombre, forme un mot géant. L'éclatement se joue en temps réel une fois le seuil passé et se
-// rejoue à rebours (plus vite) quand on remonte : tout ce qui en dépend est une fonction de `t`.
+// de son ombre, forme un mot géant. L'éclatement se joue en temps réel une fois le seuil passé (le
+// défilement retenu pendant ce temps l'accélère : `boost`, écrit par `scroll.ts`) et se rejoue à rebours
+// (plus vite) quand on remonte : tout ce qui en dépend est une fonction de `t`.
 // Appelé par le pas du défilement (`stepScroll`) : DOM et canvas en phase.
 
 export const burstRuntime = {
@@ -23,6 +24,8 @@ export const burstRuntime = {
   past: false,
   /** Temps de l'éclatement (s) : 0 fiole entière, `duration` mot formé. */
   t: 0,
+  /** Avance en réserve (s) : le défilement vers le bas pendant l'éclatement pousse le liquide. */
+  boost: 0,
   /** Horloge des ondulations et reflets (s, arrêtée au gel et en mouvement réduit). */
   clock: 0,
   /** Pastilles restées hors de la fiole : effacées (0 → 1). */
@@ -54,8 +57,12 @@ export function stepBurst(dt: number, pressure: number, started: boolean) {
   r.strain = still || pressure >= 1 ? 0 : r.strain * Math.exp(-3 * dt);
   r.past = pressure >= 1;
   if (still || !started) r.t = r.past ? duration : 0;
-  else if (r.past) r.t = Math.min(duration, r.t + dt);
-  else r.t = Math.max(0, r.t - dt * Math.max(b.rewind, 0.1));
+  else if (r.past) {
+    const extra = Math.min(r.boost, dt * Math.max(b.boostRate, 0));
+    r.boost -= extra;
+    r.t = Math.min(duration, r.t + dt + extra);
+  } else r.t = Math.max(0, r.t - dt * Math.max(b.rewind, 0.1));
+  if (still || !r.past || r.t >= duration) r.boost = 0;
   if (r.hold >= 0) r.t = r.hold;
   if (!still) r.clock += dt;
   const gone = r.t > 0;

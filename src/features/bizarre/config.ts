@@ -79,13 +79,14 @@ export const WORD = {
 /**
  * Manifeste (provisoire, mots et phrases de l'accueil) : chaque mot monte du bas de l'écran, ralentit
  * à la place de BIZARRE (derrière la fiole, qui le montre au travers de son verre), puis repart vers
- * le haut ; la fiole prend son coloris. Police et dégradé du mot BIZARRE.
+ * le haut ; la fiole prend son coloris. Police et dégradé du mot BIZARRE. `mark` : son étape dans le
+ * repère de gauche (timeline du manifeste, après EXPE. 001 pour BIZARRE ; demandé le 2026-12-25).
  */
-export const MANIFESTO_WORDS: ReadonlyArray<{ text: string; color: ColorKey; line: string }> = [
-  { text: 'CRÉATIF', color: 'lilas', line: 'Des idées qui pétillent, jamais des formules toutes faites.' },
-  { text: 'ENGAGÉ', color: 'jaune', line: 'Des marques qui prennent position, et le temps de bien faire.' },
-  { text: 'CURIEUX', color: 'bleu', line: 'On teste, on mesure, on recommence : c’est ça, un labo.' },
-  { text: 'AUDACIEUX', color: 'noir', line: 'Les mélanges improbables donnent les plus belles réactions.' },
+export const MANIFESTO_WORDS: ReadonlyArray<{ text: string; color: ColorKey; line: string; mark: string }> = [
+  { text: 'CRÉATIF', color: 'lilas', line: 'Des idées qui pétillent, jamais des formules toutes faites.', mark: 'Création' },
+  { text: 'ENGAGÉ', color: 'jaune', line: 'Des marques qui prennent position, et le temps de bien faire.', mark: 'Engagement' },
+  { text: 'CURIEUX', color: 'bleu', line: 'On teste, on mesure, on recommence : c’est ça, un labo.', mark: 'Curiosité' },
+  { text: 'AUDACIEUX', color: 'noir', line: 'Les mélanges improbables donnent les plus belles réactions.', mark: 'Audace' },
 ];
 
 /**
@@ -560,7 +561,7 @@ export const BZ_TUNING = {
     resistHard: 2,
     /**
      * Départ de BIZARRE : phase de son trajet en haut de la page (0 : il partirait au ralenti, comme un
-     * mot posé ; plus : il part tout de suite). Accroche, bouton et repère s'effacent sur place (comme les
+     * mot posé ; plus : il part tout de suite). Accroche et bouton s'effacent sur place (comme les
      * légendes) entre ces deux phases du défilement (part du demi-trajet).
      */
     heroStart: 0.3,
@@ -683,28 +684,35 @@ export const BZ_TUNING = {
     gravity: 14,
     blur: 0.012,
     /**
+     * Défilement pendant l'éclatement : la page ne dépasse pas le début du zoom tant que le mot n'est pas
+     * formé (le tunnel ne prend pas d'avance), puis tant que le défilement continue (relâché `holdRelease`
+     * s : le geste suivant plonge dans le R) ; le défilement vers le bas pousse le liquide : avance de
+     * l'éclatement (s par écran), au plus `boostMax` s en réserve, jouées à `boostRate` s / s en plus.
+     */
+    holdRelease: 0.3,
+    scrollBoost: 2.5,
+    boostMax: 1.5,
+    boostRate: 1.2,
+    /**
      * Gerbe : chapelets de gouttes lancés vers les lettres invisibles (même nombre à toute qualité),
-     * embruns qui retombent au sol, gros paquets qui tombent sous la fiole (× qualité), taille des
-     * gouttes (×), portée des embruns sur la profondeur du sol (part).
+     * gros paquets qui tombent sous la fiole (× qualité), taille des gouttes (×) ; accent (petites
+     * pièces du mot) : part des gouttes visées gardée (rongé comme les lettres, mais reconnaissable).
+     * Ni embruns ni gouttes qui tombent des lettres (demandé le 2026-12-25).
      */
     chains: 56,
-    spray: 140,
     pour: 18,
     dropSize: 1,
-    sprayDepth: 1,
+    accent: 0.78,
     /**
      * Film sur les lettres (px de maquette) : débit (vitesse d'un film de 1 px = débit px / s, en
      * épaisseur²), pellicule laissée derrière, accroche du front sur le sec (part du débit), étalement
-     * latéral, bourrelet qui forme une goutte sous un trait, tenue de la goutte avant qu'elle tombe (s),
-     * bord arrondi du film contre le bord des lettres (ménisque), bourrelet accroché à l'arête des
-     * lettres (hauteur, largeur).
+     * latéral, bord arrondi du film contre le bord des lettres (ménisque), bourrelet accroché à l'arête
+     * des lettres (hauteur, largeur).
      */
     flow: 8,
     residual: 0.6,
     pin: 0.25,
     spread: 0.12,
-    drip: 3.2,
-    dripHold: 0.5,
     edge: 5,
     rim: 1.6,
     rimWidth: 2.5,
@@ -753,7 +761,10 @@ export const BZ_TUNING = {
     centerTo: 0.85,
     approach: 3.5,
     shade: 0.55,
-    /** Défilement arrivé avant que le mot soit formé : rattrapé à cette vitesse (écrans / s). */
+    /**
+     * Défilement arrivé avant que le mot soit formé (la page est pourtant retenue pendant l'éclatement :
+     * `burst.holdRelease`) : rattrapé à cette vitesse (écrans / s).
+     */
     catchUp: 1.4,
     /** Tunnel (écrans), jusqu'au bas de la page. */
     tunnelSpan: 5,

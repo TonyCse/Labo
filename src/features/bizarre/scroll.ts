@@ -6,6 +6,7 @@ import { heroLayout } from './layout';
 import {
   activeWord,
   captionShare,
+  manifestoScreens,
   pageScreens,
   pressureShare,
   recipeShare,
@@ -23,8 +24,8 @@ import { useBizarreTuning } from './tuning';
 
 // Défilement de /bizarre (sans three). La page défile pour de vrai (barre masquée, toucher natif,
 // clavier) au-dessus d'un espaceur ; tout ce qui se voit est fixe et suit une valeur lissée : BIZARRE
-// qui part vers le haut (accroche, bouton et repère s'effacent sur place), mots du manifeste et leurs
-// légendes, puis la formule (pastilles, `pills.ts`) quand le dernier mot sort par le haut, enfin la fiole
+// qui part vers le haut (accroche et bouton s'effacent sur place ; le repère de gauche devient la
+// timeline du manifeste), mots du manifeste et leurs légendes, puis la formule (pastilles, `pills.ts`) quand le dernier mot sort par le haut, enfin la fiole
 // qui monte en pression et éclate (`burst.ts`) : son liquide forme le mot de la fin ; enfin le zoom dans
 // le trou de son R et le tunnel (`portal.ts`).
 // Un pas par image, partagé : la boucle du DOM et celle du canvas (avant ses useFrame) appellent
@@ -50,7 +51,7 @@ export const scrollRuntime = {
   compose: 0,
   view: 0,
   width: 0,
-  /** Accroche, bouton et repère de l'accueil : montée (px, négatif : vers le haut) et opacité. */
+  /** Accroche et bouton de l'accueil : montée (px, négatif : vers le haut) et opacité. */
   heroRise: 0,
   heroFade: 1,
   /** Mot 0 = BIZARRE, puis les mots du manifeste. */
@@ -66,6 +67,7 @@ export const scrollRuntime = {
 
 interface Dom {
   hero: HTMLElement | null;
+  mark: HTMLElement | null;
   heroWord: HTMLElement | null;
   spacer: HTMLElement | null;
   page: HTMLElement | null;
@@ -85,9 +87,14 @@ let touch = false;
 let held = false;
 let lastInput = Number.NEGATIVE_INFINITY;
 let pushed = Number.NaN;
+/** Position de la page (px) au pas précédent, après la retenue de l'éclatement ; dernière retenue (ms). */
+let lastRaw = Number.NaN;
+let lastHold = Number.NEGATIVE_INFINITY;
 let lastKick = Number.NEGATIVE_INFINITY;
 /** Écran dans le tunnel : en-tête et curseur en clair (`html[data-bz-night]`). */
 let night = false;
+/** Étape écrite sur le repère (timeline du manifeste). */
+let markStep = -1;
 /** Défilement doux en cours (bouton « Explorer le lab ») : départ, arrivée (px), début (ms), durée. */
 let glide: { from: number; to: number; start: number; duration: number } | null = null;
 function measure() {
@@ -141,6 +148,29 @@ export function stepScroll(timestamp: number) {
     }
   }
 
+  // Éclatement en cours : la page ne dépasse pas le début du zoom tant que le mot n'est pas formé (le
+  // tunnel ne prend pas d'avance : arrivé avant, on y entrait en voyant défiler ses mots), puis tant que le
+  // défilement continue (l'élan d'un geste fait pour le liquide ne plonge pas dans le R) ; le défilement
+  // vers le bas y pousse le liquide, qui se répand plus vite
+  const duration = Math.max(b.duration, 0.1);
+  const formed = burstRuntime.t >= duration - 1e-3;
+  const settling = formed && timestamp - lastHold < Math.max(b.holdRelease, 0) * 1000;
+  const bursting = !still && r.started && burstRuntime.past && (!formed || settling) && burstRuntime.hold < 0;
+  if (bursting) {
+    const down = Number.isNaN(lastRaw) ? 0 : Math.max(0, r.target - lastRaw) / compose;
+    if (down > 0 && !formed) burstRuntime.boost = Math.min(Math.max(b.boostMax, 0), burstRuntime.boost + down * b.scrollBoost);
+    const holdY = manifestoScreens(m) * compose;
+    if (r.target > holdY + 0.5) {
+      lastHold = timestamp;
+      window.scrollTo(0, holdY);
+      pushed = holdY;
+      // Toucher sur certains navigateurs : le défilement programmé attend la fin du geste ; on retient
+      // quand même ce qui se voit
+      lastRaw = window.scrollY;
+      r.target = holdY;
+    } else lastRaw = r.target;
+  } else lastRaw = r.target;
+
   // Lissage (inertie, plus visqueuse vers le bout de la zone) ; gel, mouvement réduit et première image :
   // la position tout de suite
   const instant = !r.started || still;
@@ -163,7 +193,7 @@ export function stepScroll(timestamp: number) {
   first.u = m.heroStart + r.screens / travel;
   first.shift = wordShift(first.u, down, up, m.hold) - wordShift(m.heroStart, down, up, m.hold);
   first.visible = first.u < 1;
-  // Accroche, bouton, repère : effacés sur place en montant un peu (comme les légendes du manifeste)
+  // Accroche et bouton : effacés sur place en montant un peu (comme les légendes du manifeste)
   const heroPhase = r.screens / travel;
   r.heroFade = 1 - smoothstep(m.heroFadeFrom, Math.max(m.heroFadeTo, m.heroFadeFrom + 0.01), heroPhase);
   r.heroRise = -Math.min(1, heroPhase / Math.max(m.heroFadeTo, 0.01)) * m.captionRise;
@@ -193,6 +223,13 @@ export function stepScroll(timestamp: number) {
     }
   }
   r.started = true;
+
+  // Repère de gauche : timeline du manifeste (étape du mot actif ; au-delà, la formule : il s'efface)
+  const step = Math.min(useBizarre.getState().word, WORD_COUNT);
+  if (step !== markStep && dom.mark) {
+    markStep = step;
+    dom.mark.style.setProperty('--step', String(step));
+  }
 
   // DOM : accueil (caché une fois sorti : plus de focus clavier hors de l'écran), légendes, mots du
   // repli sans WebGL
@@ -281,6 +318,7 @@ export function attachScroll() {
   const words = [...document.querySelectorAll<HTMLElement>('[data-bz-word]')];
   dom = {
     hero: document.querySelector<HTMLElement>('.bz-hero'),
+    mark: document.querySelector<HTMLElement>('.bz-mark'),
     heroWord: document.querySelector<HTMLElement>('.bz-hero-word'),
     spacer: document.querySelector<HTMLElement>('.bz-scroll'),
     page: document.querySelector<HTMLElement>('.bz-page'),
@@ -346,8 +384,13 @@ export function attachScroll() {
   window.addEventListener('touchcancel', onTouchEnd, { passive: true });
   window.addEventListener('keydown', onGesture);
 
-  // Premier pas tout de suite : position restaurée au rechargement, mot et coloris avant la première image
+  // Premier pas tout de suite : position restaurée au rechargement, mot et coloris avant la première image ;
+  // transitions du repère une fois cette étape dessinée (pas de déroulé au rechargement)
+  markStep = -1;
   stepScroll(performance.now());
+  let live = requestAnimationFrame(() => {
+    live = requestAnimationFrame(() => dom?.mark?.classList.add('is-live'));
+  });
   let frame = 0;
   const loop = (timestamp: number) => {
     stepScroll(timestamp);
@@ -358,6 +401,8 @@ export function attachScroll() {
 
   return () => {
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(live);
+    dom?.mark?.classList.remove('is-live');
     unsubscribe();
     window.removeEventListener('scroll', onScroll);
     window.removeEventListener('resize', measure);
@@ -370,6 +415,8 @@ export function attachScroll() {
     glide = null;
     held = false;
     pushed = Number.NaN;
+    lastRaw = Number.NaN;
+    lastHold = Number.NEGATIVE_INFINITY;
     night = false;
     document.documentElement.removeAttribute('data-bz-night');
     dom = null;

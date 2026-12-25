@@ -16,7 +16,7 @@ import { measureScroll, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms } from './backgroundGlsl';
-import { dripBlobs, dropAt, H_MAX, LiquidSim, type Blob, type LiquidTuning } from './burstLiquid';
+import { dropAt, H_MAX, LiquidSim, type LiquidTuning } from './burstLiquid';
 import { DROPS_FS, DROPS_VS, LIQUID_FS, LIQUID_VS, SHARD_FS, SHARD_SHADOW_FS, SHARD_SHADOW_VS, SHARD_VS } from './burstShaders';
 import { finalWord } from './finalWord';
 import { findCounter } from './holes';
@@ -81,16 +81,13 @@ function liquidTuning(b: BurstTuning): LiquidTuning {
     duration: b.duration,
     gravity: b.gravity,
     chains: b.chains,
-    spray: b.spray,
     pour: b.pour,
     dropSize: b.dropSize,
-    sprayDepth: b.sprayDepth,
+    accent: b.accent,
     flow: b.flow,
     residual: b.residual,
     pin: b.pin,
     spread: b.spread,
-    drip: b.drip,
-    dripHold: b.dripHold,
     squash: b.squash,
     floorDepth: b.floorDepth,
     floorSpread: b.floorSpread,
@@ -362,7 +359,6 @@ export function BurstScene() {
       p: { x: 0, y: 0, vx: 0, vy: 0 },
       px: new Float32Array(1024),
       py: new Float32Array(1024),
-      blobs: [] as Blob[],
       clear: new THREE.Color(),
       color: new THREE.Vector3(),
       origin: new THREE.Vector3(),
@@ -621,7 +617,7 @@ export function BurstScene() {
     sigma.set(...(channels.map((v) => -Math.log(Math.min(0.97, Math.max(0.015, v))) / depth) as [number, number, number]));
     body.set(channels[0], channels[1], channels[2]);
 
-    // Gouttes en vol (ligaments compris) et gouttes qui pendent sous les traits
+    // Gouttes en vol (ligaments compris)
     const aA = dropGeometry.getAttribute('aA') as THREE.InstancedBufferAttribute;
     const aB = dropGeometry.getAttribute('aB') as THREE.InstancedBufferAttribute;
     const A = aA.array as Float32Array;
@@ -674,12 +670,6 @@ export function BurstScene() {
           push(p.x, p.y, neck, 0, (p.x - lx) / dist, (p.y - ly) / dist, dist, 1);
         }
       }
-    }
-    const blobs = scratch.blobs;
-    for (const drip of sim.drips) {
-      if (t < drip.t0 || t >= drip.tl) continue;
-      dripBlobs(drip, t, sim.g, b.blur, blobs);
-      for (const blob of blobs) push(blob.x, blob.y, blob.r, blob.smear, blob.dx, blob.dy, blob.len, blob.aspect);
     }
     dropGeometry.instanceCount = n;
     aA.needsUpdate = true;

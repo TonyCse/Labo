@@ -13,9 +13,10 @@ import { pageScreens } from './manifesto';
 
 // Accueil de Bizarre Studio (univers 1) : DOM rendu côté serveur au-dessus du canvas. Tout ce qui se
 // voit est fixe ; la page défile au-dessus d'un espaceur (`.bz-scroll`) et `scroll.ts` emporte BIZARRE
-// (`.bz-hero-word`, repli sans WebGL), efface l'accueil (`.bz-hero`), pose les mots du manifeste puis
-// la formule (pastilles à glisser dans la fiole) ; enfin la fiole éclate, son liquide forme un mot, la
-// caméra plonge dans le trou de son R et traverse un tunnel (ses mots : `Tunnel`).
+// (`.bz-hero-word`, repli sans WebGL), efface l'accueil (`.bz-hero`), pose les mots du manifeste (le
+// repère de gauche, `ExpeMark`, en est la timeline) puis la formule (pastilles à glisser dans la fiole) ;
+// enfin la fiole éclate, son liquide forme un mot, la caméra plonge dans le trou de son R et traverse un
+// tunnel (ses mots : `Tunnel`).
 
 export function BizarrePage() {
   const screens = 1 + pageScreens(BZ_TUNING);
@@ -32,8 +33,8 @@ export function BizarrePage() {
             </h1>
           </div>
           <FlaskKey />
+          <ExpeMark />
           <div className="bz-hero">
-            <ExpeMark />
             <Tagline />
             <ExploreButton />
           </div>

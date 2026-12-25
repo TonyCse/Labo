@@ -5,8 +5,9 @@ import { manifestoScreens } from './manifesto';
 // Après la fin (sans three) : une fois le mot liquide formé, le défilement plonge la caméra dans le trou
 // du R (il perce depuis son centre, grandit jusqu'à couvrir l'écran ; on y voit le tunnel, loin derrière),
 // puis la traverse dans le tunnel (repris de l'accueil). Tout est fonction du défilement lissé, réversible ;
-// seul le départ attend que le mot soit formé (l'éclatement se joue en temps réel) : un défilement arrivé
-// avant est rattrapé en douceur. Appelé par le pas du défilement (`stepScroll`) : DOM et canvas en phase.
+// seul le départ attend que le mot soit formé (l'éclatement se joue en temps réel ; la page y est retenue,
+// `scroll.ts`) : un défilement arrivé avant malgré tout est rattrapé en douceur. Appelé par le pas du
+// défilement (`stepScroll`) : DOM et canvas en phase.
 
 type Manifesto = BizarreTuning['manifesto'];
 type Portal = BizarreTuning['portal'];
