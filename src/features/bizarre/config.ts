@@ -242,15 +242,17 @@ export const BZ_QUALITY: Record<
     tunnelDpr: number;
     glassTaps: number;
     asteroids: number;
+    /** Pas des rayons du trou noir du demi-tour (tunnel de la fin). */
+    holeSteps: number;
     /** Cartes du contact : qui flottent (hors des sept du mot), dont au premier plan ; échelle des atlas. */
     cards: number;
     cardsFront: number;
     cardAtlas: number;
   }
 > = {
-  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10, asteroids: 90, cards: 24, cardsFront: 3, cardAtlas: 1 },
-  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6, asteroids: 60, cards: 18, cardsFront: 2, cardAtlas: 1 },
-  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4, asteroids: 32, cards: 12, cardsFront: 1, cardAtlas: 0.75 },
+  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10, asteroids: 90, holeSteps: 150, cards: 24, cardsFront: 3, cardAtlas: 1 },
+  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6, asteroids: 60, holeSteps: 110, cards: 18, cardsFront: 2, cardAtlas: 1 },
+  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4, asteroids: 32, holeSteps: 70, cards: 12, cardsFront: 1, cardAtlas: 0.75 },
 };
 
 /** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */
@@ -1110,7 +1112,7 @@ export const BZ_TUNING = {
      */
     membrane: '#e0628c',
     neckOpen: 0.42,
-    neckLip: 0.14,
+    neckLip: 0.1,
     pleats: 11,
     transmit: '#ecc5d6',
     deep: '#b8407a',
@@ -1166,8 +1168,11 @@ export const BZ_TUNING = {
      * l'objectif `aperture` (unités), flou au plus `maxBlur` px CSS. Matière : vernis (`gloss`), grain toile
      * (`linen`), ombres des cartes du mot les unes sur les autres (`occlude`), ombre portée sur le papier
      * (`shadow`, teinte `shadowTint`, papier à `paperGap` × la largeur de carte derrière le mot). Survol d'une
-     * carte posée : soulevée (`hoverLift` largeurs), penchée sous le pointeur (`hoverTilt`°) ; clic : un tour
-     * en `flipTime` s.
+     * carte posée : soulevée (`hoverLift` largeurs), penchée sous le pointeur (`hoverTilt`°), sans pastille au
+     * curseur (2026-12-25, demandé) ; les cartes qui reposent dessus se soulèvent avec elle, aucune n'en traverse
+     * une autre (demandé : « les cartes rentrent en collision quand on les hover »). Clic : elle glisse hors de
+     * sa voisine de devant (`flipSlide` largeurs), vient devant (`flipLift` largeurs), fait un tour, revient
+     * dessous, en `flipTime` s.
      */
     burst: 1,
     drift: 1,
@@ -1195,7 +1200,9 @@ export const BZ_TUNING = {
     paperGap: 0.7,
     hoverLift: 0.07,
     hoverTilt: 5,
-    flipTime: 0.8,
+    flipTime: 1.2,
+    flipSlide: 0.34,
+    flipLift: 0.56,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

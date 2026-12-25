@@ -389,6 +389,9 @@ export class CardRig {
   get forward() {
     return this.F;
   }
+  get right() {
+    return this.R;
+  }
   get cameraQuat() {
     return this.camQ;
   }

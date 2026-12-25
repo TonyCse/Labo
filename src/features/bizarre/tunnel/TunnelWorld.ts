@@ -37,6 +37,7 @@ export interface TunnelCounts {
   nearStars: number;
   dust: number;
   asteroids: number;
+  holeSteps: number;
 }
 
 function createRingGeometry(layout: RingLayout) {
@@ -347,8 +348,8 @@ export class TunnelWorld {
   }
 
   /** Géométries pour ces réglages, ces nombres et ce format (refaites seulement s'ils changent). */
-  build(t: TunnelTuning, counts: TunnelCounts, aspect: number, space: SpaceTuning) {
-    this.space.build(t, counts.asteroids, aspect, space);
+  build(t: TunnelTuning, counts: TunnelCounts, aspect: number, space: SpaceTuning, end: number) {
+    this.space.build(t, counts.asteroids, aspect, space, end, counts.holeSteps);
     const key = JSON.stringify([t.helix, t.twist, t.twistPhase, t.firstRing, t.spacing, t.ringRadius, t.lightAt, t.bandTilt, t.bandWidth, t.bandOffset, counts]);
     if (key === this.key) return;
     this.key = key;
@@ -455,7 +456,7 @@ export class TunnelWorld {
     // l'aller) ; derrière la membrane, ils s'effacent
     const veil = 1 - smoothstep(f.latex, 0.3, 0.95);
     this.space.update(
-      { delta: f.delta, still: f.still, reveal: f.stars * veil, arrival: f.arrival, formula: f.formula, rose: f.rose, membrane: f.membrane, reach: 1 + 0.7 * f.look },
+      { delta: f.delta, still: f.still, reveal: f.stars * veil, arrival: f.arrival, formula: f.formula, rose: f.rose, membrane: f.membrane, reach: 1 + 0.7 * f.look, look: f.look },
       t,
       space,
       w,

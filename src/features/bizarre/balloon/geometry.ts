@@ -14,7 +14,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 /** Haut du col (y) : centre du gonflement. */
 export const BALLOON_NECK = -1.42;
 /** Lèvre roulée : rayon et hauteur du tore, rayon du tube. */
-export const BALLOON_LIP = { radius: 0.1, y: -1.587, tube: 0.032 } as const;
+// Lèvre fine (2026-12-25, demandé : « le cercle du cul du ballon est trop épais ») : un bourrelet de latex
+// roulé, son épaisseur (2 × tube) à un sixième du rayon du col.
+export const BALLOON_LIP = { radius: 0.077, y: -1.568, tube: 0.0065 } as const;
 /** Pôle haut (y, gonflé). */
 export const BALLOON_TOP = 1;
 /** Col : du bas (lèvre) au bas du ballon (y), où il rejoint le corps effilé ; effilement (de, à : y). */
@@ -48,7 +50,7 @@ export const BALLOON_KNOT = {
   radius: 0.026,
   ring: 0.112,
   ringR: 0.078,
-  ringTube: 0.017,
+  ringTube: 0.011,
   throat: 0.012,
 } as const;
 /** Centre du tonneau du nœud : la ficelle y est nouée, le reste du ballon s'y froisse en tombant. */

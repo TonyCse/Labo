@@ -3,7 +3,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useCursor } from '@/store/useCursor';
 import { popRuntime, popTime, punctureTime } from '../balloon/pop';
 import { TEAR_MAX } from '../balloon/shaders';
 import { balloonView } from '../balloon/view';
@@ -26,11 +25,21 @@ import { useBizarreTuning } from '../tuning';
 // (`balloon/view.ts`) : les lambeaux les cachent. Mise au point qui passe du ballon au mot (flou par carte,
 // cartes triées du plus loin au plus près). Ombres sur le papier (quads projetés vers la lumière, avant les
 // cartes) et des cartes du mot les unes sur les autres (shader). Posées : survol (soulevée, penchée sous le
-// pointeur, curseur « Retourner »), clic ou tap : un tour sur elle-même. Faces dessinées sur le temps libre
+// pointeur ; pas de pastille au curseur, demandé), clic ou tap : elle glisse hors de sa voisine, vient devant,
+// fait un tour sur elle-même et revient dessous. Aucune carte du mot n'en traverse une autre (`separate` :
+// celles qui reposent sur une carte soulevée se soulèvent avec elle). Faces dessinées sur le temps libre
 // dès l'arrivée (`cards/deck.ts`, `jobs.ts`), envoyées au GPU d'avance. Gel, mouvement réduit : état final,
 // immobile (ni dérive ni survol).
 
 const CLICK_SLOP = 8;
+/** Écart gardé entre deux cartes du mot qui se recouvrent (part de la largeur, épaisseur comprise). */
+const GAP = 0.012;
+/** Points du contour (et le centre) d'une carte, en part de sa largeur / hauteur : tests de recouvrement. */
+const OUTLINE: number[] = [0, 0];
+for (let k = 0; k <= 8; k++) {
+  const t = -0.5 + k / 8;
+  OUTLINE.push(t, -0.5, t, 0.5, -0.5, t, 0.5, t);
+}
 const CLICK_TIME = 500;
 const INTERACTIVE = 'a[href], button, input, select, textarea, label, [data-ui], [data-bz-ui]';
 /** Lumière des ombres (repère de la vue) : en haut à gauche, presque de face. */
@@ -144,10 +153,17 @@ export function Cards() {
     tiltX: new Float32Array(LETTERS),
     tiltY: new Float32Array(LETTERS),
     flip: new Float32Array(LETTERS).fill(-1),
+    /** Carte qui tourne, passée devant toutes les autres (le temps du tour). */
+    top: new Uint8Array(LETTERS),
+    /** Ordre des cartes du mot, de la plus basse à la plus haute (empilement). */
+    stack: Array.from({ length: LETTERS }, (_, L) => LETTERS - 1 - L),
+    /** Carte de la chorégraphie qui porte chaque lettre. */
+    card: new Int16Array(LETTERS).fill(-1),
     quads: Array.from({ length: LETTERS }, () => [0, 0, 0, 0, 0, 0, 0, 0]),
     landed: new Float32Array(LETTERS),
     local: Array.from({ length: LETTERS }, () => [0, 0]),
     tmp: new THREE.Vector3(),
+    tmp2: new THREE.Vector3(),
     q: new THREE.Quaternion(),
     m: new THREE.Matrix4(),
     one: new THREE.Vector3(1, 1, 1),
@@ -248,7 +264,7 @@ export function Cards() {
       s.press = null;
       if (!press || press.id !== event.pointerId) return;
       if (Math.hypot(s.x - press.x, s.y - press.y) > CLICK_SLOP || event.timeStamp - press.t > CLICK_TIME) return;
-      const hit = hitCard(s.quads, s.landed, s.x, s.y);
+      const hit = hitCard(s.quads, s.landed, s.stack, s.x, s.y);
       if (hit >= 0 && s.flip[hit] < 0 && s.shown) s.flip[hit] = 0;
     };
     const onLeave = () => {
@@ -264,7 +280,6 @@ export function Cards() {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointerup', onUp);
       document.documentElement.removeEventListener('pointerleave', onLeave);
-      if (useCursor.getState().target === 'card') useCursor.getState().setTarget(null);
     };
   }, []);
 
@@ -291,7 +306,7 @@ export function Cards() {
       s.flip.fill(-1);
       s.lift.fill(0);
       s.liftV.fill(0);
-      if (s.hover >= 0 && useCursor.getState().target === 'card') useCursor.getState().setTarget(null);
+      s.top.fill(0);
       s.hover = -1;
       return;
     }
@@ -312,14 +327,30 @@ export function Cards() {
     const focus = THREE.MathUtils.lerp(balloonView.distance, rig.plane, rack);
     const w = rig.width;
 
+    const toward = rig.forward;
     for (let i = 0; i < rig.count; i++) {
       const pose = poses[i];
       rig.pose(i, since, tf, c, pose);
       const L = rig.seeds[i].letter;
-      if (L >= 0) {
-        s.landed[L] = pose.landed;
-        // Survol et tour (posée seulement)
-        const toward = rig.forward;
+      if (L < 0) continue;
+      s.card[L] = i;
+      s.landed[L] = pose.landed;
+      if (s.flip[L] >= 0) {
+        // Tour : elle glisse hors de sa voisine de devant (à gauche), vient devant toutes les autres, tourne
+        // sur elle-même, puis redescend à sa place et glisse dessous
+        const k = Math.min(1, s.flip[L] / Math.max(c.flipTime, 0.3));
+        const slide = smoothstep(0, 0.16, k) * (1 - smoothstep(0.86, 1, k));
+        const lift = smoothstep(0.14, 0.34, k) * (1 - smoothstep(0.66, 0.86, k));
+        const turn = smoothstep(0.3, 0.72, k);
+        pose.pos.addScaledVector(rig.right, c.flipSlide * w * slide).addScaledVector(toward, -c.flipLift * w * lift);
+        pose.quat.multiply(s.q.setFromAxisAngle(s.axisY, 2 * Math.PI * turn));
+        // Le carton fléchit en tournant (air), revient à plat
+        pose.bendX += (0.18 / w) * Math.sin(2 * Math.PI * turn) * lift;
+        s.top[L] = k > 0.2 && k < 0.84 ? 1 : 0;
+        s.flip[L] = k >= 1 ? -1 : s.flip[L] + dt;
+      } else {
+        s.top[L] = 0;
+        // Survol : soulevée, penchée vers le point survolé
         if (!still && s.lift[L] > 1e-4) {
           pose.pos.addScaledVector(toward, -c.hoverLift * w * s.lift[L]);
           s.q.setFromAxisAngle(s.axisX, THREE.MathUtils.degToRad(-c.hoverTilt) * s.tiltY[L] * s.lift[L]);
@@ -327,16 +358,14 @@ export function Cards() {
           s.q.setFromAxisAngle(s.axisY, THREE.MathUtils.degToRad(c.hoverTilt) * s.tiltX[L] * s.lift[L]);
           pose.quat.multiply(s.q);
         }
-        if (s.flip[L] >= 0) {
-          const k = Math.min(1, s.flip[L] / Math.max(c.flipTime, 0.2));
-          const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-          pose.pos.addScaledVector(toward, -0.35 * w * Math.sin(Math.PI * k));
-          pose.quat.multiply(s.q.setFromAxisAngle(s.axisY, 2 * Math.PI * e));
-          pose.bendX += (0.25 / w) * Math.sin(Math.PI * k) * Math.sin(2 * Math.PI * e);
-          s.flip[L] = k >= 1 ? -1 : s.flip[L] + dt;
-        }
       }
-      depth[i] = rig.depth(pose.pos);
+    }
+    // Empilement : la carte qui tourne passe devant le temps du tour (elle ne recouvre alors plus sa voisine)
+    s.stack.sort((a, z) => (s.top[a] ? 100 : LETTERS - 1 - a) - (s.top[z] ? 100 : LETTERS - 1 - z));
+    separate(s.stack, s.card, poses, s.landed, toward, w, rig.height, s.tmp, s.tmp2, s.q);
+
+    for (let i = 0; i < rig.count; i++) {
+      depth[i] = rig.depth(poses[i].pos);
       const coc = 0.5 * c.aperture * Math.abs(1 / focus - 1 / Math.max(depth[i], 0.05)) * pxScale;
       blur[i] = Math.min(coc, c.maxBlur) * dpr;
     }
@@ -352,13 +381,8 @@ export function Cards() {
         quad[2 * k + 1] = (0.5 - s.tmp.y * 0.5) * H;
       }
     }
-    const hover = still || s.blocked || (s.touch && !s.press) ? -1 : hitCard(s.quads, s.landed, s.x, s.y);
-    if (hover !== s.hover) {
-      const cursor = useCursor.getState();
-      if (hover >= 0 && cursor.target !== 'card') cursor.setTarget('card');
-      else if (hover < 0 && cursor.target === 'card') cursor.setTarget(null);
-      s.hover = hover;
-    }
+    const hover = still || s.blocked || (s.touch && !s.press) ? -1 : hitCard(s.quads, s.landed, s.stack, s.x, s.y);
+    s.hover = hover;
     // Ressorts du survol (soulèvement amorti, penchée vers le point survolé)
     for (let L = 0; L < LETTERS; L++) {
       const target = L === hover ? 1 : 0;
@@ -430,9 +454,10 @@ export function Cards() {
   );
 }
 
-/** Carte du mot sous le point (px), la plus proche d'abord (rang le plus haut) ; posées seulement. */
-function hitCard(quads: number[][], landed: Float32Array, x: number, y: number) {
-  for (let L = quads.length - 1; L >= 0; L--) {
+/** Carte du mot sous le point (px), celle du dessus d'abord (fin de `stack`) ; posées seulement. */
+function hitCard(quads: number[][], landed: Float32Array, stack: number[], x: number, y: number) {
+  for (let n = stack.length - 1; n >= 0; n--) {
+    const L = stack[n];
     if (landed[L] < 0.6) continue;
     const q = quads[L];
     let inside = true;
@@ -466,4 +491,72 @@ function localPoint(q: number[], x: number, y: number, out: number[]) {
   const dy = y - cy;
   out[0] = Math.max(-1, Math.min(1, (2 * (dx * ux + dy * uy)) / Math.max(ux * ux + uy * uy, 1)));
   out[1] = Math.max(-1, Math.min(1, (2 * (dx * vx + dy * vy)) / Math.max(vx * vx + vy * vy, 1)));
+}
+
+/** Point (px de la carte : part de la largeur / hauteur) d'une carte posée, flexion comprise. */
+function cardPoint(pose: CardPose, ux: number, uy: number, w: number, h: number, out: THREE.Vector3) {
+  const x = ux * w;
+  const y = uy * h;
+  return out.set(x, y, 0.5 * pose.bendX * x * x + 0.5 * pose.bendY * y * y).applyQuaternion(pose.quat).add(pose.pos);
+}
+
+/**
+ * Écart (le long du regard) qui manque à la carte `a` pour passer devant `b` partout où elles se recouvrent :
+ * points du contour de l'une menés le long du regard jusqu'au plan de l'autre (flexion comprise), gardés
+ * s'ils tombent dans son rectangle.
+ */
+function clearance(a: CardPose, b: CardPose, F: THREE.Vector3, w: number, h: number, p: THREE.Vector3, l: THREE.Vector3, inv: THREE.Quaternion) {
+  const gap = GAP * w;
+  const m = 0.01 * w;
+  let need = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const from = pass === 0 ? a : b;
+    const onto = pass === 0 ? b : a;
+    const n = l.set(0, 0, 1).applyQuaternion(onto.quat);
+    const nf = n.dot(F);
+    // Plan vu par la tranche : ses propres points suffisent (l'autre passe)
+    if (Math.abs(nf) < 0.15) continue;
+    const nx = n.x;
+    const ny = n.y;
+    const nz = n.z;
+    inv.copy(onto.quat).invert();
+    for (let k = 0; k < OUTLINE.length; k += 2) {
+      cardPoint(from, OUTLINE[k], OUTLINE[k + 1], w, h, p);
+      // Point du plan de `onto` sur la droite du regard passant par p : p + t F
+      const t = (nx * (onto.pos.x - p.x) + ny * (onto.pos.y - p.y) + nz * (onto.pos.z - p.z)) / nf;
+      l.copy(p).addScaledVector(F, t).sub(onto.pos).applyQuaternion(inv);
+      if (Math.abs(l.x) > w / 2 + m || Math.abs(l.y) > h / 2 + m) continue;
+      const surface = t + nf * (0.5 * onto.bendX * l.x * l.x + 0.5 * onto.bendY * l.y * l.y);
+      // a devant : sa surface plus près de l'objectif que celle de b d'au moins l'écart
+      need = Math.max(need, pass === 0 ? gap - surface : surface + gap);
+    }
+  }
+  return need;
+}
+
+/**
+ * Les cartes du mot ne se traversent pas : de la plus basse à la plus haute (`stack`), chacune est avancée
+ * vers l'objectif juste assez pour passer devant celles d'en dessous (une carte soulevée soulève celles qui
+ * reposent sur elle). Cartes en train d'atterrir : poussée progressive (`landed`).
+ */
+function separate(stack: number[], card: Int16Array, poses: CardPose[], landed: Float32Array, F: THREE.Vector3, w: number, h: number, p: THREE.Vector3, l: THREE.Vector3, inv: THREE.Quaternion) {
+  for (let n = 1; n < stack.length; n++) {
+    const A = stack[n];
+    if (card[A] < 0) continue;
+    const a = poses[card[A]];
+    const wa = smoothstep(0.25, 0.7, landed[A]);
+    if (wa <= 0) continue;
+    for (let iter = 0; iter < 2; iter++) {
+      let need = 0;
+      for (let k = 0; k < n; k++) {
+        const B = stack[k];
+        if (card[B] < 0) continue;
+        const wb = smoothstep(0.25, 0.7, landed[B]);
+        if (wb <= 0) continue;
+        need = Math.max(need, clearance(a, poses[card[B]], F, w, h, p, l, inv) * Math.min(wa, wb));
+      }
+      if (need <= 1e-6) break;
+      a.pos.addScaledVector(F, -need);
+    }
+  }
 }

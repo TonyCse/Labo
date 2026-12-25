@@ -206,7 +206,7 @@ vec3 starLayer(vec3 q, float scale, float seed, float fp, float density, float g
   return starTint(starHash(cell + 2.9)) * (core + halo) * tw * gain;
 }
 
-vec4 galaxy(vec3 entry, vec3 dir, float chord, float pxW, float eye) {
+vec4 galaxy(vec3 entry, vec3 dir, float chord, float pxW, float eye, float inside) {
   float R = max(uBody.w, 0.1);
   vec3 cen = vec3(0.0, uBody.y, 0.0);
   float spin = uClock * 0.03;
@@ -231,15 +231,19 @@ vec4 galaxy(vec3 entry, vec3 dir, float chord, float pxW, float eye) {
   float clouds = 0.5 + 0.5 * snoise(qm * 4.2 + 7.0);
   float fine = 0.5 + 0.5 * snoise(qm * 12.0 + 1.0);
   vec3 bandCol = mix(vec3(0.62, 0.68, 1.0), vec3(1.0, 0.88, 0.72), exp(-dot(qm, qm) * 2.5));
-  col += bandCol * band * (0.35 + 0.65 * clouds) * (0.75 + 0.25 * fine) * 0.5;
+  // Vue de dedans : voie lactee et nebuleuses discretes (sur toute la corde, elles faisaient un brouillard qui
+  // cachait tout, 2026-12-25) ; la nuit reste sombre (le jour de la paroi passe a peine : pas de voile rose)
+  float haze = mix(1.0, 0.3, inside);
+  col += bandCol * band * (0.35 + 0.65 * clouds) * (0.75 + 0.25 * fine) * 0.5 * haze;
   // Nebuleuses aux teintes du ballon
   float n1 = smoothstep(0.05, 0.95, 0.7 * snoise(qm * 1.5 + vec3(0.0, spin, 4.0)) + 0.3 * snoise(qm * 3.9 + 5.0));
   float n2 = smoothstep(0.15, 0.95, 0.7 * snoise(qm * 2.2 + 17.0) + 0.3 * snoise(qm * 5.3 + 2.0));
-  col += uNebulaA * n1 * 0.42 + uNebulaB * n2 * 0.3;
+  col += (uNebulaA * n1 * 0.42 + uNebulaB * n2 * 0.3) * haze;
   float cover = clamp(chord / (2.0 * R), 0.0, 1.0);
-  float a = 1.0 - exp(-3.2 * cover);
+  float a = (1.0 - exp(-3.2 * cover)) * mix(1.0, 0.88, inside);
   // Fond de l'espace : nuit teintee par le latex (on est dans le ballon)
-  return vec4((vec3(0.004, 0.005, 0.016) + uDeep * 0.06) * a + col * cover, a);
+  // (vue de dedans : nuit rose profond, comme la galaxie rosie du tunnel, pas un gris mauve)
+  return vec4((vec3(0.004, 0.005, 0.016) + uDeep * mix(0.06, 0.2, inside)) * a + col * cover, a);
 }`;
 
 /** Plis en etoile qui convergent vers le noeud (col ferme) : phase le long du tour, partagee VS / FS. */
@@ -586,8 +590,9 @@ void main() {
     vec2 ring = vec2(cos(az), sin(az));
     float grain = 0.6 * snoise(vec3(ring * 46.0, vLocal.y * 3.0)) + 0.4 * snoise(vec3(ring * 140.0, vLocal.y * 9.0 + 5.0));
     // Plis en etoile vers le noeud : la pente du pli le long du tour
+    // (pente adoucie : des pentes raides refletaient le studio en traits blancs, comme du verre)
     float pleatSlope = vPleatK * pleat(az, vLocal.y).y;
-    Nr = normalize(N + uRot * wob * 0.028 + tA * (grain * 0.006 - clamp(pleatSlope, -1.5, 1.5)));
+    Nr = normalize(N + uRot * wob * 0.028 + tA * (grain * 0.006 - 0.55 * clamp(pleatSlope, -1.0, 1.0)));
   } else {
     // Noeud : latex epais aux plis doux (pas de grain : il scintillait) ; levre roulee lisse
     vec3 q = vShape * 26.0;
@@ -608,21 +613,28 @@ void main() {
   // Bout du ballon contre le noeud : latex a peine etire, presque aussi epais que le noeud ; entonnoir du
   // col ferme : latex fin, translucide (le jour passe au travers)
   float tip = 1.0 - smoothstep(-1.47, -1.34, vLocal.y);
-  float funnel = uClose * (1.0 - step(NECK_TO, vLocal.y)) * (1.0 - knot);
-  float th = uThick * (1.0 + 1.6 * neck * neck + 2.2 * tip * tip + 1.3 * cap + 2.5 * roll) * (1.0 + mottle) * mix(1.0, 3.4, knot) * mix(1.0, 0.35, funnel);
+  // Col (ouvert ou ferme en entonnoir) : hors de la sphere du ballon, meme latex que le reste (2026-12-25,
+  // demande : la peau interieure du noeud qui se ferme n'avait pas la couleur du ballon)
+  float neckZone = (1.0 - step(NECK_TO, vLocal.y)) * (1.0 - knot);
+  // (vu de dedans, le pole plus epais faisait une tache rouge au milieu de la vue)
+  float th = uThick * (1.0 + 1.6 * neck * neck + 2.2 * tip * tip + 1.3 * cap * mix(0.2, 1.0, outside) + 2.5 * roll) * (1.0 + mottle) * mix(1.0, 3.4, knot);
   vec3 sigma = -log(max(uTransmit, vec3(1e-3)));
   vec3 Tw = exp(-sigma * th / max(c, 0.4));
   float F = 0.045 + 0.955 * uSheen * pow(1.0 - c, 5.0);
 
   // Paroi avant : reflet du studio, fenetres nettes, halo satine, lueur autour des sources
   vec3 r = reflect(-vv, nr);
-  vec3 spec = mix(studio(r, 0.008), studio(r, 0.28), uSatin);
-  spec += vec3(1.0, 0.97, 0.98) * uWindow * 0.9 * studioLights(r, 0.6);
+  // Plis du latex ramasse vers le noeud : reflets satines (nets, ils s'y brisaient en eclats blancs)
+  float pz = uClose * (1.0 - smoothstep(NECK_TO, -1.12, vLocal.y)) * (1.0 - knot);
+  vec3 spec = mix(studio(r, 0.008), studio(r, 0.28), max(uSatin, 0.85 * pz));
+  spec += vec3(1.0, 0.97, 0.98) * uWindow * 0.9 * (1.0 - 0.75 * pz) * studioLights(r, 0.6);
 
   // Au travers des deux parois (meme incidence sur une sphere) : le papier flou et refracte, ombre comprise
   vec2 off = vec2(nv.x, -nv.y) * uRefract * (1.0 - c);
   vec2 bp = px - off;
   vec3 paper = toLinear(backgroundColor(bp, aa, uBlur * mix(4.0, 1.0, outside))) * pow(shadowAt(bp), vec3(2.2));
+  // Vu de dedans, le jour au travers du latex : le papier fondu (ses amas de points y faisaient des taches)
+  paper = mix(paper, toLinear(uPaper) * pow(shadowAt(bp), vec3(2.2)), (1.0 - outside) * 0.92);
   vec3 through = paper * Tw * Tw;
   // Reflet des fenetres sur la paroi du fond, vu de dedans (en miroir, en bas a droite)
   vec3 r2 = vec3(-2.0 * nv.z * nv.x, -2.0 * nv.z * nv.y, 2.0 * nv.z * nv.z - 1.0);
@@ -636,7 +648,8 @@ void main() {
   vec3 nb = normalize(oc + dirL * chord);
   vec3 keyL = toLocal * normalize(transpose(mat3(uViewM)) * KEY);
   float lit = max(dot(nb, -keyL), 0.0);
-  vec3 glow = uGlow * (0.05 + uGlowSpot * 0.8 * pow(lit, 4.0)) * Tw * (1.0 - knot);
+  // (pas dans le col : hors de la sphere, la corde n'a pas de sens, la tache y faisait un rose vif)
+  vec3 glow = uGlow * (0.05 + uGlowSpot * 0.8 * pow(lit, 4.0) * (1.0 - neckZone)) * Tw * (1.0 - knot);
 
   // Galaxie dedans : de la paroi avant a celle du fond (dehors), ou de l'entree dans la sphere a la paroi
   // vue de dedans (dans le col, par l'ouverture, par la dechirure)
@@ -664,7 +677,7 @@ void main() {
   // garde la forme du ballon un instant)
   vec4 space = vec4(0.0);
   bool inBall = vLocal.y > NECK_TO || uClose < 0.5 || outside < 0.5;
-  if (uNight > 0.001 && knot < 0.5 && gChord > 0.002 && rag < 0.05 && inBall && (outside > 0.5 || torn < 0.5)) space = galaxy(gEntry, gDir, gChord, pxWorld, length(uCamPos - vWorld));
+  if (uNight > 0.001 && knot < 0.5 && gChord > 0.002 && rag < 0.05 && inBall && (outside > 0.5 || torn < 0.5)) space = galaxy(gEntry, gDir, gChord, pxWorld, length(uCamPos - vWorld), 1.0 - outside);
   vec3 interior = (through + inner + glow) * (1.0 - space.a * uNight) + space.rgb * mix(Tw, vec3(1.0), 0.45) * uNight;
 
   // Latex lui-meme : diffusion (teinte saturee, plus vive du cote de la fenetre), eclat net de la lumiere
@@ -698,6 +711,11 @@ void main() {
   vec3 within = paper * Tw + body * 0.8 + glow * 0.6;
   vec3 tintIn = uGlow / max(max(uGlow.r, max(uGlow.g, uGlow.b)), 1e-3);
   within = within * (1.0 - space.a * min(uNight * 1.33, 0.97)) + space.rgb * mix(vec3(1.0), tintIn, 0.55) * uNight;
+  // Dedans du col (vu de dehors par l'ouverture, ou de dedans en sortant) et de l'entonnoir du noeud : la teinte
+  // du corps du ballon (epaisseur du corps, deux parois, assombri par la nuit comme lui), pas le magenta du latex
+  // epais du col (2026-12-25, demande : la peau interieure du noeud qui se ferme n'avait pas sa couleur)
+  vec3 TwB = exp(-sigma * uThick * (1.0 + mottle) / max(c, 0.4));
+  within = mix(within, paper * TwB * TwB * mix(1.0, 0.62, uNight) + body * 0.6 + F * spec * 0.5, neckZone * (1.0 - outside));
   col = mix(within, col, max(outside, knot));
 
   // Lambeau : latex retracte, bien plus epais (sature, presque opaque), une seule paroi, ses plis

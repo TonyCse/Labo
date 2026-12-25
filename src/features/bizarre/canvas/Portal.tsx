@@ -160,7 +160,8 @@ export function Portal() {
     const key = `${W}x${H}`;
     if (framed.current.raw !== raw || framed.current.key !== key) framed.current = { raw, key, tuning: framedTuning(raw, W, H) };
     const t = framed.current.tuning as TunnelTuning;
-    world.build(t, { stars: q.stars, nearStars: q.nearStars, dust: q.dust, asteroids: q.asteroids }, W / Math.max(H, 1), space);
+    // Décor du demi-tour posé autour de la caméra au bout du tunnel (profondeur atteinte à la fin du défilement)
+    world.build(t, { stars: q.stars, nearStars: q.nearStars, dust: q.dust, asteroids: q.asteroids, holeSteps: q.holeSteps }, W / Math.max(H, 1), space, p.tunnelSpan * t.travel);
     const pr = Math.min(state.viewport.dpr, q.tunnelDpr);
     const rw = Math.max(1, Math.round(W * pr));
     const rh = Math.max(1, Math.round(H * pr));

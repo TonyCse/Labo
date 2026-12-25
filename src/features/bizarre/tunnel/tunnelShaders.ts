@@ -5,11 +5,12 @@ import { NOISE_GLSL } from '@/components/background/shaders/noise';
 // bout, ciel bleu nuit et Voie lactée. Différences : la lumière du bout prend la teinte de la formule (pas
 // le rose du ballon), le ciel suit le décalage du point de fuite (centre du trou du R pendant le zoom :
 // `uShift`). Rendus dans une cible linéaire (HDR) que le portail pose dans le trou. Sortie (`uLatex`,
-// « on était dans le ballon ») : le ciel devient une membrane de latex rose (jour au travers, stries le long
-// des méridiens qui convergent vers le col), les anneaux des stries (pli sombre, filet clair), la lumière
-// du bout le col vu de dedans (ouverture sur le jour, lèvre roulée en contre-jour, plis). Anneaux et lumière
-// en mélange prémultiplié : alpha nul, c'est l'addition d'avant (image du tunnel inchangée sans latex).
-// Avant la membrane (`uRose`) : la galaxie rosit (ciel, anneaux, poussière, lumière), rien n'est caché.
+// « on était dans le ballon ») : le ciel devient une membrane de latex rose (jour au travers, marbrure du
+// latex, plus épais vers le col), les anneaux s'y dissolvent (2026-12-25, demandé : plus de cercles blancs),
+// la lumière du bout le col vu de dedans (ouverture sur le jour, lèvre roulée en contre-jour, plis). Anneaux
+// et lumière en mélange prémultiplié : alpha nul, c'est l'addition d'avant (image du tunnel inchangée sans
+// latex). Avant la membrane (`uRose`) : la galaxie rosit (ciel, anneaux roses, poussière, lumière), rien
+// n'est caché.
 // ASCII uniquement (dans les shaders).
 
 export const RING_VS = /* glsl */ `
@@ -36,9 +37,9 @@ void main() {
   float dist = max(length(toCam), 1e-4);
   // Ruban toujours face a la camera, jamais plus fin qu'un pixel (energie conservee au-dela)
   vec3 side = normalize(cross(normalize(mat3(modelMatrix) * tangent), toCam / dist));
-  float halfWidth = max(uWidth, dist * uPixelWorld * uPixels) * (1.0 + uLatex * 4.0);
+  float halfWidth = max(uWidth, dist * uPixelWorld * uPixels);
   world.xyz += side * aRing.y * halfWidth * 3.0;
-  vEnergy = uWidth * (1.0 + uLatex * 4.0) / halfWidth;
+  vEnergy = uWidth / halfWidth;
   vSide = aRing.y * 3.0;
   vAngle = a;
   vDist = dist;
@@ -91,10 +92,11 @@ void main() {
   float arcs = arc1 + arc2 * 0.4;
   vec3 line = mix(vec3(0.74, 0.83, 1.0), uFormula, uTint);
   vec3 hot = mix(vec3(1.0, 0.99, 0.97), uFormula, uTint * 0.3);
-  // Dans le ballon : filets et arcs roses, les arcs gardent un coeur clair
+  // Dans le ballon : filets et arcs de la teinte du latex (pas blancs), plus discrets ; les arcs gardent une
+  // tete claire
   vec3 rt = roseTint();
-  line = mix(line, mix(rt, vec3(1.0), 0.3), uRose * 0.85);
-  hot = mix(hot, mix(vec3(1.0, 0.97, 0.98), rt, 0.4), uRose);
+  line = mix(line, rt * 0.7, uRose * 0.9);
+  hot = mix(hot, mix(rt, vec3(1.0, 0.96, 0.97), 0.3), uRose);
   vec3 col = line * uBase + hot * arcs * uArc;
   // Au bout, la teinte de la formule gagne les anneaux lointains
   float far = smoothstep(uDepth * 0.1, uDepth * 0.5, vDist);
@@ -104,17 +106,9 @@ void main() {
   float lit = smoothstep(threshold, threshold + 0.08, uSpace);
   // Pres de la camera (porte franchie) et au loin : fondu
   float fade = smoothstep(0.35, 2.2, vDist) * (1.0 - smoothstep(uDepth * 0.55, uDepth, vDist));
-  vec4 o = vec4(col * profile * lit * fade, 0.0);
-  // Strie de latex etire : pli sombre au milieu, filets clairs de part et d'autre, l'arc glisse dessus
-  if (uLatex > 0.0) {
-    float w = lit * fade * min(vEnergy * 3.0, 1.0);
-    float fold = exp(-x * x * 1.6) * w;
-    float lips = exp(-pow(abs(x) - 1.3, 2.0) * 3.0) * w;
-    vec3 hi = uMembrane * (0.12 + 0.35 * arcs) * lips;
-    float a = fold * 0.6;
-    o = mix(o, vec4(uMembrane * 0.12 * a + hi, a), uLatex);
-  }
-  gl_FragColor = o;
+  // La membrane se referme : les anneaux s'y dissolvent
+  float keep = (1.0 - 0.35 * uRose) * (1.0 - smoothstep(0.0, 0.6, uLatex));
+  gl_FragColor = vec4(col * profile * lit * fade * keep, 0.0);
   #include <colorspace_fragment>
 }`;
 
@@ -327,17 +321,20 @@ void main() {
     vec3 b2 = cross(ax, b1);
     float th = acos(clamp(dot(d, ax), -1.0, 1.0));
     vec2 az = normalize(vec2(dot(d, b1), dot(d, b2)) + vec2(1e-5, 0.0));
-    float st = snoise(vec3(az * 6.0, th * 0.8)) * 0.6 + snoise(vec3(az * 21.0, th * 2.2 + 4.0)) * 0.4;
-    float fine = snoise(vec3(az * 64.0, th * 5.0 + 9.0));
+    // Marbrure du latex (epaisseur inegale, nuageuse) ; grain fin le long des meridiens pres du col seulement
+    // (des stries partout faisaient des rayons)
+    float st = snoise(d * 2.6 + 2.0) * 0.6 + snoise(d * 6.5 + 9.0) * 0.4;
+    float fine = snoise(vec3(az * 48.0, th * 4.0 + 9.0));
     float key = 0.5 + 0.5 * dot(d, normalize(uKeyDir));
     float thick = 1.0 - smoothstep(0.05, 1.1, th);
-    float lum = (0.3 + 0.9 * key * key) * (1.0 + 0.22 * st + 0.07 * fine) * (1.0 - 0.5 * thick);
+    float lum = (0.3 + 0.9 * key * key) * (1.0 + 0.16 * st + 0.05 * fine * thick) * (1.0 - 0.5 * thick);
     float top = max(uMembrane.r, max(uMembrane.g, uMembrane.b));
     vec3 deep = uMembrane * uMembrane / max(top, 1e-3);
-    vec3 mem = mix(uMembrane, deep, thick * 0.8) * lum * 0.8;
+    // Membrane sombre (la nuit de la galaxie la couvre encore) : pas un voile clair qui cache tout
+    vec3 mem = mix(uMembrane, deep, thick * 0.8) * lum * 0.3;
     // La galaxie reste vue au travers du latex, teintee par lui (tout devient rose, les etoiles demeurent)
     vec3 tintM = uMembrane / max(top, 1e-3);
-    col = mix(col, mem + col * (0.4 + 1.8 * tintM), uLatex);
+    col = mix(col, mem + col * (0.55 + 1.3 * tintM), uLatex);
   }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>

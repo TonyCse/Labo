@@ -685,3 +685,130 @@ void main() {
   gl_FragColor = vec4(col * uReveal * uCycle, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/**
+ * Trou noir du decor du demi-tour (2026-12-25, demande : "des planetes ou un trou noir, mais realiste") :
+ * rayons lances depuis la camera et courbes par la gravite (orbite de photon de Schwarzschild exacte dans
+ * cette parametrisation : acceleration -3/2 h^2 x / r^5, rayon de Schwarzschild = 1), pas proportionnels a
+ * la distance ; disque d'accretion mince croise par le rayon (image directe, image du dessous et du dessus
+ * courbees autour de l'ombre, anneaux de photons) : profil de temperature de Novikov-Thorne, volutes qui
+ * tournent a la vitesse de Kepler, decalage Doppler (le cote qui vient vers nous plus vif et plus bleu) et
+ * decalage gravitationnel ; ombre (parametre d'impact critique 3 sqrt(3) / 2), bord anticrenele. Le fond
+ * n'est pas devie (le ciel du tunnel passe au travers). Quad face a la camera, premultiplie, HDR.
+ */
+export const BLACKHOLE_VS = /* glsl */ `
+uniform vec3 uCenter;
+uniform float uQuad;
+varying vec3 vView;
+void main() {
+  vec4 c = viewMatrix * vec4(uCenter, 1.0);
+  c.xy += position.xy * uQuad;
+  vView = c.xyz;
+  gl_Position = projectionMatrix * c;
+}`;
+
+export const BLACKHOLE_FS = /* glsl */ `
+uniform vec3 uCenter;
+uniform float uRs;
+uniform vec3 uDiskN;
+uniform vec3 uDiskU;
+uniform float uShow;
+uniform float uReveal;
+uniform float uTime;
+uniform float uSteps;
+uniform vec3 uTint;
+uniform float uRose;
+uniform float uGain;
+varying vec3 vView;
+${SPACE_NOISE}
+
+const float BOUND = 15.0;
+const float RIN = 3.0;
+const float ROUT = 10.5;
+const float BCRIT = 2.598;
+
+// Rampe du corps noir (temperature relative) : rouge sombre, orange, blanc chaud, blanc bleute
+vec3 blackbody(float T) {
+  vec3 c = mix(vec3(0.9, 0.16, 0.02), vec3(1.0, 0.5, 0.14), smoothstep(0.05, 0.4, T));
+  c = mix(c, vec3(1.0, 0.86, 0.66), smoothstep(0.35, 0.8, T));
+  c = mix(c, vec3(0.86, 0.9, 1.0), smoothstep(0.85, 1.4, T));
+  return c;
+}
+
+void main() {
+  // Dessine a chaque image (premier vrai dessin pendant le pivot : une image sautait sur telephone) ; rien a
+  // calculer tant qu'il n'a pas paru
+  if (uShow * uReveal < 0.002) discard;
+  vec3 rd = normalize(transpose(mat3(viewMatrix)) * vView);
+  vec3 ro = (cameraPosition - uCenter) / uRs;
+  float b = dot(ro, rd);
+  float disc = b * b - (dot(ro, ro) - BOUND * BOUND);
+  // Parametre d'impact (conserve) : ombre anticrenelee
+  float imp = length(cross(ro, rd));
+  float aaI = max(fwidth(imp), 1e-4);
+  if (disc <= 0.0) discard;
+  vec3 x = ro + rd * max(-b - sqrt(disc), 0.0);
+  vec3 v = rd;
+  vec3 hv = cross(x, v);
+  float h2 = dot(hv, hv);
+  vec3 e1 = uDiskU;
+  vec3 e2 = cross(uDiskN, uDiskU);
+  vec3 acc = vec3(0.0);
+  float trans = 1.0;
+  float rmin = 1e3;
+  float prevSide = dot(x, uDiskN);
+  for (int i = 0; i < 170; i++) {
+    if (float(i) >= uSteps) break;
+    float r = length(x);
+    rmin = min(rmin, r);
+    if (r < 1.0) break;
+    if (r > BOUND + 0.01 && dot(x, v) > 0.0) break;
+    float dt = clamp(0.1 * r, 0.02, 0.9);
+    vec3 a = -1.5 * h2 * x / pow(r, 5.0);
+    vec3 xn = x + v * dt + 0.5 * a * dt * dt;
+    float rn = length(xn);
+    vec3 an = -1.5 * h2 * xn / pow(rn, 5.0);
+    v += 0.5 * (a + an) * dt;
+    float side = dot(xn, uDiskN);
+    if (side * prevSide < 0.0) {
+      vec3 hit = mix(x, xn, prevSide / (prevSide - side));
+      vec3 pd = hit - uDiskN * dot(hit, uDiskN);
+      float rr = length(pd);
+      if (rr > RIN * 0.92 && rr < ROUT) {
+        // Rotation de Kepler : les volutes tournent plus vite pres du bord interieur
+        float phi = atan(dot(pd, e2), dot(pd, e1)) - uTime * 0.9 * pow(rr / RIN, -1.5);
+        float lr = log(rr);
+        // Volutes etirees le long de l'orbite (peu de stries radiales : pas un disque vinyle)
+        vec3 qa = vec3(cos(phi) * 1.3, sin(phi) * 1.3, lr * 6.5);
+        float n = 0.6 * snoise(qa) + 0.28 * snoise(qa * vec3(2.0, 2.0, 2.3) + 4.0) + 0.12 * snoise(vec3(cos(phi) * 4.0, sin(phi) * 4.0, lr * 16.0));
+        float dens = smoothstep(RIN * 0.92, RIN * 1.15, rr) * (1.0 - smoothstep(ROUT * 0.5, ROUT, rr)) * clamp(0.7 + 0.4 * n, 0.0, 1.0);
+        // Temperature (Novikov-Thorne simplifie), Doppler et decalage gravitationnel
+        float T = 2.6 * pow(RIN / rr, 0.75) * pow(max(1.0 - sqrt(RIN * 0.92 / rr), 0.0), 0.25);
+        float beta = min(sqrt(0.5 / rr), 0.62);
+        vec3 flow = normalize(cross(uDiskN, pd));
+        float cosT = dot(flow, -normalize(v));
+        float gamma = inversesqrt(1.0 - beta * beta);
+        float shift = sqrt(max(1.0 - 1.0 / rr, 0.0)) / (gamma * (1.0 - beta * cosT));
+        vec3 em = blackbody(T * shift) * pow(shift, 3.5) * T * T * (0.75 + 0.5 * n);
+        float op = clamp(dens * 1.15, 0.0, 0.96);
+        acc += trans * em * op;
+        trans *= 1.0 - op;
+      }
+    }
+    prevSide = side;
+    x = xn;
+    if (trans < 0.01) break;
+  }
+  // Lueur autour de l'orbite des photons (lumiere du disque diffusee) et anneau de photons : filet fin et
+  // lumineux juste au bord de l'ombre (lumiere qui a tourne autour du trou)
+  vec3 halo = blackbody(0.9) * 0.05 * exp(-max(rmin - 1.5, 0.0) * 1.1) * (1.0 - smoothstep(9.0, BOUND, imp));
+  float shadow = 1.0 - smoothstep(BCRIT - aaI, BCRIT + aaI, imp);
+  float ring = exp(-max(imp - BCRIT, 0.0) / max(0.05, aaI)) * (1.0 - shadow);
+  float alpha = max(1.0 - trans, max(shadow, ring * 0.9));
+  vec3 col = acc * uGain + (halo + blackbody(1.05) * 0.9 * ring) * trans * (1.0 - shadow);
+  // Dans le ballon : le jour qui passe le latex teinte la lumiere
+  col = mix(col, col * uTint, uRose * 0.3);
+  float k = uShow * uReveal;
+  gl_FragColor = vec4(col * k, alpha * k);
+  #include <colorspace_fragment>
+}`;

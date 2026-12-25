@@ -4,6 +4,8 @@ import { seededRandom } from '@/lib/math';
 import type { BizarreTuning } from '../config';
 import { pathPoint, type TunnelTuning } from './path';
 import {
+  BLACKHOLE_FS,
+  BLACKHOLE_VS,
   COMET_FS,
   COMET_VS,
   CRAFT_FS,
@@ -100,6 +102,33 @@ const PLANETS: PlanetSpec[] = [
   { kind: 3, s: 31, x: 5, y: 3.2, radius: 0.95, tilt: [10, 30], spin: 0.07, colors: ['#93502e', '#4f3526', '#c98f5f'], atmo: ['#d8a07a', 0.3], shell: 1.04, seed: 23.5, fade: [26, 36] },
   { kind: 2, s: 13, x: -2.8, y: 1.6, radius: 0.45, tilt: [0, 12], spin: 0.03, colors: ['#8e8b86', '#4e4c48', '#000000'], atmo: ['#000000', 0], shell: 0, seed: 5.1, fade: [20, 28] },
 ];
+
+/**
+ * Décor du demi-tour (2026-12-25, demandé : « quand on tourne la caméra dans le tunnel ça fait trop vide,
+ * ajoute des éléments de l'espace dans le fond, des planètes ou un trou noir, mais réaliste ») : posés dans
+ * le repère de la caméra au bout du tunnel, en lacet `yaw` (part de π : 0 devant, 1 derrière, du côté où elle
+ * pivote), hauteur `pitch` (°), à `distance` unités ; paraissent pendant le pivot (`look`). Une géante de
+ * glace à anneau mince passe au milieu du demi-tour ; le trou noir (rayon de Schwarzschild `rs`, disque
+ * incliné de `tilt`° vers l'objectif et tourné de `roll`° dans l'écran) arrive ensuite et reste dans le
+ * champ, à droite, une fois retournée (portrait : plus près de l'axe, `yawPortrait`).
+ */
+const HOLE = { yaw: 0.925, yawPortrait: 0.985, pitch: 2, distance: 96, rs: 1.95, tilt: 10, roll: -17 };
+const GIANT = { yaw: 0.5, yawPortrait: 0.5, pitch: -8, distance: 44 };
+const GIANT_SPEC: PlanetSpec = {
+  kind: 0,
+  s: 0,
+  x: 0,
+  y: 0,
+  radius: 7.2,
+  tilt: [14, -24],
+  spin: 0.03,
+  colors: ['#a3c9df', '#86b0cc', '#c9e2ee'],
+  atmo: ['#a8d4f2', 0.55],
+  shell: 1.05,
+  seed: 41.3,
+  ring: { inner: 1.55, outer: 2.05, opacity: 0.4, a: '#9aa5b0', b: '#454b52' },
+  fade: [1e4, 2e4],
+};
 
 /** Engins et astéroïdes : pleins à 20 unités, pas encore là à 28. */
 const SMALL_FADE: [number, number] = [20, 28];
@@ -298,6 +327,8 @@ export interface SpaceFrame {
   rose: number;
   membrane: THREE.Color;
   reach: number;
+  /** Part du pivot (0 → 1) : le décor du demi-tour paraît. */
+  look: number;
 }
 
 export class SpaceObjects {
@@ -317,6 +348,10 @@ export class SpaceObjects {
     uTime: { value: 0 },
   };
   private readonly smallFade = { value: new THREE.Vector2(...SMALL_FADE) };
+  /** Apparition du décor du demi-tour (étoiles × pivot). */
+  private readonly backReveal = { value: 0 };
+  private readonly hole: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private giant: Planet | null = null;
   private readonly sphere = new THREE.SphereGeometry(1, 96, 64);
   private readonly planets: Planet[] = [];
   private readonly crafts: Craft[] = [];
@@ -330,13 +365,15 @@ export class SpaceObjects {
 
   constructor() {
     const s = this.shared;
-    for (const spec of PLANETS) {
+    for (const spec of [...PLANETS, GIANT_SPEC]) {
+      const back = spec === GIANT_SPEC;
       const group = new THREE.Group();
       const ringOn = !!spec.ring;
       const body = new THREE.Mesh(
         this.sphere,
         shader(PLANET_VS, PLANET_FS, {
           ...s,
+          uReveal: back ? this.backReveal : s.uReveal,
           uColA: { value: new THREE.Color(spec.colors[0]) },
           uColB: { value: new THREE.Color(spec.colors[1]) },
           uColC: { value: new THREE.Color(spec.colors[2]) },
@@ -365,6 +402,7 @@ export class SpaceObjects {
             SHELL_FS,
             {
               ...s,
+              uReveal: body.material.uniforms.uReveal,
               uCenter: body.material.uniforms.uCenter,
               uRadius: body.material.uniforms.uRadius,
               uOuter: { value: spec.shell },
@@ -387,6 +425,7 @@ export class SpaceObjects {
             RING_PLANET_FS,
             {
               ...s,
+              uReveal: body.material.uniforms.uReveal,
               uCenter: body.material.uniforms.uCenter,
               uRadius: body.material.uniforms.uRadius,
               uAxis: body.material.uniforms.uAxis,
@@ -403,10 +442,39 @@ export class SpaceObjects {
         ring.renderOrder = ORDER_RING;
         group.add(ring);
       }
-      this.planets.push({ spec, group, body, shell, ring });
+      const planet = { spec, group, body, shell, ring };
+      if (back) this.giant = planet;
+      this.planets.push(planet);
       this.group.add(group);
       for (const mesh of [body, shell, ring]) if (mesh) this.meshes.push(mesh);
     }
+
+    // Trou noir : quad face à la caméra, rayons courbés dans le shader ; avant les planètes (elles le cachent)
+    this.hole = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      shader(
+        BLACKHOLE_VS,
+        BLACKHOLE_FS,
+        {
+          uCenter: { value: new THREE.Vector3() },
+          uQuad: { value: 1 },
+          uRs: { value: 1 },
+          uDiskN: { value: new THREE.Vector3(0, 1, 0) },
+          uDiskU: { value: new THREE.Vector3(1, 0, 0) },
+          uShow: { value: 0 },
+          uReveal: this.backReveal,
+          uTime: { value: 0 },
+          uSteps: { value: 120 },
+          uTint: { value: new THREE.Color(1, 1, 1) },
+          uRose: { value: 0 },
+          uGain: { value: 1 },
+        },
+        { depthWrite: false, premultipliedAlpha: true, blending: THREE.NormalBlending },
+      ),
+    );
+    this.hole.renderOrder = ORDER_SOLID - 20;
+    this.group.add(this.hole);
+    this.meshes.push(this.hole);
 
     this.craftGeometries = { satellite: createSatellite(), probe: createProbe(), station: createStation() };
     const craftMaterial = shader(CRAFT_VS, CRAFT_FS, { ...s, uFade: this.smallFade }, { side: THREE.DoubleSide });
@@ -461,10 +529,11 @@ export class SpaceObjects {
   }
 
   /** Places et astéroïdes pour ce tracé, ce nombre d'astéroïdes et ce format (refaits s'ils changent). */
-  build(t: TunnelTuning, rocks: number, aspect: number, tuning: SpaceTuning) {
+  build(t: TunnelTuning, rocks: number, aspect: number, tuning: SpaceTuning, end: number, holeSteps: number) {
+    this.hole.material.uniforms.uSteps.value = holeSteps;
     // Portrait : écarts horizontaux resserrés (champ étroit), verticaux élargis, tailles réduites
     const portrait = Math.round(THREE.MathUtils.smoothstep(1 - aspect, 0, 0.35) * 20) / 20;
-    const key = JSON.stringify([t.helix, t.twist, t.twistPhase, t.lightAt, rocks, portrait, tuning.scale, tuning.spread]);
+    const key = JSON.stringify([t.helix, t.twist, t.twistPhase, t.lightAt, rocks, portrait, tuning.scale, tuning.spread, end]);
     if (key === this.key) return;
     this.key = key;
     const kx = THREE.MathUtils.lerp(1, 0.5, portrait) * tuning.spread;
@@ -475,8 +544,11 @@ export class SpaceObjects {
 
     for (const planet of this.planets) {
       const { spec, group, body } = planet;
-      const forward = pathFrame(spec.s, t, point, right, up);
-      group.position.copy(point).addScaledVector(right, spec.x * kx).addScaledVector(up, spec.y * ky);
+      const back = planet === this.giant;
+      const forward = pathFrame(back ? end : spec.s, t, point, right, up);
+      // Géante du demi-tour : axe penché vers la caméra retournée (lacet de π / 2 : rotation autour de l'avant)
+      if (back) this.backdrop(end, t, GIANT, portrait, group.position);
+      else group.position.copy(point).addScaledVector(right, spec.x * kx).addScaledVector(up, spec.y * ky);
       // Axe penché vers la caméra, puis tourné dans le plan de l'écran
       frameOrientation(right, up, forward, [spec.tilt[0], 0, spec.tilt[1]], group.quaternion, 'ZYX');
       const radius = spec.radius * ks;
@@ -502,6 +574,24 @@ export class SpaceObjects {
 
     this.layoutRocks(t, rocks, kx, ky, ks, placed);
 
+    // Trou noir : disque presque par la tranche (normale = haut de la marche, inclinée vers l'objectif de
+    // `tilt`, tournée de `roll` autour du regard)
+    const h = this.hole.material.uniforms;
+    const center = this.backdrop(end, t, HOLE, portrait, h.uCenter.value as THREE.Vector3);
+    const toward = new THREE.Vector3().subVectors(center, pathPoint(end, t, new THREE.Vector3())).normalize();
+    pathFrame(end, t, point, right, up);
+    const r = THREE.MathUtils.degToRad;
+    const normal = (h.uDiskN.value as THREE.Vector3)
+      .copy(up)
+      .multiplyScalar(Math.cos(r(HOLE.tilt)))
+      .addScaledVector(toward, -Math.sin(r(HOLE.tilt)))
+      .applyAxisAngle(toward, r(HOLE.roll))
+      .normalize();
+    (h.uDiskU.value as THREE.Vector3).crossVectors(normal, toward).normalize();
+    const rs = HOLE.rs * THREE.MathUtils.lerp(1, 0.8, portrait) * tuning.scale;
+    h.uRs.value = rs;
+    h.uQuad.value = rs * 15 * 1.04;
+
     const forward = pathFrame(COMET.s, t, point, right, up);
     this.cometStart.copy(point).addScaledVector(right, COMET.x * kx).addScaledVector(up, COMET.y * ky);
     this.cometDir
@@ -520,6 +610,22 @@ export class SpaceObjects {
       .multiplyScalar(COMET.tailLength * ks);
     this.comet.material.uniforms.uComa.value = COMET.coma * ks;
     this.comet.material.uniforms.uWidth.value = COMET.width * ks;
+  }
+
+  /** Place d'un objet du décor du demi-tour : autour de la caméra au bout du tunnel (profondeur `end`). */
+  private backdrop(end: number, t: TunnelTuning, place: { yaw: number; yawPortrait: number; pitch: number; distance: number }, portrait: number, out: THREE.Vector3) {
+    const { point, right, up } = this.scratch;
+    const forward = pathFrame(end, t, point, right, up);
+    const yaw = Math.PI * THREE.MathUtils.lerp(place.yaw, place.yawPortrait, portrait);
+    const pitch = THREE.MathUtils.degToRad(place.pitch);
+    // Le pivot tourne vers la gauche : lacet de l'avant (0) vers l'arrière (π) par la gauche
+    const dir = new THREE.Vector3()
+      .copy(forward)
+      .multiplyScalar(Math.cos(yaw))
+      .addScaledVector(right, -Math.sin(yaw))
+      .multiplyScalar(Math.cos(pitch))
+      .addScaledVector(up, Math.sin(pitch));
+    return out.copy(point).addScaledVector(dir, place.distance);
   }
 
   /** Amas d'astéroïdes en bas à gauche au milieu du trajet, quelques-uns épars ; jamais sur un autre objet. */
@@ -591,6 +697,14 @@ export class SpaceObjects {
     // Portée des fondus (la caméra retournée voit plus loin derrière elle)
     const reach = Math.max(f.reach, 1);
     for (const { spec, body } of this.planets) (body.material.uniforms.uFade.value as THREE.Vector2).set(spec.fade[0] * reach, spec.fade[1] * reach);
+    // Décor du demi-tour : paraît pendant le pivot ; le trou noir prend la teinte du jour au travers du latex
+    this.backReveal.value = f.reveal * Math.min(tuning.objects, 1) * THREE.MathUtils.smoothstep(f.look, 0.12, 0.45);
+    const h = this.hole.material.uniforms;
+    // Le trou noir s'efface plus tôt que le reste derrière la membrane (pas de fantôme du disque dans le rose)
+    h.uShow.value = this.backReveal.value;
+    h.uTime.value = clock;
+    (h.uTint.value as THREE.Color).copy(tint);
+    h.uRose.value = rose;
     this.smallFade.value.set(SMALL_FADE[0] * reach, SMALL_FADE[1] * reach);
 
     for (const { spec, group, body } of this.planets) {

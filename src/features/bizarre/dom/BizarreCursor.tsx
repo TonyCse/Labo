@@ -13,18 +13,12 @@ import { useBizarre } from '../store';
 // « Retourner » quand elle contient des pastilles de la formule (clic : vidée ; ses lettres tombent au
 // fond de la pastille qui bascule) ; « Défiler » après un temps sans geste, en haut de la page seulement
 // (invitation au manifeste ; ses lettres défilent), « Glisser » sur les pastilles (elle glisse, ses
-// lettres traînent), « Verser » au-dessus de la fiole (elle s'incline, ses lettres s'en écoulent),
-// « Retourner » sur une carte du contact posée (clic : elle fait un tour sur elle-même) ; une
+// lettres traînent), « Verser » au-dessus de la fiole (elle s'incline, ses lettres s'en écoulent) ; une
 // pastille tenue : main fermée (`CURSOR_GRAB_HAND`, sinon ces deux verbes). Styles propres à /bizarre
 // (`bizarre.css`, verbe en Megrim).
 
 const BIZARRE_CURSOR: CursorContext = {
-  sceneVerb: () => {
-    const target = useCursor.getState().target;
-    if (target === 'flask') return flaskEmpties() ? 'retourner' : 'secouer';
-    // Cartes du contact posées : un tour sur elles-mêmes au clic
-    return target === 'card' ? 'retourner' : null;
-  },
+  sceneVerb: () => (useCursor.getState().target === 'flask' ? (flaskEmpties() ? 'retourner' : 'secouer') : null),
   idleAllowed: () => useBizarre.getState().ready && scrollRuntime.screens < 0.05,
   reducedMotion: () => useBizarre.getState().reducedMotion,
 };
