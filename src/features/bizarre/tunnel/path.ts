@@ -128,8 +128,21 @@ export function updateTunnelView(
   still: boolean,
   t: TunnelTuning,
   back = 0,
+  pose: TunnelPose | null = null,
 ) {
   const v = tunnelView;
+  // Pose imposée (sortie : caméra calée sur celle du ballon, la galaxie vue dans le ballon) : ni inertie ni
+  // traînées ; la profondeur reste celle du défilement (retour au tunnel sans saut)
+  if (pose) {
+    camera.position.copy(pose.position);
+    camera.quaternion.copy(pose.quaternion);
+    camera.updateMatrixWorld();
+    orientation(0, t, v.start);
+    v.rel.copy(v.start).invert().multiply(pose.quaternion);
+    v.forward.set(0, 0, -1).applyQuaternion(pose.quaternion);
+    v.speed = 0;
+    return;
+  }
   const dt = Math.min(delta, 1 / 20);
   const previous = v.s;
   if (!v.primed || Math.abs(goal - v.s) > 14 || still) v.s = goal;
@@ -153,6 +166,20 @@ export function updateTunnelView(
   camera.quaternion.copy(quat);
   camera.updateMatrixWorld();
   v.rel.copy(v.start).invert().multiply(quat);
+}
+
+export type TunnelPose = { position: THREE.Vector3; quaternion: THREE.Quaternion };
+
+/** Distance de la caméra à la lumière du bout quand elle a reculé jusqu'au col (sortie). */
+export const NECK_GAP = 0.55;
+
+/** Pose de la caméra du tunnel au col : reculée jusqu'à `NECK_GAP` de la lumière, retournée (sans regard au pointeur). */
+export function neckPose(t: TunnelTuning, out: TunnelPose) {
+  const s = t.lightAt - NECK_GAP;
+  orientation(s, t, out.quaternion);
+  out.quaternion.multiply(turnBack.setFromEuler(turnEuler.set(0, Math.PI, 0, 'YXZ')));
+  pathPoint(s, t, out.position);
+  return out;
 }
 
 /** Portrait : l'hélice se resserre (champ horizontal étroit : la lumière du bout resterait hors cadre). */

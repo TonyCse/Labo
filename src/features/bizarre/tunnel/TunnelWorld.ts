@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { STAR_FS, STAR_VS, starColor } from '@/components/tunnel/starShader';
 import { seededRandom } from '@/lib/math';
 import { CAMERA } from '../config';
-import { layoutRings, pathPoint, smoothstep, tunnelView, updateTunnelView, type RingLayout, type TunnelTuning } from './path';
+import { layoutRings, pathPoint, tunnelView, updateTunnelView, type RingLayout, type TunnelPose, type TunnelTuning } from './path';
 import { SpaceObjects, type SpaceTuning } from './space';
 import { DUST_FS, DUST_VS, LIGHT_FS, LIGHT_VS, RING_FS, RING_VS, SKY_FS, SKY_VS } from './tunnelShaders';
 
@@ -202,6 +202,16 @@ export interface TunnelFrame {
   /** Pivot de la caméra vers d'où elle vient (rad, 0 → pi) : elle recule vers le col ; part du pivot (0 → 1). */
   back: number;
   look: number;
+  /**
+   * Voile de la membrane sur le ciel (0 → 1, séparé de `latex` : la galaxie reste vue au travers) ; lumière du
+   * bout dessinée (non : la caméra est hors du tunnel, le vrai col du ballon la remplace) ; pose imposée de la
+   * caméra (galaxie vue dans le ballon), sinon la marche au défilement.
+   */
+  skin: number;
+  light: boolean;
+  pose: TunnelPose | null;
+  /** Champ vertical (degrés) : élargi pour que la galaxie vue dans le ballon rétrécisse avec lui ; sinon celui de la scène. */
+  fov?: number;
 }
 
 export class TunnelWorld {
@@ -266,7 +276,7 @@ export class TunnelWorld {
           uBand: { value: 1 },
           uLanes: { value: 0.8 },
           uRose: this.shared.uRose,
-          uLatex: this.shared.uLatex,
+          uLatex: { value: 0 },
           uMembrane: this.shared.uMembrane,
           uNeckDir: { value: new THREE.Vector3(0, 0, -1) },
           uKeyDir: { value: KEY_DIR },
@@ -372,13 +382,14 @@ export class TunnelWorld {
     const w = Math.max(f.width, 1);
     const h = Math.max(f.height, 1);
     camera.aspect = w / h;
+    camera.fov = f.fov ?? CAMERA.fov;
     // Point de fuite au centre du trou : la vue est décalée (sous-rectangle d'une vue plus grande)
     const ox = w / 2 - f.vanishX;
     const oy = h / 2 - f.vanishY;
     if (Math.abs(ox) > 0.01 || Math.abs(oy) > 0.01) camera.setViewOffset(w, h, ox, oy, w, h);
     else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateProjectionMatrix();
-    updateTunnelView(camera, f.goal, f.pointerX, f.pointerY, f.delta, f.still, t, f.back);
+    updateTunnelView(camera, f.goal, f.pointerX, f.pointerY, f.delta, f.still, t, f.back, f.pose);
     const v = tunnelView;
 
     const s = this.shared;
@@ -403,6 +414,7 @@ export class TunnelWorld {
     sky.uBandWidth.value = t.bandWidth;
     sky.uLanes.value = t.dustLanes;
     sky.uBand.value = t.milkyWay;
+    sky.uLatex.value = f.skin;
     // Direction du col (lumière du bout) dans le repère du départ
     if (f.rose > 0 || f.latex > 0) {
       const neck = this.scratch.neck.copy(this.light.position).sub(camera.position);
@@ -442,6 +454,7 @@ export class TunnelWorld {
     d.uWidthPx.value = t.dustWidth;
     d.uIntensity.value = t.dustIntensity;
 
+    this.light.visible = f.light;
     const l = this.light.material.uniforms;
     l.uArrival.value = f.arrival;
     // Le col est plus large que la lumière : il s'évase jusqu'à la membrane
@@ -453,10 +466,9 @@ export class TunnelWorld {
     l.uPleats.value = f.pleats;
 
     // Rosis par le jour qui passe le latex ; retournée, la caméra les voit de plus loin (le chemin de
-    // l'aller) ; derrière la membrane, ils s'effacent
-    const veil = 1 - smoothstep(f.latex, 0.3, 0.95);
+    // l'aller) ; ils restent visibles jusqu'au bout (2026-12-26, demandé : la galaxie se voit dans le ballon)
     this.space.update(
-      { delta: f.delta, still: f.still, reveal: f.stars * veil, arrival: f.arrival, formula: f.formula, rose: f.rose, membrane: f.membrane, reach: 1 + 0.7 * f.look, look: f.look },
+      { delta: f.delta, still: f.still, reveal: f.stars, arrival: f.arrival, formula: f.formula, rose: f.rose, membrane: f.membrane, reach: 1 + 0.7 * f.look, look: f.look },
       t,
       space,
       w,

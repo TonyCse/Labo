@@ -5,13 +5,15 @@ import { LuminanceMaterial, MipmapBlurPass } from 'postprocessing';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { colorRuntime } from '../colors';
+import { BALLOON_LIP } from '../balloon/geometry';
 import { balloonPalette } from '../balloon/palette';
-import { BZ_QUALITY } from '../config';
+import { balloonView, walkPose } from '../balloon/view';
+import { BZ_QUALITY, CAMERA } from '../config';
 import { isPartVisible } from '../params';
-import { exitShape, portalRuntime, portalShape } from '../portal';
+import { exitShape, paperWalk, portalRuntime, portalShape } from '../portal';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
-import { framedTuning, smoothstep, tunnelView, type TunnelTuning } from '../tunnel/path';
+import { framedTuning, NECK_GAP, neckPose, smoothstep, tunnelView, type TunnelPose, type TunnelTuning } from '../tunnel/path';
 import { TunnelWorld } from '../tunnel/TunnelWorld';
 import { attachTunnelWords, hideTunnelWords, placeTunnelWords } from '../tunnel/words';
 import { backgroundUniforms, FULLSCREEN_VS } from './backgroundGlsl';
@@ -30,8 +32,91 @@ import { srgb } from './srgb';
 // formule), la caméra pivote vers d'où elle vient (le chemin de l'aller), puis membrane de latex et recul vers
 // le col (la lumière du bout) ; au relais, le tunnel passe par-dessus le ballon vu de dedans (`Balloon.tsx`)
 // et s'y fond ; col franchi (`paper`), il n'est plus dessiné : la caméra du ballon recule à travers le col.
+// La galaxie reste vue dans le ballon (2026-12-26, demandé : « voir le contenu de la galaxie jusqu'à la
+// fermeture complète du ballon ») : dès le relais, le tunnel étalonné est aussi rendu dans une image à l'échelle
+// de l'écran (`graded`, `balloonView.galaxy`), lue par le shader du ballon là où l'on voit son intérieur ; col
+// franchi, la caméra du tunnel est calée sur celle du ballon (`galaxyPose` : même pose au col, recul à l'échelle
+// du col), jusqu'à ce que les étoiles du ballon prennent le relais (nœud fermé).
 
 const WHITE = new THREE.Color(1, 1, 1);
+/** Voile de la membrane sur le ciel du tunnel (part du latex) : léger, la galaxie reste vue au travers. */
+const SKIN = 0.45;
+
+/** Étalonnage de la galaxie (uniforms du portail), comme dans le trou du R. */
+function applyGrade(u: Record<string, THREE.IUniform>, t: TunnelTuning, W: number, H: number, time: number) {
+  u.uBloom.value = t.bloom;
+  u.uExposure.value = t.exposure;
+  // Balance des blancs de l'accueil : température (bleu ↔ ambre), teinte (vert ↔ magenta), gains linéaires
+  const warm = t.temperature * 0.12;
+  const tint = t.tint * 0.08;
+  (u.uBalance.value as THREE.Vector3).set(1 + warm + tint * 0.5, 1 - tint, 1 - warm + tint * 0.5);
+  u.uFilmic.value = t.filmic;
+  u.uContrast.value = t.contrast;
+  u.uSaturation.value = t.saturation;
+  u.uLift.value = t.lift;
+  srgb(t.shadows, u.uShadowTint.value as THREE.Vector3);
+  u.uShadowAmount.value = t.shadowAmount;
+  srgb(t.highlights, u.uHighlightTint.value as THREE.Vector3);
+  u.uHighlightAmount.value = t.highlightAmount;
+  (u.uAberration.value as THREE.Vector2).set(t.aberration, t.aberration * (W / Math.max(H, 1)));
+  u.uAberrationStart.value = t.aberrationStart;
+  u.uGrain.value = t.grain;
+  u.uGrainFrame.value = Math.floor(time * t.grainRate);
+}
+
+const anchor = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+const neckAt: TunnelPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+const mapped: TunnelPose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+const turn = new THREE.Quaternion();
+const since = new THREE.Quaternion();
+const anchorInverse = new THREE.Quaternion();
+const IDENTITY = new THREE.Quaternion();
+const ball = new THREE.Vector3();
+/**
+ * Galaxie vue dans le ballon, col franchi : part des rotations de la caméra du ballon reprise par celle du tunnel
+ * (en entier, elle pivote de 90° autour du ballon et regarde ailleurs dans l'espace : le trou noir sortait du
+ * ballon ; un peu : la parallaxe reste) ; rayon du ballon à l'écran (part de la hauteur) sous lequel la galaxie
+ * rétrécit avec lui (champ élargi, centré sur lui : elle est dedans).
+ */
+const GALAXY_TURN = 0.12;
+const GALAXY_FIT = 0.95;
+
+/**
+ * Caméra du tunnel calée sur celle du ballon, col franchi : au col, la pose de la caméra du tunnel reculée
+ * jusqu'au col (`neckPose`) ; ensuite, ses rotations et son recul, à l'échelle (la lèvre du ballon est la
+ * lumière du bout, à `NECK_GAP` derrière elle) : le tunnel est dans le ballon, vu par son ouverture puis au
+ * travers du latex.
+ */
+function galaxyPose(t: TunnelTuning, walkAtNeck: number, out: TunnelPose) {
+  const camera = balloonView.camera;
+  walkPose(walkAtNeck, balloonView.target.y, balloonView.distance, anchor.position, anchor.quaternion);
+  neckPose(t, neckAt);
+  const scale = NECK_GAP / Math.max(anchor.position.y - BALLOON_LIP.y, 0.05);
+  const inverse = anchorInverse.copy(anchor.quaternion).invert();
+  turn.copy(neckAt.quaternion).multiply(inverse);
+  // Rotation de la caméra du ballon depuis le col (repère du monde), reprise en partie
+  since.copy(camera.quaternion).multiply(inverse);
+  since.slerpQuaternions(IDENTITY, since, GALAXY_TURN);
+  out.position.copy(camera.position).sub(anchor.position).applyQuaternion(turn).multiplyScalar(scale).add(neckAt.position);
+  out.quaternion.copy(turn).multiply(since).multiply(anchor.quaternion);
+  return out;
+}
+
+/** Centre du ballon courant à l'écran (px CSS) et part du champ qu'y garde la galaxie (1 : telle quelle). */
+function galaxyFrame(W: number, H: number, out: { x: number; y: number; k: number }) {
+  const camera = balloonView.camera;
+  ball.set(0, balloonView.body.center, 0);
+  const d = Math.max(ball.distanceTo(camera.position), 1e-3);
+  ball.project(camera);
+  out.x = (ball.x * 0.5 + 0.5) * W;
+  out.y = (0.5 - ball.y * 0.5) * H;
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const r = balloonView.body.radius;
+  const radiusPx = (r / Math.sqrt(Math.max(d * d - r * r, 1e-6)) / tan) * (H / 2);
+  out.k = Math.min(1, Math.max(0.15, radiusPx / (GALAXY_FIT * H)));
+  return out;
+}
+const framing = { x: 0, y: 0, k: 1 };
 
 type Bloom = {
   bright: THREE.WebGLRenderTarget;
@@ -73,6 +158,8 @@ export function Portal() {
     const blur = new MipmapBlurPass();
     blur.initialize(gl, false, THREE.HalfFloatType);
     const bloom: Bloom = { bright, brightPass, blur };
+    // Galaxie étalonnée (sRGB, à l'échelle de l'écran) : lue par le ballon là où l'on voit son intérieur
+    const graded = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     const blank = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
     blank.needsUpdate = true;
     const material = new THREE.ShaderMaterial({
@@ -118,8 +205,28 @@ export function Portal() {
       depthTest: false,
       depthWrite: false,
     });
-    return { world, target, bloom, blank, material, formula: new THREE.Color(), membrane: new THREE.Color(), deep: new THREE.Color() };
+    const gradeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    gradeQuad.frustumCulled = false;
+    const grade = { scene: new THREE.Scene().add(gradeQuad), camera: new THREE.Camera(), quad: gradeQuad };
+    return { world, target, bloom, blank, material, graded, grade, formula: new THREE.Color(), membrane: new THREE.Color(), deep: new THREE.Color() };
   }, [gl]);
+
+  /** Galaxie étalonnée dans `graded` (trou couvrant, opaque) ; `link` : rendu à vide (programme lié). */
+  const renderGraded = (link = false) => {
+    const { material, graded, grade } = parts;
+    const u = material.uniforms;
+    const keep = [u.uCover.value, u.uAlpha.value, u.uFade.value];
+    u.uCover.value = 1;
+    u.uAlpha.value = 1;
+    u.uFade.value = 0;
+    if (link) grade.quad.geometry.setDrawRange(0, 0);
+    const previous = gl.getRenderTarget();
+    gl.setRenderTarget(graded);
+    gl.render(grade.scene, grade.camera);
+    gl.setRenderTarget(previous);
+    if (link) grade.quad.geometry.setDrawRange(0, Infinity);
+    [u.uCover.value, u.uAlpha.value, u.uFade.value] = keep;
+  };
   useEffect(
     () => () => {
       parts.world.dispose();
@@ -129,10 +236,21 @@ export function Portal() {
       (parts.bloom.brightPass.scene.children[0] as THREE.Mesh).geometry.dispose();
       parts.bloom.blur.dispose();
       parts.blank.dispose();
+      parts.graded.dispose();
+      parts.grade.quad.geometry.dispose();
       parts.material.dispose();
     },
     [parts],
   );
+
+  // Image publiée depuis un effet (StrictMode appelle le calcul de `parts` deux fois : la cible publiée doit être
+  // celle qu'on rend)
+  useEffect(() => {
+    balloonView.galaxy.texture = parts.graded.texture;
+    return () => {
+      if (balloonView.galaxy.texture === parts.graded.texture) balloonView.galaxy.texture = null;
+    };
+  }, [parts]);
 
   useEffect(() => attachTunnelWords(), []);
   useEffect(() => {
@@ -167,6 +285,7 @@ export function Portal() {
     const rh = Math.max(1, Math.round(H * pr));
     if (target.width !== rw || target.height !== rh) {
       target.setSize(rw, rh);
+      parts.graded.setSize(rw, rh);
       const bw = Math.max(1, Math.round(rw / 2));
       const bh = Math.max(1, Math.round(rh / 2));
       bloom.bright.setSize(bw, bh);
@@ -192,6 +311,7 @@ export function Portal() {
       prepared.current = 'done';
       world.warm(gl, target);
       renderBloom(gl, target, bloom);
+      renderGraded(true);
     }
 
     const counter = finalWord.counter;
@@ -228,7 +348,7 @@ export function Portal() {
     const arrival = smoothstep(portalRuntime.tunnel, span - 1.5, span - 0.1);
     const ex = exitShape(portalRuntime.exit, p);
     const depth = portalRuntime.tunnel * t.travel;
-    const neck = Math.max(depth, t.lightAt - 0.55);
+    const neck = Math.max(depth, t.lightAt - NECK_GAP);
     const goal = reduced ? 0 : portalRuntime.exit > 0 ? depth + (neck - depth) * ex.rush : portalRuntime.tunnel > 0 ? depth : -p.approach * shape.approach;
     parts.formula.set(colorRuntime.mid).lerp(WHITE, 0.25);
     // Teintes du ballon : celles de la formule enregistrée (rose sans pastille)
@@ -260,6 +380,10 @@ export function Portal() {
         pleats: balloon.pleats,
         back: reduced ? 0 : Math.PI * ex.pivot,
         look: reduced ? 0 : ex.pivot,
+        // Voile léger, retiré pendant le relais : dans le ballon, le vrai latex le remplace
+        skin: ex.latex * SKIN * (1 - portalRuntime.handoff),
+        light: true,
+        pose: null,
       },
       t,
       space,
@@ -282,28 +406,71 @@ export function Portal() {
     u.uRagged.value = p.ragged;
     u.uRim.value = p.rim;
     u.uShade.value = p.shade;
-    u.uBloom.value = t.bloom;
-    u.uExposure.value = t.exposure;
     // Relais : le tunnel, posé par-dessus le ballon vu de dedans, s'y fond (fondu enchaîné, sans éclair)
     u.uAlpha.value = 1 - portalRuntime.handoff;
     quad.renderOrder = portalRuntime.handoff > 0 ? 7.6 : 5.8;
-    // Balance des blancs de l'accueil : température (bleu ↔ ambre), teinte (vert ↔ magenta), gains linéaires
-    const warm = t.temperature * 0.12;
-    const tint = t.tint * 0.08;
-    (u.uBalance.value as THREE.Vector3).set(1 + warm + tint * 0.5, 1 - tint, 1 - warm + tint * 0.5);
-    u.uFilmic.value = t.filmic;
-    u.uContrast.value = t.contrast;
-    u.uSaturation.value = t.saturation;
-    u.uLift.value = t.lift;
-    srgb(t.shadows, u.uShadowTint.value as THREE.Vector3);
-    u.uShadowAmount.value = t.shadowAmount;
-    srgb(t.highlights, u.uHighlightTint.value as THREE.Vector3);
-    u.uHighlightAmount.value = t.highlightAmount;
-    (u.uAberration.value as THREE.Vector2).set(t.aberration, t.aberration * (W / Math.max(H, 1)));
-    u.uAberrationStart.value = t.aberrationStart;
-    u.uGrain.value = t.grain;
-    u.uGrainFrame.value = Math.floor(world.time * t.grainRate);
+    applyGrade(u, t, W, H, world.time);
+    // Le ballon vu de dedans, sous le tunnel qui s'y fond, montre la même galaxie (même image, à la même place)
+    if (portalRuntime.handoff > 0 && !reduced) renderGraded();
   }, -1);
+
+  // Col franchi : la galaxie dans le ballon, caméra du tunnel calée sur celle du ballon (après le ballon, qui pose
+  // sa caméra et la part de la galaxie à la priorité -1)
+  useFrame((state, delta) => {
+    const { world, target, bloom, material } = parts;
+    const t = framed.current.tuning;
+    const bz = useBizarre.getState();
+    if (!t || !visiblePart || !portalRuntime.paper || !balloonView.live || balloonView.galaxy.share <= 0.001 || bz.reducedMotion || prepared.current !== 'done') return;
+    const { portal: p, balloon } = useBizarreTuning.getState();
+    const { space } = useBizarreTuning.getState();
+    const W = state.size.width;
+    const H = state.size.height;
+    parts.formula.set(colorRuntime.mid).lerp(WHITE, 0.25);
+    const palette = balloonPalette(balloon);
+    parts.membrane.set(palette.membrane);
+    parts.deep.set(palette.deep);
+    const fit = galaxyFrame(W, H, framing);
+    world.update(
+      {
+        goal: t.lightAt - NECK_GAP,
+        pointerX: 0,
+        pointerY: 0,
+        delta,
+        still: bz.freeze,
+        width: W,
+        height: H,
+        pixelRatio: target.width / Math.max(W, 1),
+        vanishX: fit.x,
+        vanishY: fit.y,
+        rings: 1,
+        stars: 1,
+        arrival: 1,
+        formula: parts.formula,
+        rose: 1,
+        latex: 1,
+        membrane: parts.membrane,
+        deep: parts.deep,
+        neckOpen: balloon.neckOpen,
+        neckLip: balloon.neckLip,
+        pleats: balloon.pleats,
+        back: Math.PI,
+        look: 1,
+        skin: 0,
+        light: false,
+        pose: galaxyPose(t, paperWalk(p), mapped),
+        fov: THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(CAMERA.fov) / 2) / fit.k)),
+      },
+      t,
+      space,
+    );
+    const previous = gl.getRenderTarget();
+    gl.setRenderTarget(target);
+    gl.render(world.scene, world.camera);
+    gl.setRenderTarget(previous);
+    renderBloom(gl, target, bloom);
+    applyGrade(material.uniforms, t, W, H, world.time);
+    renderGraded();
+  }, -0.9);
 
   return (
     <mesh ref={mesh} material={parts.material} renderOrder={5.8} frustumCulled={false} visible={false}>

@@ -289,6 +289,7 @@ varying float vPart;
 varying float vRag;
 varying vec3 vPiece;
 varying float vPleatK;
+varying vec4 vClip;
 const float LIP_R = ${f(BALLOON_LIP.radius)};
 const float LIP_Y = ${f(BALLOON_LIP.y)};
 const float LIP_TUBE = ${f(BALLOON_LIP.tube)};
@@ -506,6 +507,7 @@ void main() {
   vShape = p;
   vPart = aPart;
   gl_Position = balloonClip(world.xyz);
+  vClip = gl_Position;
 }`;
 
 export const BALLOON_FS = /* glsl */ `
@@ -535,6 +537,8 @@ uniform float uNight;
 uniform float uPixelRatio;
 uniform mat3 uRot;
 uniform float uClose;
+uniform sampler2D uGalaxy;
+uniform float uGalaxyOn;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec3 vLocal;
@@ -543,6 +547,7 @@ varying float vPart;
 varying float vRag;
 varying vec3 vPiece;
 varying float vPleatK;
+varying vec4 vClip;
 const float MID = ${f(BALLOON_MID)};
 const float NECK_TO = ${f(BALLOON_TUCK.neckTo)};
 const vec3 KC = ${v3(BALLOON_KNOT_CENTER)};
@@ -677,14 +682,30 @@ void main() {
   // garde la forme du ballon un instant)
   vec4 space = vec4(0.0);
   bool inBall = vLocal.y > NECK_TO || uClose < 0.5 || outside < 0.5;
-  if (uNight > 0.001 && knot < 0.5 && gChord > 0.002 && rag < 0.05 && inBall && (outside > 0.5 || torn < 0.5)) space = galaxy(gEntry, gDir, gChord, pxWorld, length(uCamPos - vWorld), 1.0 - outside);
-  vec3 interior = (through + inner + glow) * (1.0 - space.a * uNight) + space.rgb * mix(Tw, vec3(1.0), 0.45) * uNight;
+  if (uNight > 0.001 && knot < 0.5 && gChord > 0.002 && rag < 0.05 && inBall && (outside > 0.5 || torn < 0.5)) {
+    if (uGalaxyOn < 0.999) space = galaxy(gEntry, gDir, gChord, pxWorld, length(uCamPos - vWorld), 1.0 - outside);
+    // Vraie galaxie (le tunnel et ses objets, rendus par le portail avec une camera calee sur la notre) : lue a
+    // l'ecran, opaque selon la corde comme l'autre
+    if (uGalaxyOn > 0.001) {
+      vec2 suv = vClip.xy / vClip.w * 0.5 + 0.5;
+      vec3 real = toLinear(texture2D(uGalaxy, suv).rgb);
+      float cov = clamp(gChord / (2.0 * max(uBody.w, 0.1)), 0.0, 1.0);
+      // (vue de dedans, on est dans l'espace : tout ce qu'on voit en est, comme dans le tunnel ; de dehors,
+      // dense, le ballon est une fenetre sur la galaxie)
+      float ar = mix(1.0 - exp(-5.0 * cov), 1.0, 1.0 - outside);
+      space = mix(space, vec4(real * ar, ar), uGalaxyOn);
+    }
+  }
+  // Vraie galaxie : sans le voile de la nuit (elle est deja la nuit du tunnel, rosie), moins teintee par la paroi
+  // (ses objets gardent leurs couleurs), le latex diffuse moins de rose par-dessus
+  float nightK = mix(uNight, 1.0, uGalaxyOn);
+  vec3 interior = (through + inner + glow) * (1.0 - space.a * nightK) + space.rgb * mix(Tw, vec3(1.0), mix(0.45, 0.8, uGalaxyOn)) * nightK;
 
   // Latex lui-meme : diffusion (teinte saturee, plus vive du cote de la fenetre), eclat net de la lumiere
   // et son lustre plus large
   float lam = 0.5 + 0.5 * dot(nv, KEY);
   float absorbed = 1.0 - dot(Tw, vec3(0.3333));
-  vec3 body = uDeep * absorbed * (0.22 + 0.78 * lam) * 0.55;
+  vec3 body = uDeep * absorbed * (0.22 + 0.78 * lam) * 0.55 * (1.0 - 0.55 * space.a * uGalaxyOn);
   vec3 h = normalize(KEY + vv);
   float nh = max(dot(nr, h), 0.0);
   float spot = pow(nh, 420.0) * 1.6 + pow(nh, 60.0) * 0.06;
@@ -710,7 +731,7 @@ void main() {
   // Paroi vue de dedans : le jour au travers d'une paroi, le latex, la galaxie entre l'oeil et elle
   vec3 within = paper * Tw + body * 0.8 + glow * 0.6;
   vec3 tintIn = uGlow / max(max(uGlow.r, max(uGlow.g, uGlow.b)), 1e-3);
-  within = within * (1.0 - space.a * min(uNight * 1.33, 0.97)) + space.rgb * mix(vec3(1.0), tintIn, 0.55) * uNight;
+  within = within * (1.0 - space.a * mix(min(uNight * 1.33, 0.97), 1.0, uGalaxyOn)) + space.rgb * mix(vec3(1.0), tintIn, 0.55 * (1.0 - 0.9 * uGalaxyOn)) * nightK;
   // Dedans du col (vu de dehors par l'ouverture, ou de dedans en sortant) et de l'entonnoir du noeud : la teinte
   // du corps du ballon (epaisseur du corps, deux parois, assombri par la nuit comme lui), pas le magenta du latex
   // epais du col (2026-12-25, demande : la peau interieure du noeud qui se ferme n'avait pas sa couleur)

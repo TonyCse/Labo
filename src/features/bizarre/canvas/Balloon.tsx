@@ -16,9 +16,9 @@ import {
 import { balloonPalette } from '../balloon/palette';
 import { popDuration, popRuntime, popTime } from '../balloon/pop';
 import { BALLOON_FS, BALLOON_VS, NEEDLE_FS, NEEDLE_VS, SHADOW_FS, STRING_FS, STRING_VS, TEAR_MAX } from '../balloon/shaders';
-import { balloonView } from '../balloon/view';
+import { balloonView, galaxyShare, walkPose } from '../balloon/view';
 import { isPartVisible } from '../params';
-import { BALLOON_WALK, exitShape, portalRuntime } from '../portal';
+import { exitShape, portalRuntime } from '../portal';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms, FULLSCREEN_VS } from './backgroundGlsl';
@@ -31,7 +31,8 @@ import { backgroundUniforms, FULLSCREEN_VS } from './backgroundGlsl';
 // retournée), elle recule le long de l'axe, passe le col (la lèvre passe autour), en sort en regardant dans le
 // ballon (la galaxie dedans), recule, le col se referme en nœud, puis elle tourne jusqu'au ballon entier, de
 // face, pendant que la ficelle se déroule ; il gonfle ensuite par paliers au défilement, toujours tendu (le
-// latex s'amincit), la galaxie reste dedans.
+// latex s'amincit), la galaxie reste dedans : la vraie (le tunnel et ses objets, image du portail,
+// `balloonView.galaxy`) jusqu'à la fermeture du nœud, puis les étoiles du shader.
 // Gonflé au maximum, une aiguille fine tombe d'en haut et le crève (`balloon/pop.ts` : temps réel, réversible) :
 // latex à peine enfoncé, la galaxie s'éteint (demandé : plus de galaxie à l'éclatement), déchirure du pôle au
 // nœud au ralenti, le latex se retracte en trois grands lambeaux froissés (les deux moitiés du haut projetées, le
@@ -94,6 +95,8 @@ export function Balloon() {
       uNebulaB: { value: new THREE.Color() },
       uTear: { value: new THREE.Vector4() },
       uRag: { value: new THREE.Vector4() },
+      uGalaxy: { value: null as THREE.Texture | null },
+      uGalaxyOn: { value: 0 },
     };
     const material = new THREE.ShaderMaterial({
       vertexShader: BALLOON_VS,
@@ -258,6 +261,11 @@ export function Balloon() {
     const close = reduced ? 1 : smoothstep(b.closeFrom, closeTo, walk);
     u.uClose.value = close;
     u.uTwist.value = b.twist;
+    // Vraie galaxie dedans jusqu'à la fermeture du nœud (le portail la rend avec une caméra calée sur la nôtre)
+    const share = balloonView.galaxy.texture ? galaxyShare(walk, closeTo, reduced) : 0;
+    balloonView.galaxy.share = share;
+    u.uGalaxy.value = balloonView.galaxy.texture;
+    u.uGalaxyOn.value = share;
     u.uKnot.value = reduced ? 1 : smoothstep(b.closeFrom + 0.55 * (closeTo - b.closeFrom), closeTo + 0.06, walk);
     const unroll = reduced ? 1 : smoothstep(closeTo + 0.04, Math.min(1, closeTo + 0.4), walk);
 
@@ -309,18 +317,14 @@ export function Balloon() {
     // dedans) ; recul le long de l'axe, parti lancé comme dans le tunnel (le col, puis la lèvre passent
     // autour), le col se referme ; puis tour jusqu'à la face
     const target = parts.target.set(0, centerY, 0);
-    const start = BALLOON_WALK.start;
-    const reach = Math.min(walk / BALLOON_WALK.reach, 1);
-    const back = 1 - Math.pow(1 - reach, BALLOON_WALK.ease);
-    const elevation = THREE.MathUtils.lerp(-89.3, 3, smoothstep(0.4, 0.95, walk)) * DEG;
-    const azimuth = THREE.MathUtils.lerp(-38, 0, smoothstep(0.4, 1, walk)) * DEG;
-    const dist = Math.exp(THREE.MathUtils.lerp(Math.log(start), Math.log(Math.max(distance, start)), back));
+    const dist = walkPose(walk, centerY, distance, camera.position, camera.quaternion);
     // Secousse au perçage
     const shake = since > 0 && !still ? 0.014 * Math.exp(-since * 40) * Math.sin(since * 260) : 0;
-    camera.position.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth)).multiplyScalar(dist).add(target);
-    target.y += shake;
-    camera.up.copy(UP);
-    camera.lookAt(target);
+    if (shake !== 0) {
+      target.y += shake;
+      camera.up.copy(UP);
+      camera.lookAt(target);
+    }
     camera.aspect = aspect;
     camera.near = Math.max(0.004, dist * 0.03);
     camera.far = dist + 20;
@@ -334,6 +338,8 @@ export function Balloon() {
     balloonView.target.set(0, centerY, 0);
     balloonView.center = full.center;
     balloonView.radius = full.radius;
+    balloonView.body.center = body.center;
+    balloonView.body.radius = body.radius;
     balloonView.ink = palette.deep;
 
     // Ombre douce sur le fond, décalée en bas à droite (fenêtre en haut à gauche) ; tache de la lumière

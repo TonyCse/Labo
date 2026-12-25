@@ -84,6 +84,13 @@ export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal,
   r.walk = ex.walk;
 }
 
+/** Marche de la caméra du ballon quand le col est franchi (fin du relais, `paper`). */
+export function paperWalk(p: Portal) {
+  const e = Math.max(p.exitSpan, 0.1);
+  const hand = Math.min(Math.max(p.handFrom, 0.3), 0.98);
+  return (e * (1 - hand)) / (e * (1 - hand) + Math.max(p.turnSpan, 0.1));
+}
+
 /** Étapes du zoom (`zoom` 0 → 1), partagées par le canvas et le DOM. */
 export function portalShape(zoom: number, p: Portal) {
   const k = Math.min(1, Math.max(0, (zoom - p.scaleFrom) / Math.max(1 - p.scaleFrom, 0.05)));
