@@ -15,8 +15,8 @@ import {
 } from '../balloon/geometry';
 import { balloonPalette } from '../balloon/palette';
 import { popDuration, popRuntime, popTime } from '../balloon/pop';
-import { BALLOON_FS, BALLOON_VS, GHOST_FS, GHOST_VS, NEEDLE_FS, NEEDLE_VS, SHADOW_FS, STRING_FS, STRING_VS, TEAR_MAX } from '../balloon/shaders';
-import { CAMERA } from '../config';
+import { BALLOON_FS, BALLOON_VS, NEEDLE_FS, NEEDLE_VS, SHADOW_FS, STRING_FS, STRING_VS, TEAR_MAX } from '../balloon/shaders';
+import { balloonView } from '../balloon/view';
 import { isPartVisible } from '../params';
 import { BALLOON_WALK, exitShape, portalRuntime } from '../portal';
 import { useBizarre } from '../store';
@@ -33,9 +33,10 @@ import { backgroundUniforms, FULLSCREEN_VS } from './backgroundGlsl';
 // face, pendant que la ficelle se déroule ; il gonfle ensuite par paliers au défilement, toujours tendu (le
 // latex s'amincit), la galaxie reste dedans.
 // Gonflé au maximum, une aiguille fine tombe d'en haut et le crève (`balloon/pop.ts` : temps réel, réversible) :
-// latex à peine enfoncé, déchirure du pôle au nœud au ralenti, le latex se retracte en trois grands lambeaux
-// froissés (les deux moitiés du haut projetées, le bas ramassé contre le nœud), la galaxie garde un instant la
-// forme du ballon puis se dissipe ; l'aiguille, chassée par le souffle, culbute ; nœud et ficelle tombent.
+// latex à peine enfoncé, la galaxie s'éteint (demandé : plus de galaxie à l'éclatement), déchirure du pôle au
+// nœud au ralenti, le latex se retracte en trois grands lambeaux froissés (les deux moitiés du haut projetées, le
+// bas ramassé contre le nœud) et libère les cartes du contact (`canvas/Cards.tsx`, même caméra :
+// `balloon/view.ts`) ; l'aiguille, chassée par le souffle, culbute ; nœud et ficelle tombent.
 // Ombre douce sur le fond. Tout le reste suit le défilement (réversible) ; flottement léger en plus, arrêté au
 // gel et en mouvement réduit. Mouvement réduit : ni marche ni gonflement ni éclatement joué, le ballon gonflé
 // et noué paraît en fondu sous le tunnel, et disparaît d'un coup au bout.
@@ -64,18 +65,15 @@ export function Balloon() {
   const balloon = useRef<THREE.Mesh>(null);
   const string = useRef<THREE.Mesh>(null);
   const needle = useRef<THREE.Mesh>(null);
-  const ghost = useRef<THREE.Mesh>(null);
   const shadow = useRef<THREE.Mesh>(null);
   const clock = useRef(0);
 
   const parts = useMemo(() => {
     const geometry = createBalloonGeometry();
-    const camera = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.02, 80);
-    // Uniforms partagés : caméra, reste qui tombe, studio, ombre
+    const camera = balloonView.camera;
+    // Uniforms partagés : caméra (avec les cartes), reste qui tombe, studio, ombre
     const shared = {
-      uViewM: { value: new THREE.Matrix4() },
-      uProjM: { value: new THREE.Matrix4() },
-      uCamPos: { value: new THREE.Vector3() },
+      ...balloonView.uniforms,
       uFall: { value: new THREE.Vector4() },
       uKnotPos: { value: new THREE.Vector3(...BALLOON_KNOT_CENTER) },
       uWindow: { value: 1 },
@@ -143,16 +141,6 @@ export function Balloon() {
       uniforms: { ...shared },
       side: THREE.DoubleSide,
     });
-    const ghostMaterial = new THREE.ShaderMaterial({
-      vertexShader: GHOST_VS,
-      fragmentShader: GHOST_FS,
-      uniforms: { ...shared, uExpand: { value: 1 }, uGhost: { value: 0 } },
-      transparent: true,
-      premultipliedAlpha: true,
-      blending: THREE.NormalBlending,
-      depthTest: true,
-      depthWrite: false,
-    });
     const shadowMaterial = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VS,
       fragmentShader: SHADOW_FS,
@@ -168,12 +156,10 @@ export function Balloon() {
       geometry,
       stringGeometry: createStringGeometry(STRING_LENGTH),
       needleGeometry: createNeedleGeometry(),
-      ghostGeometry: new THREE.SphereGeometry(1, 64, 40),
       camera,
       material,
       stringMaterial,
       needleMaterial,
-      ghostMaterial,
       shadowMaterial,
       target: new THREE.Vector3(),
       center: new THREE.Vector3(),
@@ -191,11 +177,9 @@ export function Balloon() {
       parts.geometry.dispose();
       parts.stringGeometry.dispose();
       parts.needleGeometry.dispose();
-      parts.ghostGeometry.dispose();
       parts.material.dispose();
       parts.stringMaterial.dispose();
       parts.needleMaterial.dispose();
-      parts.ghostMaterial.dispose();
       parts.shadowMaterial.dispose();
     },
     [parts],
@@ -205,9 +189,8 @@ export function Balloon() {
     const mesh = balloon.current;
     const cord = string.current;
     const pin = needle.current;
-    const mist = ghost.current;
     const shade = shadow.current;
-    if (!mesh || !cord || !pin || !mist || !shade) return;
+    if (!mesh || !cord || !pin || !shade) return;
     const { portal: p, balloon: b } = useBizarreTuning.getState();
     const bz = useBizarre.getState();
     const reduced = bz.reducedMotion;
@@ -226,13 +209,16 @@ export function Balloon() {
     const since = tau - tPierce;
     const tearK = Math.min(1, Math.max(0, since / tear));
 
-    // Dessiné dès le relais (vu de dedans, sous le tunnel qui s'y fond)
-    const show = on && (ex.paper || ex.handoff > 0) && !gone;
+    // Dessiné dès le relais (vu de dedans, sous le tunnel qui s'y fond) ; éclaté, la caméra sert encore aux
+    // cartes
+    const live = on && (ex.paper || ex.handoff > 0);
+    const show = live && !gone;
+    balloonView.live = live;
     mesh.visible = show;
     shade.visible = show;
     pin.visible = false;
-    mist.visible = false;
-    if (!show) return;
+    cord.visible = false;
+    if (!live) return;
 
     // Gonflement par paliers, toujours tendu (2026-12-25 : plus d'effet flétri) ; le latex s'amincit en
     // gonflant ; la galaxie reste dedans (arrêtée au gel et en mouvement réduit)
@@ -243,7 +229,8 @@ export function Balloon() {
     const u = parts.material.uniforms;
     u.uInflate.value = k;
     u.uThick.value = b.thickness * THREE.MathUtils.lerp(b.thickLow, 1, grow);
-    u.uNight.value = b.night;
+    // La galaxie s'éteint au perçage (demandé) : les cartes sortent à sa place
+    u.uNight.value = b.night * (1 - smoothstep(0, 0.012, since));
     u.uTwinkle.value = still ? 0 : 1;
     (u.uBody.value as THREE.Vector4).set(0, body.center, 0, body.radius);
     // Teintes de la formule enregistrée (rose sans pastille)
@@ -299,7 +286,7 @@ export function Balloon() {
 
     // Ficelle
     const su = parts.stringMaterial.uniforms;
-    cord.visible = unroll > 0.002;
+    cord.visible = show && unroll > 0.002;
     su.uShown.value = unroll;
     su.uClock.value = time;
     su.uSway.value = still ? 0 : b.sway;
@@ -343,6 +330,11 @@ export function Balloon() {
     (u.uProjM.value as THREE.Matrix4).copy(camera.projectionMatrix);
     (u.uCamPos.value as THREE.Vector3).copy(camera.position);
     (u.uCamLocal.value as THREE.Vector3).copy(mesh.worldToLocal(parts.eye.copy(camera.position)));
+    balloonView.distance = distance;
+    balloonView.target.set(0, centerY, 0);
+    balloonView.center = full.center;
+    balloonView.radius = full.radius;
+    balloonView.ink = palette.deep;
 
     // Ombre douce sur le fond, décalée en bas à droite (fenêtre en haut à gauche) ; tache de la lumière
     // passée au travers au milieu
@@ -383,20 +375,12 @@ export function Balloon() {
       }
     }
     const bottom = centerY - distance * tan - NEEDLE.length;
-    pin.visible = tau >= tDrop && tipY > bottom;
+    pin.visible = show && tau >= tDrop && tipY > bottom;
     if (pin.visible) {
       pin.position.set(tipX, tipY, 0);
       parts.euler.set(-6 * DEG, 0, -b.needleTilt * DEG + roll);
       pin.quaternion.setFromEuler(parts.euler).multiply(parts.qa.setFromAxisAngle(parts.axisY, 2.4 * tau));
     }
-
-    // Fantôme de la galaxie : là où le latex s'est retiré, l'espace garde un instant la forme du ballon,
-    // puis s'étend et se dissipe
-    const gu = parts.ghostMaterial.uniforms;
-    const ghostLeft = since > 0 ? 1 - smoothstep(0.05, 0.2, since) : 0;
-    mist.visible = ghostLeft > 0.001 && b.night > 0;
-    gu.uGhost.value = ghostLeft;
-    gu.uExpand.value = 1 + 0.4 * smoothstep(0, 0.2, Math.max(since, 0));
   }, -1);
 
   return (
@@ -406,7 +390,6 @@ export function Balloon() {
       </mesh>
       <mesh ref={balloon} geometry={parts.geometry} material={parts.material} renderOrder={7} frustumCulled={false} visible={false}>
         <mesh ref={string} geometry={parts.stringGeometry} material={parts.stringMaterial} renderOrder={7} frustumCulled={false} visible={false} />
-        <mesh ref={ghost} geometry={parts.ghostGeometry} material={parts.ghostMaterial} renderOrder={7.2} frustumCulled={false} visible={false} />
       </mesh>
       <mesh ref={needle} geometry={parts.needleGeometry} material={parts.needleMaterial} renderOrder={7} frustumCulled={false} visible={false} />
     </>

@@ -132,6 +132,11 @@ const UNIT_KEYS = new Set([
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
 const RANGES: Record<string, [number, number]> = {
+  wordY: [-0.5, 0.5],
+  plane: [0.3, 0.9],
+  overlap: [0.6, 1],
+  wordWidth: [0.5, 1],
+  cardHeight: [0.2, 0.7],
   tilt: [0, 60],
   lean: [-20, 60],
   level: [-0.5, 0.5],

@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import { BizarreClient } from './BizarreClient';
 import { BZ_TUNING } from './config';
 import { Burst } from './dom/Burst';
+import { Contact } from './dom/Contact';
 import { ExploreButton } from './dom/ExploreButton';
 import { FlaskKey } from './dom/FlaskKey';
 import { Header } from './dom/Header';
@@ -16,7 +17,8 @@ import { pageScreens } from './manifesto';
 // (`.bz-hero-word`, repli sans WebGL), efface l'accueil (`.bz-hero`), pose les mots du manifeste (le
 // repère de gauche, `ExpeMark`, en est la timeline) puis la formule (pastilles à glisser dans la fiole) ;
 // enfin la fiole éclate, son liquide forme un mot, la caméra plonge dans le trou de son R et traverse un
-// tunnel (ses mots : `Tunnel`).
+// tunnel (ses mots : `Tunnel`), en sort par le col d'un ballon qui gonfle et éclate : des cartes à jouer
+// en jaillissent et forment CONTACT (`Contact`).
 
 export function BizarrePage() {
   const screens = 1 + pageScreens(BZ_TUNING);
@@ -42,6 +44,7 @@ export function BizarrePage() {
           <Recipe />
           <Burst />
           <Tunnel />
+          <Contact />
         </main>
       </div>
       <div className="bz-scroll" aria-hidden="true" style={{ '--bz-screens': screens.toFixed(3) } as CSSProperties} />

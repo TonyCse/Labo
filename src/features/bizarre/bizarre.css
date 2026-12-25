@@ -599,6 +599,17 @@ html[data-bz-freeze] *::after {
   inset: 0;
 }
 
+/* CONTACT : le mot visible est fait de cartes dans la scène WebGL ; titre pour les lecteurs d'écran */
+.bz-contact__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Cible du focus du bouton « Explorer le lab », pas un contrôle : pas d'anneau */
 .bz-word:focus {
   outline: none;

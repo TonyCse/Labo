@@ -13,6 +13,7 @@ import { useBizarre } from '../store';
 import { Balloon } from './Balloon';
 import { BizarreWords } from './BizarreWords';
 import { BurstScene } from './BurstScene';
+import { Cards } from './Cards';
 import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
 import { GlassLayer } from './glassLayer/GlassLayer';
@@ -56,6 +57,7 @@ export default function BizarreCanvas() {
           <BurstScene />
           <Portal />
           <Balloon />
+          <Cards />
           <Suspense fallback={null}>
             <BizarreFlask />
             <FlaskBubbles />

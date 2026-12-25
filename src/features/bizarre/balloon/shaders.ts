@@ -14,8 +14,8 @@ import { BALLOON_KNOT, BALLOON_KNOT_CENTER, BALLOON_LIP, BALLOON_MID, BALLOON_TU
 // dedans, eclairee par le jour, et la galaxie entre l'oeil et elle. Col referme en vrai noeud (d'apres une
 // photo : plis en etoile, tonneau enroule, entonnoir translucide, grand anneau de la levre), enfonce par
 // l'aiguille, dechire du pole vers le noeud : le latex se retracte en trois grands lambeaux froisses (deux
-// moities du haut projetees, le bas ramasse contre le noeud qui tombe), la galaxie garde un instant la forme
-// du ballon puis se dissipe. Aussi : aiguille d'acier, ficelle, ombre portee sur le fond. Sortie lineaire,
+// moities du haut projetees, le bas ramasse contre le noeud qui tombe), la galaxie s'eteint au percage (les
+// cartes du contact sortent, `cards/`). Aussi : aiguille d'acier, ficelle, ombre portee sur le fond. Sortie lineaire,
 // encodee par three (sauf l'ombre : facteur multiplie tel quel). ASCII uniquement.
 
 const f = (x: number) => x.toFixed(5);
@@ -25,7 +25,7 @@ const v3 = (v: readonly number[]) => `vec3(${v.map(f).join(', ')})`;
 export const TEAR_MAX = Math.PI - 0.42;
 
 /** Camera du ballon : profondeur ramenee dans [0, 0.5]. */
-const CLIP_GLSL = /* glsl */ `
+export const CLIP_GLSL = /* glsl */ `
 uniform mat4 uViewM;
 uniform mat4 uProjM;
 vec4 balloonClip(vec3 world) {
@@ -53,7 +53,7 @@ vec3 fallenDir(vec3 n) {
 }`;
 
 /** Studio vu dans la direction r (espace de vue) et lumiere principale. */
-const STUDIO_GLSL = /* glsl */ `
+export const STUDIO_GLSL = /* glsl */ `
 uniform float uWindow;
 uniform float uMullion;
 const vec3 KEY = vec3(-0.5534, 0.6540, 0.5031);
@@ -810,57 +810,6 @@ void main() {
   float spot = pow(max(dot(nv, h), 0.0), 160.0) * 2.0;
   vec3 col = F * env * 0.8 + vec3(spot);
   gl_FragColor = vec4(shoulder(col), 1.0);
-  #include <colorspace_fragment>
-}`;
-
-/**
- * Fantome de la galaxie a l'eclatement (2026-12-25, d'apres la photo : l'eau garde un instant la forme du
- * ballon) : la ou le latex de devant s'est retire, l'espace du ballon reste, puis s'etend et se dissipe
- * (uGhost : opacite, uExpand : echelle autour du centre). Sphere de rayon uBody.w x 0.93, faces avant,
- * premultiplie, profondeur testee (les lambeaux devant le cachent).
- */
-export const GHOST_VS = /* glsl */ `
-${CLIP_GLSL}
-uniform vec4 uBody;
-uniform float uExpand;
-varying vec3 vLocal;
-varying vec3 vWorld;
-void main() {
-  vec3 p = vec3(0.0, uBody.y, 0.0) + position * uBody.w * 0.93 * uExpand;
-  vec4 world = modelMatrix * vec4(p, 1.0);
-  vLocal = p;
-  vWorld = world.xyz;
-  gl_Position = balloonClip(world.xyz);
-}`;
-
-export const GHOST_FS = /* glsl */ `
-${NOISE_GLSL}
-${TEAR_GLSL}
-uniform vec4 uBody;
-uniform float uClock;
-uniform vec3 uDeep;
-${GALAXY_GLSL}
-uniform vec3 uCamPos;
-uniform vec3 uCamLocal;
-uniform float uExpand;
-uniform float uGhost;
-uniform float uNight;
-varying vec3 vLocal;
-varying vec3 vWorld;
-void main() {
-  float pxWorld = length(fwidth(vWorld));
-  vec3 cen = vec3(0.0, uBody.y, 0.0);
-  vec3 rel = (vLocal - cen) / uExpand;
-  vec3 d0 = normalize(rel + cen - vec3(0.0, ${f(BALLOON_MID)}, 0.0));
-  float th = acos(clamp(d0.y, -1.0, 1.0));
-  float az = atan(d0.z, d0.x);
-  float freed = smoothstep(0.0, 0.12, tearFront(az, th) - th);
-  if (freed * uGhost <= 0.001) discard;
-  vec3 rd = normalize(vLocal - uCamLocal);
-  float chord = max(-2.0 * dot(vLocal - cen, rd), 0.0);
-  vec4 sp = galaxy(cen + rel, rd, chord / uExpand, pxWorld / uExpand, length(uCamPos - vWorld) / uExpand);
-  float k = freed * uGhost * uNight;
-  gl_FragColor = vec4(sp.rgb * k, sp.a * k);
   #include <colorspace_fragment>
 }`;
 

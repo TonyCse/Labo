@@ -242,11 +242,15 @@ export const BZ_QUALITY: Record<
     tunnelDpr: number;
     glassTaps: number;
     asteroids: number;
+    /** Cartes du contact : qui flottent (hors des sept du mot), dont au premier plan ; échelle des atlas. */
+    cards: number;
+    cardsFront: number;
+    cardAtlas: number;
   }
 > = {
-  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10, asteroids: 90 },
-  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6, asteroids: 60 },
-  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4, asteroids: 32 },
+  high: { dpr: [1, 2], fluid: true, sim: 128, dye: 256, iterations: 10, stars: 9000, nearStars: 1600, dust: 700, tunnelDpr: 1.5, glassTaps: 10, asteroids: 90, cards: 24, cardsFront: 3, cardAtlas: 1 },
+  medium: { dpr: [1, 2], fluid: true, sim: 128, dye: 192, iterations: 8, stars: 6000, nearStars: 1100, dust: 500, tunnelDpr: 1.25, glassTaps: 6, asteroids: 60, cards: 18, cardsFront: 2, cardAtlas: 1 },
+  low: { dpr: [1, 1.5], fluid: true, sim: 128, dye: 128, iterations: 6, stars: 3000, nearStars: 600, dust: 300, tunnelDpr: 1, glassTaps: 4, asteroids: 32, cards: 12, cardsFront: 1, cardAtlas: 0.75 },
 };
 
 /** Réglages vivants (Leva en ?debug), copiés dans `useBizarreTuning`. */
@@ -1100,8 +1104,9 @@ export const BZ_TUNING = {
      * `dimple` (profondeur `dimpleDepth`), déchirure du pôle au nœud en `tear` ; ralenti (`slow` × la vitesse
      * pendant `slowHold` s réelles, retour en `slowRamp` s) ; le latex se retracte en trois grands lambeaux
      * froissés (d'après une photo, 2026-12-25 : les deux moitiés du haut projetées à `ragSpeed`, le bas
-     * ramassé contre le nœud), pesanteur `gravity` ; `popDuration` s réelles en tout, rejouées `popRewind`
-     * fois plus vite à rebours.
+     * ramassé contre le nœud), pesanteur `gravity` ; `popDuration` s réelles en tout (les cartes du contact
+     * comprises, `cards`), rejouées `popRewind` fois plus vite à rebours. La galaxie s'éteint au perçage
+     * (2026-12-25, demandé : plus de galaxie à l'éclatement).
      */
     membrane: '#e0628c',
     neckOpen: 0.42,
@@ -1143,8 +1148,54 @@ export const BZ_TUNING = {
     slowRamp: 0.9,
     ragSpeed: 2.4,
     gravity: 9,
-    popDuration: 4.4,
+    popDuration: 5.2,
     popRewind: 3,
+  },
+  cards: {
+    /**
+     * Cartes du contact (2026-12-25, demandé : « quand le ballon éclate voir des cartes de jeu qui volent et
+     * ensuite qui viennent se déposer sur l'écran avec le mot CONTACT, tandis que d'autres cartes continuent à
+     * flotter derrière », `cards/`, `canvas/Cards.tsx`). Temps de la scène depuis le perçage (s, ralenti
+     * compris). Éclatement : traînée de l'air (× `burst`), plaquées dans le ballon puis projetées vers leur
+     * place ; dérive ensuite (`drift`, vitesse `driftSpeed`). Mot : la lettre i est attrapée à `letterAt` +
+     * i × `letterGap`, vole `flight` s jusqu'à sa place (arrivée par l'arrière : `approach` largeurs), posée de
+     * biais (`landTilt`°) puis bercée à plat (`rock` s), ondulation au contact (`landBend` : flèche / largeur).
+     * Mise en page : plan du mot à `plane` × la distance de la caméra, mot sur `wordWidth` de la largeur
+     * (cartes de `cardHeight` de la hauteur au plus), recouvrement `overlap`, montée `rise` (part de la hauteur
+     * de carte par carte), centre `wordY` (part de la demi-hauteur). Profondeur de champ : diamètre de
+     * l'objectif `aperture` (unités), flou au plus `maxBlur` px CSS. Matière : vernis (`gloss`), grain toile
+     * (`linen`), ombres des cartes du mot les unes sur les autres (`occlude`), ombre portée sur le papier
+     * (`shadow`, teinte `shadowTint`, papier à `paperGap` × la largeur de carte derrière le mot). Survol d'une
+     * carte posée : soulevée (`hoverLift` largeurs), penchée sous le pointeur (`hoverTilt`°) ; clic : un tour
+     * en `flipTime` s.
+     */
+    burst: 1,
+    drift: 1,
+    driftSpeed: 1,
+    letterAt: 0.5,
+    letterGap: 0.12,
+    flight: 0.95,
+    approach: 0.6,
+    landTilt: 9,
+    rock: 0.14,
+    landBend: 0.03,
+    plane: 0.62,
+    wordWidth: 0.86,
+    cardHeight: 0.42,
+    overlap: 0.84,
+    rise: 0.045,
+    wordY: -0.04,
+    aperture: 0.1,
+    maxBlur: 22,
+    gloss: 1,
+    linen: 1,
+    occlude: 1,
+    shadow: 0.34,
+    shadowTint: '#8a8794',
+    paperGap: 0.7,
+    hoverLift: 0.07,
+    hoverTilt: 5,
+    flipTime: 0.8,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;
