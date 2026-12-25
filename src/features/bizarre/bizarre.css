@@ -188,8 +188,10 @@ html[data-bz-ready] .bz-canvas {
    visibles jusqu'à deux après l'étape en cours (les suivantes sortent du haut du filet) ; nom de l'étape
    sous sa croix, rétracté vers elle quand on passe à la suivante. Le repère monte d'un cran (28 px) par
    étape : la croix en cours et son nom restent à la place d'EXPE. 001 (au-dessus des mots du manifeste),
-   les croix passées s'empilent au-dessus, le filet raccourcit. Au-delà du dernier mot (formule), il
-   s'efface. Transitions seulement une fois en place (`.is-live`). */
+   les croix passées s'empilent au-dessus, le filet raccourcit. Dernière étape : la formule (Mélangez) ;
+   au-delà (pression, éclatement), il s'efface. Transitions seulement une fois en place (`.is-live`).
+   Noms épaissis par un contour de leur couleur (demandé : plus gras que la maquette ; 0,06 em à ce
+   corps ≈ l'épaisseur de la navigation). */
 .bz-mark {
   --at: min(var(--step), var(--last));
   --ease-mark: cubic-bezier(0.65, 0, 0.3, 1);
@@ -201,6 +203,7 @@ html[data-bz-ready] .bz-canvas {
   line-height: 1;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+  -webkit-text-stroke: 0.06em currentColor;
   opacity: calc(1 - clamp(0, var(--step) - var(--last), 1));
 }
 

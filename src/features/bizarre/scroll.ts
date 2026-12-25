@@ -20,7 +20,7 @@ import {
 import { isPillBench } from './params';
 import { stepPills } from './pills';
 import { portalRuntime, portalShape, stepPortal } from './portal';
-import { useBizarre } from './store';
+import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
 // Défilement de /bizarre (sans three). La page défile pour de vrai (barre masquée, toucher natif,
@@ -225,8 +225,9 @@ export function stepScroll(timestamp: number) {
   }
   r.started = true;
 
-  // Repère de gauche : timeline du manifeste (étape du mot actif ; au-delà, la formule : il s'efface)
-  const step = Math.min(useBizarre.getState().word, WORD_COUNT);
+  // Repère de gauche : timeline du manifeste (étape du mot actif, puis la formule ; au-delà, la fin : il
+  // s'efface)
+  const step = Math.min(useBizarre.getState().word, BURST_STAGE);
   if (step !== markStep && dom.mark) {
     markStep = step;
     dom.mark.style.setProperty('--step', String(step));

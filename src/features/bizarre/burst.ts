@@ -1,5 +1,5 @@
 import { kickFlask } from './flask/motion';
-import { autoPour } from './pills';
+import { autoPour, unpourAuto } from './pills';
 import { useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -35,6 +35,10 @@ export const burstRuntime = {
 };
 
 let autoDone = false;
+/** Pastilles versées d'elles-mêmes à cette montée : elles ressortent en remontant sous le seuil. */
+let autoPoured = false;
+/** Écart sous `autoAt` (part de pression) où le versement automatique se rejoue à rebours. */
+const UNPOUR_GAP = 0.04;
 let sinceKick = 0;
 
 function smoothstep(a: number, b: number, x: number) {
@@ -69,11 +73,21 @@ export function stepBurst(dt: number, pressure: number, started: boolean) {
   if (gone !== state.burst) useBizarre.setState({ burst: gone });
 
   // Formule vide : les pastilles s'y versent d'elles-mêmes (tout de suite si la fiole a déjà éclaté) ;
-  // une fois par montée en pression. Sinon celles qui restent s'effacent.
+  // une fois par montée en pression. Sinon celles qui restent s'effacent (et reviennent en remontant).
   if (pressure <= 0) autoDone = false;
   else if (!autoDone && pressure >= b.autoAt) {
     autoDone = true;
-    if (!state.recipe.length) autoPour(gone || still);
+    if (!state.recipe.length) {
+      autoPour(gone || still);
+      autoPoured = true;
+    }
+  }
+  // En remontant sous le seuil, la fiole reconstituée : elles ressortent du col et regagnent leur place
+  // (redescendre les y versera de nouveau)
+  if (autoPoured && pressure < b.autoAt - UNPOUR_GAP && !gone) {
+    autoPoured = false;
+    autoDone = false;
+    unpourAuto();
   }
   r.leave = smoothstep(b.autoAt + 0.05, b.autoAt + 0.35, pressure);
 

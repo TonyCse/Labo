@@ -74,6 +74,13 @@ export function addIngredient(id: IngredientId) {
   if (!recipe.includes(id)) useBizarre.setState({ recipe: [...recipe, id] });
 }
 
+/** Retire des pastilles de la fiole (les autres y restent : leur mélange ; aucune : eau claire). */
+export function removeIngredients(ids: readonly IngredientId[]) {
+  const { recipe } = useBizarre.getState();
+  const kept = recipe.filter((id) => !ids.includes(id));
+  if (kept.length !== recipe.length) useBizarre.setState({ recipe: kept });
+}
+
 /** Vide la fiole (eau claire). */
 export function clearRecipe() {
   if (useBizarre.getState().recipe.length) useBizarre.setState({ recipe: [] });

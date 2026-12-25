@@ -7,7 +7,7 @@ import { hitFlask } from './flask/pointer';
 import { flaskDistance, flaskShape, updateFlaskShape } from './flask/silhouette';
 import { hexRgb, srgbToOklab } from './glassLayer';
 import { pillLayout, type HeroLayout } from './layout';
-import { addIngredient, clearRecipe, useBizarre } from './store';
+import { addIngredient, clearRecipe, removeIngredients, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
 // Formule (sans three) : pastilles DOM (vrais boutons : glisser, clic, clavier) dont le canvas dessine le
@@ -95,6 +95,8 @@ export interface Pill {
   melt: number;
   splashed: boolean;
   added: boolean;
+  /** Versée d'elle-même à la fin (formule vide) : elle ressort quand on remonte (`unpourAuto`). */
+  auto: boolean;
   /** Échelle à l'appui et tenue (ressort). */
   grip: Spring;
   /** Dessin (lu par le canvas) : centre soulevé, échelle, opacité du verre, ombre de couleur (0 → 1). */
@@ -163,6 +165,7 @@ function newPill(id: IngredientId): Pill {
     melt: 0,
     splashed: false,
     added: false,
+    auto: false,
     grip: { x: 1, v: 0 },
     drawX: 0,
     drawY: 0,
@@ -356,6 +359,7 @@ export function emptyFlask() {
     const p = pillRuntime.pills.find((pill) => pill.id === id);
     if (!p || !(p.state === 'in' || (p.state === 'melt' && p.added))) continue;
     p.state = 'out';
+    p.auto = false;
     p.t = reducedMotion ? 0 : -0.09 * order++;
   }
   clearRecipe();
@@ -365,11 +369,13 @@ export function emptyFlask() {
 
 /**
  * Fin de la page avec une formule vide : toutes les pastilles encore posées sont versées, une à une
- * (`instant` : d'un coup, la fiole a déjà éclaté ; mouvement réduit aussi).
+ * (`instant` : d'un coup, la fiole a déjà éclaté ; mouvement réduit aussi). Marquées : elles ressortent
+ * quand on remonte (`unpourAuto`).
  */
 export function autoPour(instant: boolean) {
   const { reducedMotion } = useBizarre.getState();
   const waiting = pillRuntime.pills.filter((p) => p.state === 'slot');
+  for (const p of waiting) p.auto = true;
   if (instant || reducedMotion) {
     for (const p of waiting) addIngredient(p.id);
     return;
@@ -379,6 +385,39 @@ export function autoPour(instant: boolean) {
     // Départ échelonné (le versement attend à sa place tant que t < 0)
     p.t = -0.13 * order;
   });
+}
+
+/**
+ * Le versement automatique rejoué à rebours (on remonte sous son seuil, la fiole reconstituée) : les
+ * pastilles versées d'elles-mêmes ressortent du col une à une, la dernière versée d'abord, et regagnent
+ * leur place ; une encore en route repart d'où elle est. Celles qu'on a versées soi-même restent (la
+ * formule) ; seules, la fiole revient à l'eau claire. Une secousse.
+ */
+export function unpourAuto() {
+  const { freeze, reducedMotion } = useBizarre.getState();
+  const back = pillRuntime.pills.filter((p) => p.auto);
+  if (!back.length) return;
+  const absorbTime = reducedMotion ? 0 : Math.max(useBizarreTuning.getState().recipe.absorb, 0.05);
+  const outTime = absorbTime * 0.85;
+  let order = 0;
+  for (let i = back.length - 1; i >= 0; i--) {
+    const p = back[i];
+    p.auto = false;
+    if (p.state === 'absorb') {
+      // Pas encore partie : elle reste à sa place ; en route : même point de l'arc, parcouru à rebours
+      if (p.t <= 0) p.state = 'slot';
+      else {
+        p.state = 'out';
+        p.t = absorbTime > 0 ? (1 - clamp01(p.t / absorbTime)) * outTime : 0;
+      }
+      continue;
+    }
+    if (p.state !== 'in') continue;
+    p.state = 'out';
+    p.t = reducedMotion ? 0 : -0.11 * order++;
+  }
+  removeIngredients(back.map((p) => p.id));
+  if (!freeze && !reducedMotion) kickFlask();
 }
 
 /**

@@ -99,6 +99,9 @@ export const MANIFESTO_WORDS: ReadonlyArray<{ text: string; color: ColorKey; lin
   { text: 'AUDACIEUX', color: 'noir', line: 'Les mélanges improbables donnent les plus belles réactions.', mark: 'Audace' },
 ];
 
+/** Étape de la formule (pastilles) dans le repère de gauche, après Audace (demandé le 2026-12-25). */
+export const RECIPE_MARK = 'Mélangez';
+
 /**
  * Fin de la page (provisoire) : la fiole monte en pression au défilement (consigne `pressure`), éclate,
  * et le liquide répandu à la place de son ombre forme un mot géant (mêmes lettres que le manifeste),
