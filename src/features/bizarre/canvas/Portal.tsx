@@ -5,6 +5,7 @@ import { LuminanceMaterial, MipmapBlurPass } from 'postprocessing';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { colorRuntime } from '../colors';
+import { balloonPalette } from '../balloon/palette';
 import { BZ_QUALITY } from '../config';
 import { isPartVisible } from '../params';
 import { exitShape, portalRuntime, portalShape } from '../portal';
@@ -25,9 +26,10 @@ import { srgb } from './srgb';
 // scène et sa caméra, rendus dans une cible linéaire HDR), point de fuite au centre du trou, avec le bloom
 // de l'accueil (seuil de luminance puis flou en mips de postprocessing, comme son BloomEffect) ; sa caméra
 // s'avance pendant le zoom puis le défilement la mène dans le tunnel. Mouvement réduit : pas de zoom, le
-// trou s'ouvre puis le tunnel paraît en fondu, immobile. Sortie (`exitShape`) : membrane de latex, ruée
-// vers le col (la lumière du bout), plus exposée à l'approche du blanc ; col franchi (`paper`), le tunnel
-// n'est plus dessiné : le ballon (`Balloon.tsx`) prend le relais sur le papier.
+// trou s'ouvre puis le tunnel paraît en fondu, immobile. Sortie (`exitShape`) : membrane de latex (teinte de la
+// formule), la caméra pivote vers d'où elle vient puis recule vers le col (la lumière du bout), plus exposée
+// à l'approche de l'éclair ; col franchi (`paper`), le tunnel n'est plus dessiné : le ballon (`Balloon.tsx`)
+// prend le relais sur le papier, vu du col (on en sort à reculons).
 
 const WHITE = new THREE.Color(1, 1, 1);
 
@@ -218,7 +220,8 @@ export function Portal() {
     else if (camera.view?.enabled) camera.clearViewOffset();
 
     // Tunnel : la caméra s'avance vers l'entrée pendant le zoom, puis le défilement la mène au bout ; à la
-    // sortie, elle se rue vers le col (la lumière du bout) jusqu'à son ouverture
+    // sortie, elle pivote vers d'où elle vient et recule vers le col (la lumière du bout, derrière elle)
+    // jusqu'à son ouverture
     const span = Math.max(p.tunnelSpan, 0.1);
     const arrival = smoothstep(portalRuntime.tunnel, span - 1.5, span - 0.1);
     const ex = exitShape(portalRuntime.exit, p);
@@ -226,8 +229,10 @@ export function Portal() {
     const neck = Math.max(depth, t.lightAt - 0.55);
     const goal = reduced ? 0 : portalRuntime.exit > 0 ? depth + (neck - depth) * ex.rush : portalRuntime.tunnel > 0 ? depth : -p.approach * shape.approach;
     parts.formula.set(colorRuntime.mid).lerp(WHITE, 0.25);
-    parts.membrane.set(balloon.membrane);
-    parts.deep.set(balloon.deep);
+    // Teintes du ballon : celles de la formule enregistrée (rose sans pastille)
+    const palette = balloonPalette(balloon);
+    parts.membrane.set(palette.membrane);
+    parts.deep.set(palette.deep);
     world.update(
       {
         goal,
@@ -250,6 +255,7 @@ export function Portal() {
         neckOpen: balloon.neckOpen,
         neckLip: balloon.neckLip,
         pleats: balloon.pleats,
+        back: reduced ? 0 : Math.PI * ex.pivot,
       },
       t,
       space,

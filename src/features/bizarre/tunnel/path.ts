@@ -101,7 +101,10 @@ const target = new THREE.Vector3();
 const look = new THREE.Matrix4();
 const quat = new THREE.Quaternion();
 const mouse = new THREE.Quaternion();
+const turnBack = new THREE.Quaternion();
+const walk = new THREE.Quaternion();
 const euler = new THREE.Euler();
+const turnEuler = new THREE.Euler();
 
 function orientation(s: number, t: TunnelTuning, out: THREE.Quaternion) {
   pathPoint(s, t, position);
@@ -112,9 +115,20 @@ function orientation(s: number, t: TunnelTuning, out: THREE.Quaternion) {
 
 /**
  * Place la caméra du tunnel : profondeur visée `goal` (inertie amortie ; saut de plus de 14 unités, gel,
- * mouvement réduit : tout de suite), regard au pointeur (-1 → 1), inclinaison dans les virages.
+ * mouvement réduit : tout de suite), regard au pointeur (-1 → 1), inclinaison dans les virages ; `back`
+ * (rad) : la caméra pivote sur elle-même vers d'où elle vient (sortie : elle recule vers le col), un léger
+ * roulis pendant le pivot ; la marche (`forward`) reste celle de la trajectoire.
  */
-export function updateTunnelView(camera: THREE.PerspectiveCamera, goal: number, pointerX: number, pointerY: number, delta: number, still: boolean, t: TunnelTuning) {
+export function updateTunnelView(
+  camera: THREE.PerspectiveCamera,
+  goal: number,
+  pointerX: number,
+  pointerY: number,
+  delta: number,
+  still: boolean,
+  t: TunnelTuning,
+  back = 0,
+) {
   const v = tunnelView;
   const dt = Math.min(delta, 1 / 20);
   const previous = v.s;
@@ -132,11 +146,12 @@ export function updateTunnelView(camera: THREE.PerspectiveCamera, goal: number, 
   orientation(v.s, t, quat);
   const bank = still ? 0 : t.bank * Math.sin(t.twist * v.s + t.twistPhase) * (1 - smoothstep(v.s, t.lightAt - 26, t.lightAt - 2));
   mouse.setFromEuler(euler.set(v.pitch, v.yaw, bank, 'YXZ'));
+  v.forward.set(0, 0, -1).applyQuaternion(walk.copy(quat).multiply(mouse));
+  if (back !== 0) quat.multiply(turnBack.setFromEuler(turnEuler.set(0, back, 0.14 * Math.sin(back), 'YXZ')));
   quat.multiply(mouse);
   pathPoint(v.s, t, camera.position);
   camera.quaternion.copy(quat);
   camera.updateMatrixWorld();
-  v.forward.set(0, 0, -1).applyQuaternion(quat);
   v.rel.copy(v.start).invert().multiply(quat);
 }
 

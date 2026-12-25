@@ -195,6 +195,8 @@ export interface TunnelFrame {
   neckOpen: number;
   neckLip: number;
   pleats: number;
+  /** Pivot de la caméra vers d'où elle vient (rad, 0 → pi) : elle recule vers le col. */
+  back: number;
 }
 
 export class TunnelWorld {
@@ -369,7 +371,7 @@ export class TunnelWorld {
     if (Math.abs(ox) > 0.01 || Math.abs(oy) > 0.01) camera.setViewOffset(w, h, ox, oy, w, h);
     else if (camera.view?.enabled) camera.clearViewOffset();
     camera.updateProjectionMatrix();
-    updateTunnelView(camera, f.goal, f.pointerX, f.pointerY, f.delta, f.still, t);
+    updateTunnelView(camera, f.goal, f.pointerX, f.pointerY, f.delta, f.still, t, f.back);
     const v = tunnelView;
 
     const s = this.shared;
@@ -403,8 +405,8 @@ export class TunnelWorld {
     this.far.matrix.compose(camera.position, v.start, this.far.scale);
     this.far.matrixWorldNeedsUpdate = true;
     for (const [points, opacity] of [
-      [this.far, 1 - 0.8 * f.latex],
-      [this.near, t.starsNear * (1 - 0.4 * f.latex)],
+      [this.far, 1 - 0.3 * f.latex],
+      [this.near, t.starsNear * (1 - 0.15 * f.latex)],
     ] as const) {
       const u = points.material.uniforms;
       u.uTime.value = this.time;

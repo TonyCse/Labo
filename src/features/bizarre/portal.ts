@@ -93,9 +93,10 @@ export function portalShape(zoom: number, p: Portal) {
 
 /**
  * Étapes de la sortie (`exit`, écrans après le tunnel), partagées par le canvas et le DOM : membrane de
- * latex (parois roses, anneaux en stries, lumière du bout devenue le col), ruée vers le col, blanc du col
- * franchi (monte à la fin de `exitSpan`, retombe au début du retournement), retournement et recul de la
- * caméra dehors, gonflement.
+ * latex (parois roses, anneaux en stries, lumière du bout devenue le col), pivot de la caméra vers d'où
+ * elle vient (2026-12-25, demandé : on sort « par le cul » du ballon, en le voyant devant soi), recul
+ * vers le col, éclair du jour au passage de l'ouverture (bref : monte à la fin de `exitSpan`, retombe
+ * pendant que la caméra sort du col), recul et tour de la caméra dehors, gonflement.
  */
 export function exitShape(exit: number, p: Portal) {
   const e = Math.max(p.exitSpan, 0.1);
@@ -103,10 +104,12 @@ export function exitShape(exit: number, p: Portal) {
   const out = exit - e;
   const k = Math.min(1, Math.max(0, exit / e));
   return {
-    latex: smoothstep(0, e * 0.55, exit),
-    /** Avance vers le col (0 → 1), qui accélère. */
+    latex: smoothstep(0, e * 0.5, exit),
+    /** Pivot vers l'arrière (0 → 1) : la caméra regarde d'où elle vient. */
+    pivot: smoothstep(e * Math.min(Math.max(p.pivotFrom, 0), 0.9), e * Math.min(Math.max(p.pivotTo, p.pivotFrom + 0.05), 1), exit),
+    /** Recul vers le col (0 → 1), qui accélère. */
     rush: k * k * (2 - k),
-    white: out < 0 ? Math.pow(smoothstep(e * 0.68, e, exit), 1.6) : 1 - smoothstep(0, turn * 0.22, out),
+    white: out < 0 ? Math.pow(smoothstep(e * 0.8, e, exit), 1.8) * 0.92 : 0.92 * (1 - smoothstep(0, turn * 0.07, out)),
     paper: out >= 0,
     turn: Math.min(1, Math.max(0, out / turn)),
     inflate: Math.min(1, Math.max(0, (out - turn) / Math.max(p.inflateSpan, 0.1))),

@@ -19,6 +19,8 @@ function numberControl(value: number) {
 
 /** Réglages de 0 à 1, quelle que soit leur valeur par défaut. */
 const UNIT_KEYS = new Set([
+  'pivotFrom',
+  'pivotTo',
   'closeFrom',
   'closeTo',
   'slow',
@@ -60,7 +62,6 @@ const UNIT_KEYS = new Set([
   'streak',
   'shardShadow',
   'night',
-  'wrinkle',
   'inflateFrom',
   'frame',
   'hoverGlow',

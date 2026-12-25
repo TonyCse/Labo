@@ -309,9 +309,12 @@ void main() {
     float key = 0.5 + 0.5 * dot(d, normalize(uKeyDir));
     float thick = 1.0 - smoothstep(0.05, 1.1, th);
     float lum = (0.3 + 0.9 * key * key) * (1.0 + 0.22 * st + 0.07 * fine) * (1.0 - 0.5 * thick);
-    vec3 deep = uMembrane * uMembrane / max(uMembrane.r, 1e-3);
-    vec3 mem = mix(uMembrane, deep, thick * 0.8) * lum * 1.35;
-    col = mix(col, mem + col * 0.2, uLatex);
+    float top = max(uMembrane.r, max(uMembrane.g, uMembrane.b));
+    vec3 deep = uMembrane * uMembrane / max(top, 1e-3);
+    vec3 mem = mix(uMembrane, deep, thick * 0.8) * lum * 0.8;
+    // La galaxie reste vue au travers du latex, teintee par lui (tout devient rose, les etoiles demeurent)
+    vec3 tintM = uMembrane / max(top, 1e-3);
+    col = mix(col, mem + col * (0.4 + 1.8 * tintM), uLatex);
   }
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>

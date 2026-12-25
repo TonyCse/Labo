@@ -6,7 +6,6 @@ import * as THREE from 'three';
 import {
   BALLOON_BOTTOM,
   BALLOON_KNOT,
-  BALLOON_LIP,
   BALLOON_NECK,
   NEEDLE,
   balloonBody,
@@ -15,6 +14,7 @@ import {
   createShredGeometry,
   createStringGeometry,
 } from '../balloon/geometry';
+import { balloonPalette } from '../balloon/palette';
 import { popDuration, popRuntime, popTime } from '../balloon/pop';
 import { BALLOON_FS, BALLOON_VS, FLASH_FS, NEEDLE_FS, NEEDLE_VS, SHADOW_FS, SHRED_FS, SHRED_VS, STRING_FS, STRING_VS, TEAR_MAX } from '../balloon/shaders';
 import { CAMERA } from '../config';
@@ -24,12 +24,14 @@ import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms, FULLSCREEN_VS } from './backgroundGlsl';
 
-// Sortie de /bizarre (« on était dans le ballon », `exitShape` de `portal.ts`) : le blanc du col franchi
+// Sortie de /bizarre (« on était dans le ballon », `exitShape` de `portal.ts`) : l'éclair du col franchi
 // (voile plein écran, par-dessus le tunnel puis le papier), puis le ballon vu de dehors, sur le papier
-// revenu. Il a sa propre caméra (matrices en uniforms, la caméra de la scène sert à la fiole) : au sortir
-// du col elle regarde l'ouverture d'en dessous, à l'envers (la nuit dedans), le col se referme en nœud,
-// puis elle se retourne et recule en tournant jusqu'au ballon entier, de face, pendant que la ficelle se
-// déroule ; il gonfle ensuite par paliers au défilement (la nuit dedans s'efface, le latex s'amincit).
+// revenu, de la teinte de la formule enregistrée (rose sans formule, `balloon/palette.ts`). Il a sa propre
+// caméra (matrices en uniforms, la caméra de la scène sert à la fiole) : elle sort du col à reculons en
+// regardant dans le ballon (dans le tunnel, elle s'est déjà retournée : on le voit devant soi, la galaxie
+// dedans), recule le long de l'axe, le col se referme en nœud, puis elle tourne jusqu'au ballon entier, de
+// face, pendant que la ficelle se déroule ; il gonfle ensuite par paliers au défilement, toujours tendu (le
+// latex s'amincit), la galaxie reste dedans.
 // Gonflé au maximum, une aiguille tombe d'en haut et le crève (`balloon/pop.ts` : temps réel, réversible) :
 // latex enfoncé, déchirure du pôle au nœud au ralenti, lambeaux qui s'enroulent, puis aiguille, nœud et
 // ficelle qui tombent. Ombre douce sur le fond. Tout le reste suit le défilement (réversible) ; flottement
@@ -82,6 +84,7 @@ export function Balloon() {
       uPixelRatio: { value: 1 },
       uShadowE: { value: new THREE.Vector4(0, 0, 1, 1) },
       uShadowTint: { value: new THREE.Color(1, 1, 1) },
+      uCausticTint: { value: new THREE.Color(1, 1, 1) },
       uShadowK: { value: new THREE.Vector2() },
       uDeep: { value: new THREE.Color() },
       uTransmit: { value: new THREE.Color() },
@@ -93,11 +96,10 @@ export function Balloon() {
         ...backgroundUniforms,
         ...shared,
         uInflate: { value: 1 },
-        uStretch: { value: 1 },
         uNeck: { value: BALLOON_NECK },
         uClose: { value: 0 },
         uTwist: { value: 2 },
-        uEars: { value: 0 },
+        uKnot: { value: 0 },
         uDimple: { value: new THREE.Vector3(0, 0.2, 0) },
         uGlow: { value: new THREE.Color() },
         uGlowSpot: { value: 1 },
@@ -107,7 +109,11 @@ export function Balloon() {
         uRefract: { value: 16 },
         uBlur: { value: 4 },
         uNight: { value: 0 },
-        uWrinkle: { value: 0 },
+        uTwinkle: { value: 1 },
+        uNebulaA: { value: new THREE.Color() },
+        uNebulaB: { value: new THREE.Color() },
+        uRimTint: { value: new THREE.Color() },
+        uCamLocal: { value: new THREE.Vector3() },
         uBody: { value: new THREE.Vector4(0, 0, 0, 1) },
         uClock: { value: 0 },
         uRot: { value: new THREE.Matrix3() },
@@ -141,6 +147,7 @@ export function Balloon() {
       vertexShader: SHRED_VS,
       fragmentShader: SHRED_FS,
       uniforms: {
+        ...backgroundUniforms,
         ...shared,
         uTau: { value: 0 },
         uTearTime: { value: 0.1 },
@@ -185,8 +192,8 @@ export function Balloon() {
       flashMaterial,
       target: new THREE.Vector3(),
       center: new THREE.Vector3(),
-      lip: new THREE.Vector3(0, BALLOON_LIP.y + 0.04, 0),
       probe: new THREE.Vector3(),
+      eye: new THREE.Vector3(),
       tint: new THREE.Color(),
       quat: new THREE.Quaternion(),
       qa: new THREE.Quaternion(),
@@ -194,7 +201,7 @@ export function Balloon() {
       axisY: new THREE.Vector3(0, 1, 0),
     };
   }, []);
-  const shredGeometry = useMemo(() => createShredGeometry(Math.max(8, shredCount), TEAR_MAX - 0.05), [shredCount]);
+  const shredGeometry = useMemo(() => createShredGeometry(Math.max(4, shredCount), TEAR_MAX - 0.05), [shredCount]);
   useEffect(() => () => shredGeometry.dispose(), [shredGeometry]);
   useEffect(
     () => () => {
@@ -247,23 +254,26 @@ export function Balloon() {
     bits.visible = false;
     if (!show) return;
 
-    // Gonflement par paliers ; dégonflé, le latex est plus épais, plissé, plus allongé ; la nuit dedans
-    // s'efface en gonflant
+    // Gonflement par paliers, toujours tendu (2026-12-25 : plus d'effet flétri) ; le latex s'amincit en
+    // gonflant ; la galaxie reste dedans (arrêtée au gel et en mouvement réduit)
     const k0 = Math.min(Math.max(b.inflateFrom, 0.2), 1);
     const grow = reduced ? 1 : puffs(ex.inflate, b.steps);
     const k = k0 + (1 - k0) * grow;
-    const stretch = 1 + 0.07 * (1 - grow);
-    const body = balloonBody(k, stretch);
+    const body = balloonBody(k);
     const u = parts.material.uniforms;
     u.uInflate.value = k;
-    u.uStretch.value = stretch;
     u.uThick.value = b.thickness * THREE.MathUtils.lerp(b.thickLow, 1, grow);
-    u.uWrinkle.value = b.wrinkle * (1 - grow) * (1 - grow);
-    u.uNight.value = b.night * (reduced ? 0 : 1 - smoothstep(0.05, 0.85, ex.inflate));
+    u.uNight.value = b.night;
+    u.uTwinkle.value = still ? 0 : 1;
     (u.uBody.value as THREE.Vector4).set(0, body.center, 0, body.radius);
-    (u.uTransmit.value as THREE.Color).set(b.transmit);
-    (u.uDeep.value as THREE.Color).set(b.deep);
-    (u.uGlow.value as THREE.Color).set(b.glow);
+    // Teintes de la formule enregistrée (rose sans pastille)
+    const palette = balloonPalette(b);
+    (u.uTransmit.value as THREE.Color).set(palette.transmit);
+    (u.uDeep.value as THREE.Color).set(palette.deep);
+    (u.uGlow.value as THREE.Color).set(palette.glow);
+    (u.uRimTint.value as THREE.Color).set(palette.rim);
+    (u.uNebulaA.value as THREE.Color).set(palette.nebulaA);
+    (u.uNebulaB.value as THREE.Color).set(palette.nebulaB);
     u.uGlowSpot.value = b.glowSpot;
     u.uWindow.value = b.window;
     u.uMullion.value = b.mullion;
@@ -273,14 +283,15 @@ export function Balloon() {
     u.uBlur.value = b.blur;
     u.uPixelRatio.value = state.viewport.dpr;
 
-    // Col refermé en nœud pendant le retournement, oreilles, puis la ficelle se déroule
+    // Col refermé en nœud pendant le recul : tige pincée, lèvre en anneau au bout de la queue, puis le
+    // renflement et sa bande ; ensuite la ficelle se déroule
     const turn = reduced ? 1 : ex.turn;
     const closeTo = Math.max(b.closeTo, b.closeFrom + 0.01);
     const close = reduced ? 1 : smoothstep(b.closeFrom, closeTo, turn);
     u.uClose.value = close;
     u.uTwist.value = b.twist;
-    u.uEars.value = reduced ? 1 : smoothstep(closeTo - 0.04, closeTo + 0.2, turn);
-    const unroll = reduced ? 1 : smoothstep(closeTo + 0.04, Math.min(1, closeTo + 0.42), turn);
+    u.uKnot.value = reduced ? 1 : smoothstep(b.closeFrom + 0.55 * (closeTo - b.closeFrom), closeTo + 0.06, turn);
+    const unroll = reduced ? 1 : smoothstep(closeTo + 0.04, Math.min(1, closeTo + 0.4), turn);
 
     // Aiguille : chute jusqu'au pôle, latex enfoncé, perçage ; déchirure du pôle au nœud
     const dimpleDepth = Math.max(b.dimpleDepth, 0);
@@ -311,7 +322,7 @@ export function Balloon() {
     su.uClock.value = time;
     su.uSway.value = still ? 0 : b.sway;
     su.uPxH.value = state.size.height * state.viewport.dpr;
-    (su.uColor.value as THREE.Color).set(b.string);
+    (su.uColor.value as THREE.Color).set(palette.string);
 
     // Cadrage final : le ballon gonflé tient dans `frame` de la hauteur (et de la largeur en portrait)
     const W = state.size.width;
@@ -319,38 +330,38 @@ export function Balloon() {
     const aspect = W / Math.max(H, 1);
     const camera = parts.camera;
     const tan = Math.tan((camera.fov * DEG) / 2);
-    const full = balloonBody(1, 1);
+    const full = balloonBody(1);
     const frame = Math.min(Math.max(b.frame, 0.2), 0.98);
     const distance = Math.max((full.top - BALLOON_BOTTOM) / 2 / frame / tan, (1.12 / Math.min(frame + 0.12, 0.95)) / (tan * aspect));
     // Centre visé : celui du ballon courant (il reste au milieu en gonflant)
     const centerY = (body.top + BALLOON_BOTTOM) / 2;
 
-    // Retournement : sous l'ouverture du col, à l'envers (on voit d'où l'on sort, la nuit dedans), le col
-    // se referme, puis recul en tournant jusqu'à la face
-    const away = smoothstep(0.3, 1, turn);
-    const target = parts.target.copy(parts.lip).lerp(parts.center.set(0, centerY, 0), smoothstep(0.32, 0.95, turn));
-    const elevation = THREE.MathUtils.lerp(-86, 3, smoothstep(0.28, 0.92, turn)) * DEG;
+    // Sortie à reculons : dans le col, sur l'axe, le regard dans le ballon (la galaxie dedans) ; recul le
+    // long de l'axe (la lèvre passe autour), le col se referme ; puis tour jusqu'à la face
+    const target = parts.target.set(0, centerY, 0);
+    const start = Math.max(centerY - (BALLOON_NECK - 0.07), 0.1);
+    const elevation = THREE.MathUtils.lerp(-89.3, 3, smoothstep(0.32, 0.95, turn)) * DEG;
     const azimuth = THREE.MathUtils.lerp(-38, 0, smoothstep(0.32, 1, turn)) * DEG;
-    const near = THREE.MathUtils.lerp(0.3, 0.62, smoothstep(0, 0.3, turn));
-    const dist = Math.exp(THREE.MathUtils.lerp(Math.log(near), Math.log(distance), Math.pow(away, 0.85)));
-    const roll = Math.PI * Math.pow(1 - smoothstep(0, 0.3, turn), 2);
+    const back = Math.pow(smoothstep(0, 0.92, turn), 0.75);
+    const dist = Math.exp(THREE.MathUtils.lerp(Math.log(start), Math.log(Math.max(distance, start)), back));
     // Secousse au perçage
     const shake = since > 0 && !still ? 0.014 * Math.exp(-since * 40) * Math.sin(since * 260) : 0;
     camera.position.set(Math.cos(elevation) * Math.sin(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.cos(azimuth)).multiplyScalar(dist).add(target);
     target.y += shake;
     camera.up.copy(UP);
     camera.lookAt(target);
-    camera.rotateZ(roll);
     camera.aspect = aspect;
-    camera.near = Math.max(0.01, dist * 0.05);
+    camera.near = Math.max(0.005, dist * 0.03);
     camera.far = dist + 20;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     (u.uViewM.value as THREE.Matrix4).copy(camera.matrixWorldInverse);
     (u.uProjM.value as THREE.Matrix4).copy(camera.projectionMatrix);
     (u.uCamPos.value as THREE.Vector3).copy(camera.position);
+    (u.uCamLocal.value as THREE.Vector3).copy(mesh.worldToLocal(parts.eye.copy(camera.position)));
 
-    // Ombre douce sur le fond, décalée en bas à droite (fenêtre en haut à gauche) ; tache rose au milieu
+    // Ombre douce sur le fond, décalée en bas à droite (fenêtre en haut à gauche) ; tache de la lumière
+    // passée au travers au milieu
     const toPx = (v: THREE.Vector3) => {
       v.project(camera);
       return [(v.x * 0.5 + 0.5) * W, (0.5 - v.y * 0.5) * H] as const;
@@ -359,9 +370,9 @@ export function Balloon() {
     const rPx = ((body.radius * 0.97) / Math.max(camera.position.distanceTo(parts.center.set(0, body.center, 0)), 0.1) / tan) * (H / 2);
     const ox = 0.24 * rPx;
     const oy = 0.34 * rPx;
-    (u.uShadowE.value as THREE.Vector4).set(cx + ox, cy + oy, rPx * 1.02, rPx * 1.12 * stretch);
-    parts.tint.set(b.shadowTint).convertLinearToSRGB();
-    (u.uShadowTint.value as THREE.Color).copy(parts.tint);
+    (u.uShadowE.value as THREE.Vector4).set(cx + ox, cy + oy, rPx * 1.02, rPx * 1.12);
+    (u.uShadowTint.value as THREE.Color).copy(parts.tint.set(palette.shadowTint).convertLinearToSRGB());
+    (u.uCausticTint.value as THREE.Color).copy(parts.tint.set(palette.caustic).convertLinearToSRGB());
     (u.uShadowK.value as THREE.Vector2).set(b.shadow * smoothstep(0.55, 1, turn) * (1 - smoothstep(0, 0.5, tearK)), b.caustic);
 
     // Aiguille : pointe à l'origine, inclinée, tourne lentement sur elle-même
