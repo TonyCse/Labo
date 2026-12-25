@@ -26,8 +26,9 @@ import { srgb } from './srgb';
 // scène et sa caméra, rendus dans une cible linéaire HDR), point de fuite au centre du trou, avec le bloom
 // de l'accueil (seuil de luminance puis flou en mips de postprocessing, comme son BloomEffect) ; sa caméra
 // s'avance pendant le zoom puis le défilement la mène dans le tunnel. Mouvement réduit : pas de zoom, le
-// trou s'ouvre puis le tunnel paraît en fondu, immobile. Sortie (`exitShape`) : membrane de latex (teinte de la
-// formule), la caméra pivote vers d'où elle vient puis recule vers le col (la lumière du bout), plus exposée
+// trou s'ouvre puis le tunnel paraît en fondu, immobile. Sortie (`exitShape`) : la galaxie rosit (teinte de la
+// formule), la caméra pivote vers d'où elle vient (le chemin de l'aller), puis membrane de latex et recul vers
+// le col (la lumière du bout), plus exposée
 // à l'approche de l'éclair ; col franchi (`paper`), le tunnel n'est plus dessiné : le ballon (`Balloon.tsx`)
 // prend le relais sur le papier, vu du col (on en sort à reculons).
 
@@ -249,6 +250,7 @@ export function Portal() {
         stars: reduced ? 1 : shape.stars,
         arrival,
         formula: parts.formula,
+        rose: ex.rose,
         latex: ex.latex,
         membrane: parts.membrane,
         deep: parts.deep,
@@ -256,6 +258,7 @@ export function Portal() {
         neckLip: balloon.neckLip,
         pleats: balloon.pleats,
         back: reduced ? 0 : Math.PI * ex.pivot,
+        look: reduced ? 0 : ex.pivot,
       },
       t,
       space,

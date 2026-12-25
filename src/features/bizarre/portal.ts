@@ -92,21 +92,30 @@ export function portalShape(zoom: number, p: Portal) {
 }
 
 /**
- * Étapes de la sortie (`exit`, écrans après le tunnel), partagées par le canvas et le DOM : membrane de
- * latex (parois roses, anneaux en stries, lumière du bout devenue le col), pivot de la caméra vers d'où
- * elle vient (2026-12-25, demandé : on sort « par le cul » du ballon, en le voyant devant soi), recul
- * vers le col, éclair du jour au passage de l'ouverture (bref : monte à la fin de `exitSpan`, retombe
- * pendant que la caméra sort du col), recul et tour de la caméra dehors, gonflement.
+ * Étapes de la sortie (`exit`, écrans après le tunnel), partagées par le canvas et le DOM : la galaxie
+ * rosit (`rose`), pivot de la caméra vers d'où elle vient (2026-12-25, demandé : on sort « par le cul » du
+ * ballon, en le voyant devant soi ; retournée, elle revoit le chemin de l'aller), recul vers le col,
+ * membrane de latex en approchant (parois roses, anneaux en stries, lumière du bout devenue le col), éclair
+ * du jour au passage de l'ouverture (bref : monte à la fin de `exitSpan`, retombe pendant que la caméra
+ * sort du col), recul et tour de la caméra dehors, gonflement.
  */
 export function exitShape(exit: number, p: Portal) {
   const e = Math.max(p.exitSpan, 0.1);
   const turn = Math.max(p.turnSpan, 0.1);
   const out = exit - e;
-  const k = Math.min(1, Math.max(0, exit / e));
+  const from = Math.min(Math.max(p.pivotFrom, 0), 0.9);
+  const to = Math.min(Math.max(p.pivotTo, from + 0.05), 1);
+  // Le recul ne s'emballe qu'à mi-demi-tour : retournée, la caméra voit d'abord le chemin parcouru
+  const start = (from + to) / 2;
+  const k = Math.min(1, Math.max(0, (exit / e - start) / Math.max(1 - start, 0.05)));
+  const memFrom = Math.min(Math.max(p.membraneFrom, 0), 0.95);
   return {
-    latex: smoothstep(0, e * 0.5, exit),
+    /** Galaxie teintée par la lumière qui passe le latex (rien n'est caché). */
+    rose: smoothstep(0, e * Math.max(p.roseTo, 0.01), exit),
+    /** Membrane opaque (parois, anneaux en stries, lumière du bout devenue le col) : en approchant du col. */
+    latex: smoothstep(e * memFrom, e * Math.min(Math.max(p.membraneTo, memFrom + 0.02), 1), exit),
     /** Pivot vers l'arrière (0 → 1) : la caméra regarde d'où elle vient. */
-    pivot: smoothstep(e * Math.min(Math.max(p.pivotFrom, 0), 0.9), e * Math.min(Math.max(p.pivotTo, p.pivotFrom + 0.05), 1), exit),
+    pivot: smoothstep(e * from, e * to, exit),
     /** Recul vers le col (0 → 1), qui accélère. */
     rush: k * k * (2 - k),
     white: out < 0 ? Math.pow(smoothstep(e * 0.8, e, exit), 1.8) * 0.92 : 0.92 * (1 - smoothstep(0, turn * 0.07, out)),

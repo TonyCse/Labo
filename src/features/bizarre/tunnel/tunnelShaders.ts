@@ -9,7 +9,8 @@ import { NOISE_GLSL } from '@/components/background/shaders/noise';
 // des méridiens qui convergent vers le col), les anneaux des stries (pli sombre, filet clair), la lumière
 // du bout le col vu de dedans (ouverture sur le jour, lèvre roulée en contre-jour, plis). Anneaux et lumière
 // en mélange prémultiplié : alpha nul, c'est l'addition d'avant (image du tunnel inchangée sans latex).
-// ASCII uniquement.
+// Avant la membrane (`uRose`) : la galaxie rosit (ciel, anneaux, poussière, lumière), rien n'est caché.
+// ASCII uniquement (dans les shaders).
 
 export const RING_VS = /* glsl */ `
 attribute vec2 aRing;
@@ -58,12 +59,18 @@ uniform float uExit;
 uniform float uTint;
 uniform vec3 uFormula;
 uniform float uLatex;
+uniform float uRose;
 uniform vec3 uMembrane;
 varying float vAngle;
 varying float vSide;
 varying float vDist;
 varying float vEnergy;
 varying vec4 vParams;
+
+// Teinte de la membrane ramenee a 1 (le rose du jour qui passe le latex)
+vec3 roseTint() {
+  return uMembrane / max(max(uMembrane.r, max(uMembrane.g, uMembrane.b)), 1e-3);
+}
 
 float wrapAngle(float x) {
   return mod(x + 3.14159265, 6.2831853) - 3.14159265;
@@ -84,6 +91,10 @@ void main() {
   float arcs = arc1 + arc2 * 0.4;
   vec3 line = mix(vec3(0.74, 0.83, 1.0), uFormula, uTint);
   vec3 hot = mix(vec3(1.0, 0.99, 0.97), uFormula, uTint * 0.3);
+  // Dans le ballon : filets et arcs roses, les arcs gardent un coeur clair
+  vec3 rt = roseTint();
+  line = mix(line, mix(rt, vec3(1.0), 0.3), uRose * 0.85);
+  hot = mix(hot, mix(vec3(1.0, 0.97, 0.98), rt, 0.4), uRose);
   vec3 col = line * uBase + hot * arcs * uArc;
   // Au bout, la teinte de la formule gagne les anneaux lointains
   float far = smoothstep(uDepth * 0.1, uDepth * 0.5, vDist);
@@ -152,6 +163,7 @@ uniform float uTint;
 uniform float uIntensity;
 uniform float uSpace;
 uniform float uLatex;
+uniform float uRose;
 uniform vec3 uMembrane;
 varying float vAlong;
 varying float vSide;
@@ -161,8 +173,8 @@ void main() {
   float across = exp(-vSide * vSide * 3.0);
   float along = 1.0 - vAlong * 0.85;
   vec3 col = mix(vec3(0.8, 0.87, 1.0), uFormula, uTint * 1.4);
-  // Dans le ballon : poudre rose, plus discrete
-  col = mix(col, uMembrane * 1.6, uLatex) * (1.0 - 0.6 * uLatex);
+  // Dans le ballon : poudre rose, plus discrete derriere la membrane
+  col = mix(col, uMembrane * 1.6, max(uRose, uLatex)) * (1.0 - 0.6 * uLatex);
   gl_FragColor = vec4(col * across * along * vEnergy * vFade * uIntensity * uSpace, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -187,6 +199,7 @@ uniform float uTime;
 uniform float uExit;
 uniform float uLightRadius;
 uniform float uLatex;
+uniform float uRose;
 uniform vec3 uMembrane;
 uniform vec3 uDeep;
 uniform float uNeckOpen;
@@ -206,6 +219,7 @@ void main() {
   // Blanc-bleu au depart, la teinte de la formule au bout
   vec3 cool = mix(vec3(0.7, 0.82, 1.0), uFormula, 0.18);
   vec3 tint = mix(cool, uFormula, uExit);
+  tint = mix(tint, uMembrane / max(max(uMembrane.r, max(uMembrane.g, uMembrane.b)), 1e-3), uRose * 0.7);
   vec3 col = vec3(1.0) * core * 2.6 + tint * (halo * mix(0.9, 1.3, uExit) + rays);
   vec4 o = vec4(col * uLightIntensity * uSpace * (0.6 + uArrival * 0.45), 0.0);
   // Le col du ballon vu de dedans (unites du monde) : ouverture sur le jour, levre roulee en contre-jour
@@ -258,6 +272,7 @@ uniform float uBandWidth;
 uniform float uBand;
 uniform float uLanes;
 uniform float uLatex;
+uniform float uRose;
 uniform vec3 uMembrane;
 uniform vec3 uNeckDir;
 uniform vec3 uKeyDir;
@@ -296,6 +311,14 @@ void main() {
   col *= 0.78 + 0.3 * wide;
   col += uBandColor * light * uBand * 0.16;
   col += uCoreColor * band * bulge * clouds * 0.05 * uBand * (1.0 - lane * uLanes);
+  // Dans le ballon, avant la membrane : la nuit rosit (voie lactee et nuages de la teinte du latex, le fond
+  // s'eclaircit a peine), rien n'est cache
+  if (uRose > 0.0) {
+    vec3 rt = uMembrane / max(max(uMembrane.r, max(uMembrane.g, uMembrane.b)), 1e-3);
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 rosy = rt * (l * 2.4 + 0.004 + 0.012 * wide) + col * 0.3;
+    col = mix(col, rosy, uRose);
+  }
   // Membrane de latex (sortie) : le jour au travers, plus clair du cote de la fenetre du studio ; stries le
   // long des meridiens (convergent vers le col) ; latex plus epais, plus sombre et plus sature pres du col
   if (uLatex > 0.0) {

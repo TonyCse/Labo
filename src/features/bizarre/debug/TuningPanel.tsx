@@ -21,6 +21,9 @@ function numberControl(value: number) {
 const UNIT_KEYS = new Set([
   'pivotFrom',
   'pivotTo',
+  'roseTo',
+  'membraneFrom',
+  'membraneTo',
   'closeFrom',
   'closeTo',
   'slow',

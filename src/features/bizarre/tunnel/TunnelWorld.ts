@@ -13,8 +13,10 @@ import { DUST_FS, DUST_VS, LIGHT_FS, LIGHT_VS, RING_FS, RING_VS, SKY_FS, SKY_VS 
 // bout. Géométries refaites quand les réglages, le nombre d'étoiles ou le format changent. Objets de l'espace
 // (`space.ts` : planètes, engins, astéroïdes, comète) dessinés après les étoiles et la lumière du bout ; ils
 // écrivent la profondeur, contre laquelle anneaux et poussière sont testés (la cible a un tampon de profondeur).
-// Sortie (`latex`) : membrane rose, anneaux en stries, lumière du bout devenue le col (`tunnelShaders.ts`) ;
-// les objets de l'espace et les étoiles lointaines s'effacent derrière la membrane.
+// Sortie : la galaxie rosit (`rose` : ciel, anneaux, poussière, lumière du bout, objets éclairés par le jour
+// qui passe le latex, rien n'est caché : la caméra retournée revoit le chemin de l'aller, plus loin), puis la
+// membrane (`latex`) : parois roses, anneaux en stries, lumière du bout devenue le col (`tunnelShaders.ts`) ;
+// les objets de l'espace s'effacent derrière elle.
 
 const RING_SEGMENTS = 256;
 
@@ -188,15 +190,17 @@ export interface TunnelFrame {
   stars: number;
   arrival: number;
   formula: THREE.Color;
-  /** Sortie : membrane de latex (0 → 1), ses teintes (linéaires), col vu de dedans (unités, plis). */
+  /** Sortie : galaxie rosie (0 → 1), membrane de latex (0 → 1), ses teintes (linéaires), col vu de dedans (unités, plis). */
+  rose: number;
   latex: number;
   membrane: THREE.Color;
   deep: THREE.Color;
   neckOpen: number;
   neckLip: number;
   pleats: number;
-  /** Pivot de la caméra vers d'où elle vient (rad, 0 → pi) : elle recule vers le col. */
+  /** Pivot de la caméra vers d'où elle vient (rad, 0 → pi) : elle recule vers le col ; part du pivot (0 → 1). */
   back: number;
+  look: number;
 }
 
 export class TunnelWorld {
@@ -211,6 +215,7 @@ export class TunnelWorld {
     uFormula: { value: new THREE.Color('#BFD3FF') },
     uTint: { value: 0.25 },
     uExit: { value: 0 },
+    uRose: { value: 0 },
     uLatex: { value: 0 },
     uMembrane: { value: new THREE.Color('#e0628c') },
   };
@@ -259,6 +264,7 @@ export class TunnelWorld {
           uBandWidth: { value: 0.085 },
           uBand: { value: 1 },
           uLanes: { value: 0.8 },
+          uRose: this.shared.uRose,
           uLatex: this.shared.uLatex,
           uMembrane: this.shared.uMembrane,
           uNeckDir: { value: new THREE.Vector3(0, 0, -1) },
@@ -380,6 +386,7 @@ export class TunnelWorld {
     s.uTint.value = t.formulaTint;
     s.uFormula.value.copy(f.formula);
     s.uExit.value = f.arrival * 0.85;
+    s.uRose.value = f.rose;
     s.uLatex.value = f.latex;
     s.uMembrane.value.copy(f.membrane);
 
@@ -396,7 +403,7 @@ export class TunnelWorld {
     sky.uLanes.value = t.dustLanes;
     sky.uBand.value = t.milkyWay;
     // Direction du col (lumière du bout) dans le repère du départ
-    if (f.latex > 0) {
+    if (f.rose > 0 || f.latex > 0) {
       const neck = this.scratch.neck.copy(this.light.position).sub(camera.position);
       if (neck.lengthSq() > 1e-8) sky.uNeckDir.value.copy(neck.normalize().applyQuaternion(this.scratch.inverse.copy(v.start).invert()));
     }
@@ -444,9 +451,16 @@ export class TunnelWorld {
     l.uNeckLip.value = f.neckLip;
     l.uPleats.value = f.pleats;
 
-    // Derrière la membrane, les objets de l'espace s'effacent
-    const veil = 1 - smoothstep(f.latex, 0, 0.6);
-    this.space.update({ delta: f.delta, still: f.still, reveal: f.stars * veil, arrival: f.arrival, formula: f.formula }, t, space, w, h);
+    // Rosis par le jour qui passe le latex ; retournée, la caméra les voit de plus loin (le chemin de
+    // l'aller) ; derrière la membrane, ils s'effacent
+    const veil = 1 - smoothstep(f.latex, 0.3, 0.95);
+    this.space.update(
+      { delta: f.delta, still: f.still, reveal: f.stars * veil, arrival: f.arrival, formula: f.formula, rose: f.rose, membrane: f.membrane, reach: 1 + 0.7 * f.look },
+      t,
+      space,
+      w,
+      h,
+    );
   }
 
   /**

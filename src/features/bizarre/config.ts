@@ -952,7 +952,7 @@ export const BZ_TUNING = {
      * recule du col jusqu'au ballon entier (le col se referme en nœud en chemin) ; `inflateSpan` : il gonfle ;
      * `popSpan` : gonflé au maximum, une aiguille tombe et le crève (`balloon/pop.ts`), jusqu'au bas de la page.
      */
-    exitSpan: 2,
+    exitSpan: 2.4,
     turnSpan: 2,
     inflateSpan: 2.4,
     popSpan: 0.8,
@@ -960,10 +960,17 @@ export const BZ_TUNING = {
      * Pivot de la caméra dans la membrane (2026-12-25, demandé : « pivote la caméra pour pointer d'où on
      * vient pour sortir du cul du ballon directement en voyant le ballon devant nous ») : de `pivotFrom` à
      * `pivotTo` de `exitSpan`, elle se retourne (demi-tour) puis recule vers le col ; dehors, elle sort du col
-     * à reculons en regardant dans le ballon.
+     * à reculons en regardant dans le ballon. Retourné, on revoit ce qu'on a vu à l'aller (2026-12-25,
+     * demandé) : la galaxie rosit dès le début (`roseTo` de `exitSpan`) sans rien cacher (anneaux, objets de
+     * l'espace, étoiles, teintés par la lumière qui passe le latex) ; la membrane opaque ne vient qu'en
+     * reculant vers le col (de `membraneFrom` à `membraneTo` de `exitSpan`), le recul ne s'emballe qu'une
+     * fois le demi-tour à moitié fait.
      */
-    pivotFrom: 0.1,
-    pivotTo: 0.6,
+    pivotFrom: 0.08,
+    pivotTo: 0.5,
+    roseTo: 0.28,
+    membraneFrom: 0.62,
+    membraneTo: 0.94,
   },
   tunnel: {
     /**

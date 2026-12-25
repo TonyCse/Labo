@@ -32,6 +32,7 @@ import {
 export type SpaceTuning = BizarreTuning['space'];
 
 const UP = new THREE.Vector3(0, 1, 0);
+const WHITE_LIGHT = new THREE.Color(1, 0.97, 0.96);
 // Planètes, puis leurs halos et l'anneau, puis engins et astéroïdes (fondus par-dessus l'anneau), puis comète
 const ORDER_SOLID = -700;
 const ORDER_GLOW = -650;
@@ -290,6 +291,13 @@ export interface SpaceFrame {
   reveal: number;
   arrival: number;
   formula: THREE.Color;
+  /**
+   * Sortie : galaxie rosie (0 → 1) par le jour qui passe la membrane (sa teinte, linéaire) ; portée des
+   * fondus (× : la caméra retournée revoit le chemin de l'aller, plus loin).
+   */
+  rose: number;
+  membrane: THREE.Color;
+  reach: number;
 }
 
 export class SpaceObjects {
@@ -318,7 +326,7 @@ export class SpaceObjects {
   private readonly comet: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly cometStart = new THREE.Vector3();
   private readonly cometDir = new THREE.Vector3();
-  private readonly scratch = { point: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), color: new THREE.Color() };
+  private readonly scratch = { point: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), color: new THREE.Color(), tint: new THREE.Color() };
 
   constructor() {
     const s = this.shared;
@@ -562,13 +570,28 @@ export class SpaceObjects {
     const s = this.shared;
     s.uTime.value = clock;
     s.uReveal.value = f.reveal * Math.min(tuning.objects, 1);
-    s.uSunColor.value.setRGB(1, 0.95, 0.88).multiplyScalar(tuning.sun);
-    s.uAmbient.value.setRGB(0.1, 0.13, 0.22).multiplyScalar(tuning.ambient);
+    // Dans le ballon : soleil et ciel teintés par le latex, contre-jour de la teinte de la membrane
+    const m = f.membrane;
+    const tint = this.scratch.tint.copy(m).multiplyScalar(1 / Math.max(m.r, m.g, m.b, 1e-3));
+    const rose = f.rose;
+    s.uSunColor.value
+      .setRGB(1, 0.95, 0.88)
+      .lerp(this.scratch.color.setRGB(1, 0.95, 0.88).multiply(tint).lerp(WHITE_LIGHT, 0.45), rose)
+      .multiplyScalar(tuning.sun);
+    s.uAmbient.value
+      .setRGB(0.1, 0.13, 0.22)
+      .multiplyScalar(tuning.ambient)
+      .lerp(this.scratch.color.copy(m).multiplyScalar(0.07), rose);
     pathPoint(t.lightAt, t, s.uEndPos.value);
     s.uEndColor.value
       .setRGB(0.7, 0.82, 1)
       .lerp(f.formula, 0.5)
-      .multiplyScalar(tuning.rim * (0.6 + 0.6 * f.arrival));
+      .lerp(tint, rose * 0.8)
+      .multiplyScalar(tuning.rim * (0.6 + 0.6 * f.arrival) * (1 + rose));
+    // Portée des fondus (la caméra retournée voit plus loin derrière elle)
+    const reach = Math.max(f.reach, 1);
+    for (const { spec, body } of this.planets) (body.material.uniforms.uFade.value as THREE.Vector2).set(spec.fade[0] * reach, spec.fade[1] * reach);
+    this.smallFade.value.set(SMALL_FADE[0] * reach, SMALL_FADE[1] * reach);
 
     for (const { spec, group, body } of this.planets) {
       body.rotation.y = clock * spec.spin;

@@ -1,6 +1,6 @@
 import { NOISE_GLSL } from '@/components/background/shaders/noise';
 import { BACKGROUND_GLSL } from '../canvas/backgroundGlsl';
-import { BALLOON_KNOT, BALLOON_LIP, BALLOON_MID, BALLOON_TAIL, NEEDLE } from './geometry';
+import { BALLOON_KNOT, BALLOON_LIP, BALLOON_MID, BALLOON_TAIL, BALLOON_TUCK, NEEDLE } from './geometry';
 
 // Ballon de la fin, vu de dehors (`canvas/Balloon.tsx`) : latex translucide de la teinte de la formule
 // (rose sans formule), une galaxie dedans. Dessine dans la scene de /bizarre avec sa propre camera
@@ -234,6 +234,11 @@ const vec3 TAIL_BEND = ${v3(BALLOON_TAIL.bend)};
 const vec3 TAIL_END = ${v3(BALLOON_TAIL.end)};
 const float RING_R = ${f(BALLOON_TAIL.radius)};
 const float RING_TUBE = ${f(BALLOON_TAIL.tube)};
+const float NECK_FROM = ${f(BALLOON_TUCK.neckFrom)};
+const float NECK_TO = ${f(BALLOON_TUCK.neckTo)};
+const float NECK_BOTTOM = ${f(BALLOON_TUCK.neckBottom)};
+const float TAPER_FROM = ${f(BALLOON_TUCK.taperFrom)};
+const float TAPER_TO = ${f(BALLOON_TUCK.taperTo)};
 
 mat2 turn2(float a) {
   float c = cos(a);
@@ -252,10 +257,12 @@ void main() {
   float isLip = step(0.5, aPart) * (1.0 - step(1.5, aPart));
   float isKnot = step(1.5, aPart);
 
-  // Col referme : il se pince en tige en tournant ; la levre roulee se resserre en petit anneau puis glisse
-  // au bout de la queue du noeud, ouverture dans le sens de la queue
-  float low = 1.0 - smoothstep(-1.565, -1.44, p.y);
-  float pinch = isBody * low * uClose;
+  // Col referme : il se pince en tournant et rentre dans le noeud, colle sous le ballon (le bas du ballon
+  // s'effile jusqu'a lui) ; la levre roulee suit le bas du col en se resserrant en petit anneau, puis sort au
+  // bout de la queue du noeud quand il parait, ouverture dans le sens de la queue
+  float low = 1.0 - smoothstep(NECK_FROM, NECK_TO, p.y);
+  float tuck = smoothstep(0.15, 1.0, uClose);
+  float neckY = mix(NECK_FROM, NECK_BOTTOM, tuck);
   if (isLip > 0.5) {
     vec2 dir = normalize(p.xz + 1e-6);
     vec3 radial0 = vec3(dir.x, 0.0, dir.y);
@@ -265,7 +272,7 @@ void main() {
     float na = dot(n, radial0);
     float nb = n.y;
     float cs = smoothstep(0.0, 0.7, uClose);
-    float cm = smoothstep(0.35, 1.0, uClose);
+    float cm = uKnot;
     vec3 axis = normalize(mix(vec3(0.0, 1.0, 0.0), normalize(TAIL_BEND - TAIL_END), cm));
     vec3 e1 = vec3(1.0, 0.0, 0.0);
     vec3 e2 = vec3(0.0, 0.0, 1.0);
@@ -279,13 +286,23 @@ void main() {
     }
     vec3 rad = dir.x * e1 + dir.y * e2;
     float R = mix(LIP_R, RING_R, cs);
-    float tube = mix(LIP_TUBE, RING_TUBE, cs) * (1.0 + 0.12 * cs * sin(5.0 * atan(dir.y, dir.x) + 1.3));
-    vec3 C = mix(vec3(0.0, LIP_Y - 0.03 * cs, 0.0), TAIL_END, cm);
+    float tube = mix(LIP_TUBE, RING_TUBE, cs) * (1.0 + 0.1 * cs * sin(5.0 * atan(dir.y, dir.x) + 1.3));
+    vec3 C = mix(vec3(0.0, neckY + (LIP_Y - NECK_FROM) * (1.0 - 0.4 * cs), 0.0), TAIL_END, cm);
     p = C + rad * R + (rad * ta + axis * tb) * tube;
     n = normalize(rad * na + axis * nb);
   }
-  p.xz *= mix(1.0, 0.34, pinch);
-  p.y -= 0.03 * pinch;
+  // Rayon : col pince, bas du ballon effile jusqu'au noeud ; hauteur : le col remonte dans le noeud
+  float tt = clamp((p.y - TAPER_FROM) / (TAPER_TO - TAPER_FROM), 0.0, 1.0);
+  float pinch = isBody * uClose;
+  float m = mix(1.0, mix(0.34, 1.0, tt * tt * (3.0 - 2.0 * tt)), pinch);
+  // Normale du profil effile : r' = r m(y), pente dr'/dy = m dr/dy + r dm/dy
+  float nrl = length(n.xz);
+  if (pinch > 0.0 && nrl > 1e-3) {
+    float dm = pinch * 0.66 * 6.0 * tt * (1.0 - tt) / (TAPER_TO - TAPER_FROM);
+    n = normalize(vec3(n.x / nrl, m * n.y / nrl - length(position.xz) * dm, n.z / nrl));
+  }
+  p.xz *= m;
+  if (p.y < NECK_TO) p.y = mix(p.y, NECK_TO + (p.y - NECK_TO) * (NECK_TO - neckY) / (NECK_TO - NECK_FROM), isBody * tuck);
   float ang = uTwist * uClose * isBody * low;
   p.xz = turn2(ang) * p.xz;
   n.xz = turn2(ang) * n.xz;
@@ -408,9 +425,10 @@ void main() {
     float tension = cos(az * 26.0 + 2.0 * snoise(vec3(vLocal.xz * 9.0, vLocal.y * 4.0)));
     Nr = normalize(N + uRot * wob * 0.028 + tA * (grain * 0.006 + tension * stem * 0.05));
   } else {
-    // Noeud : latex epais froisse ; levre roulee lisse
-    vec3 bump = vec3(snoise(vShape * 70.0), snoise(vShape * 70.0 + 7.0), snoise(vShape * 70.0 + 13.0));
-    Nr = normalize(N + uRot * bump * mix(0.02, 0.12, step(1.5, vPart)));
+    // Noeud : latex epais aux plis doux (pas de grain : il scintillait) ; levre roulee lisse
+    vec3 q = vShape * 26.0;
+    vec3 bump = vec3(snoise(q), snoise(q + 7.0), snoise(q + 13.0));
+    Nr = normalize(N + uRot * bump * 0.06 * step(1.5, vPart));
   }
 
   float c = clamp(dot(N, V), 0.0, 1.0);
@@ -423,7 +441,9 @@ void main() {
   float neck = 1.0 - smoothstep(-1.42, -1.05, vLocal.y);
   float cap = exp(-dot(vLocal.xz, vLocal.xz) / 0.0018) * step(0.0, vLocal.y);
   float mottle = 0.13 * snoise(vLocal * 3.2 + 11.0) + 0.06 * snoise(vLocal * 9.0 + 4.0) + 0.03 * snoise(vLocal * 27.0);
-  float th = uThick * (1.0 + 1.6 * neck * neck + 1.3 * cap + 2.5 * roll) * (1.0 + mottle) * mix(1.0, 3.4, knot);
+  // Bout du ballon contre le noeud : latex a peine etire, presque aussi epais que le noeud
+  float tip = 1.0 - smoothstep(-1.47, -1.34, vLocal.y);
+  float th = uThick * (1.0 + 1.6 * neck * neck + 2.2 * tip * tip + 1.3 * cap + 2.5 * roll) * (1.0 + mottle) * mix(1.0, 3.4, knot);
   vec3 sigma = -log(max(uTransmit, vec3(1e-3)));
   vec3 Tw = exp(-sigma * th / max(c, 0.4));
   float F = 0.045 + 0.955 * uSheen * pow(1.0 - c, 5.0);
@@ -498,7 +518,9 @@ void main() {
   float ao = 0.42 + 0.58 * smoothstep(-0.5, 0.7, dot(nl, normalize(fromKnot + vec3(0.0, -0.01, 0.0))));
   ao *= 1.0 - 0.35 * smoothstep(0.0, 1.0, nl.y) * (1.0 - smoothstep(KNOT_Y, KNOT_Y + 0.12, vShape.y));
   vec3 knotCol = (uDeep * (0.18 + 0.82 * lam) * 0.85 + uGlow * 0.3 * pow(1.0 - c, 1.5) * lam) * ao * mix(0.35, 1.0, outside);
-  knotCol += F * spec * 0.9 * ao + vec3(spot) * ao;
+  // Latex epais satine (pas une perle de verre) : reflets du studio adoucis, eclat discret
+  vec3 knotSpec = mix(studio(r, 0.06), studio(r, 0.3), 0.65);
+  knotCol += F * knotSpec * 0.9 * ao + vec3(spot) * 0.45 * ao;
   col = mix(col, knotCol, knot);
   // Bord roule de la dechirure : latex ramasse, plus sombre, avec son reflet
   col = mix(col, uDeep * (0.4 + 0.6 * lam) + F * spec * 0.6 + vec3(spot), roll * 0.85);
