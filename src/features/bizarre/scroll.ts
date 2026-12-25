@@ -18,7 +18,7 @@ import {
   wordTravel,
 } from './manifesto';
 import { isPillBench } from './params';
-import { stepPills } from './pills';
+import { pillRuntime, stepPills } from './pills';
 import { portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
@@ -401,7 +401,7 @@ export function attachScroll() {
     frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime, __bizarrePills: pillRuntime });
 
   return () => {
     cancelAnimationFrame(frame);

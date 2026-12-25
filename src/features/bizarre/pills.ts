@@ -97,6 +97,19 @@ export interface Pill {
   added: boolean;
   /** Versée d'elle-même à la fin (formule vide) : elle ressort quand on remonte (`unpourAuto`). */
   auto: boolean;
+  /**
+   * Versée par le col (clic, clavier) : elle continue dans le col puis se dissout ; dans le col : distance
+   * parcourue depuis la lèvre (px, -1 : sortie ou jamais entrée) et vitesse (px/s) ; échelle en débouchant
+   * dans le ballon, temps depuis (s, -1 : pas encore) : elle reprend sa taille.
+   */
+  viaNeck: boolean;
+  neck: number;
+  neckV: number;
+  squeeze: number;
+  since: number;
+  /** Tenue : passée de l'autre côté de la paroi (dans la fiole) ; poussée contre elle (0 → 1 : elle passe). */
+  through: boolean;
+  press: number;
   /** Échelle à l'appui et tenue (ressort). */
   grip: Spring;
   /** Dessin (lu par le canvas) : centre soulevé, échelle, opacité du verre, ombre de couleur (0 → 1). */
@@ -166,6 +179,13 @@ function newPill(id: IngredientId): Pill {
     splashed: false,
     added: false,
     auto: false,
+    viaNeck: false,
+    neck: -1,
+    neckV: 0,
+    squeeze: 1,
+    since: 0,
+    through: false,
+    press: 0,
     grip: { x: 1, v: 0 },
     drawX: 0,
     drawY: 0,
@@ -273,8 +293,10 @@ function overFlask(x: number, y: number) {
   return ball.radius > 0 && Math.hypot(x - ball.x, y - ball.y) < ball.radius;
 }
 
-/** Ouverture du col (px), avec la fiole qui flotte. */
+/** Ouverture du col (px), avec la fiole qui flotte et penche. */
 function lipPoint() {
+  const f = flaskShape;
+  if (f.on) return { x: (f.lipAx + f.lipBx) / 2, y: (f.lipAy + f.lipBy) / 2 };
   if (flaskRuntime.visible && flaskRuntime.radius > 0) {
     return {
       x: flaskRuntime.lipX + flaskRuntime.x - flaskRuntime.restX,
@@ -296,8 +318,13 @@ function arc(fromX: number, fromY: number, k: number) {
   return { x: a * a * fromX + 2 * a * k * cx + k * k * lip.x, y: a * a * fromY + 2 * a * k * cy + k * k * lip.y };
 }
 
-function startAbsorb(p: Pill) {
+/**
+ * Versée par le col. `viaNeck` (clic, clavier, la fiole dessinée) : elle y entre et s'y dissout comme lâchée
+ * dedans ; sinon (versement automatique de la fin, sans WebGL) elle disparaît dans l'ouverture.
+ */
+function startAbsorb(p: Pill, viaNeck = false) {
   p.state = 'absorb';
+  p.viaNeck = viaNeck && flaskShape.on;
   p.fromX = p.x;
   p.fromY = p.y;
   p.t = 0;
@@ -310,6 +337,99 @@ function startMelt(p: Pill) {
   p.melt = 0;
   p.splashed = false;
   p.added = false;
+  p.neck = -1;
+  p.squeeze = 1;
+  p.since = 0;
+}
+
+/** Arrivée à la lèvre par le versement : elle glisse dans le col (à sa largeur), puis comme lâchée dedans. */
+function startNeck(p: Pill, scale: number, speed: number) {
+  startMelt(p);
+  p.neck = 0;
+  p.neckV = speed;
+  p.squeeze = scale;
+  p.since = -1;
+  handFocus(p);
+}
+
+/**
+ * Pop au travers de la paroi (tenue) : elle passe d'un coup, le long de la normale `nx, ny` (sortante si
+ * `inward` est faux) ; la gelée s'étire dans ce sens puis se reforme ; la fiole accuse le coup.
+ */
+function popThrough(p: Pill, nx: number, ny: number, inward: boolean, still: boolean) {
+  p.through = inward;
+  p.press = 0;
+  if (still) return;
+  const d = useBizarreTuning.getState().droplets;
+  const sx = inward ? -nx : nx;
+  const sy = inward ? -ny : ny;
+  p.vx += sx * Math.max(d.popSpeed, 0);
+  p.vy += sy * Math.max(d.popSpeed, 0);
+  p.dirX = sx;
+  p.dirY = sy;
+  const phi = 2 * Math.atan2(sy, sx);
+  p.defA.v += Math.cos(phi) * Math.max(d.popKick, 0);
+  p.defB.v += Math.sin(phi) * Math.max(d.popKick, 0);
+  kickFlask();
+}
+
+const held = [0, 0, 0];
+const probe = [0, 0, 0];
+
+/**
+ * Résistance de la paroi pour la goutte tenue (rayon `rad`) : cible du ressort, pointeur moins la prise,
+ * retenue contre la fiole tant qu'on n'a pas poussé assez fort (dehors : sur la silhouette ; dedans : dans
+ * le ballon) ; au-delà, elle passe (`popThrough`).
+ */
+function resistTarget(p: Pill, rad: number, time: number, still: boolean) {
+  const f = flaskShape;
+  const d = useBizarreTuning.getState().droplets;
+  const sink = Math.min(Math.max(d.resistSink, 0), 0.9);
+  const pop = Math.max(d.popDepth, 0.05) * rad;
+  const give = Math.max(d.resistGive, 0) * rad;
+  flaskDistance(p.tx, p.ty, held);
+  if (!p.through) {
+    // Dehors : le centre reste à `limit` de la silhouette (moins ce qu'elle cède sous la poussée)
+    const limit = rad * (1 - sink);
+    const depth = limit - held[0];
+    if (depth <= 0) {
+      p.press = 0;
+      return { x: p.tx, y: p.ty };
+    }
+    const press = Math.min(depth / (limit + pop), 1);
+    if (press >= 1) {
+      popThrough(p, held[1], held[2], true, still);
+      return { x: p.tx, y: p.ty };
+    }
+    p.press = press;
+    const keep = limit - give * press;
+    let x = p.tx + held[1] * (keep - held[0]);
+    let y = p.ty + held[2] * (keep - held[0]);
+    flaskDistance(x, y, probe);
+    x += probe[1] * (keep - probe[0]);
+    y += probe[2] * (keep - probe[0]);
+    // Elle tremble à l'approche du seuil
+    const shake = still ? 0 : Math.max(d.resistShake, 0) * press * press * Math.sin(time * Math.PI * 2 * 31);
+    return { x: x + probe[1] * shake, y: y + probe[2] * shake };
+  }
+  // Dedans : le centre reste dans le ballon (cercle intérieur moins sa part enfoncée) ; poussée mesurée sur
+  // la silhouette (le pointeur dans le col ne pousse pas)
+  const inner = Math.max(f.r * flaskRuntime.wall - rad * (1 - sink), rad * 0.2);
+  const dx = p.tx - f.x;
+  const dy = p.ty - f.y;
+  const dist = Math.hypot(dx, dy);
+  const press = Math.min(Math.max((held[0] + rad * (1 - sink)) / (rad * (1 - sink) + pop), 0), 1);
+  if (press >= 1) {
+    popThrough(p, held[1], held[2], false, still);
+    return { x: p.tx, y: p.ty };
+  }
+  p.press = dist > inner ? press : 0;
+  if (dist <= inner) return { x: p.tx, y: p.ty };
+  const keep = inner + give * press;
+  const ux = dx / Math.max(dist, 1e-3);
+  const uy = dy / Math.max(dist, 1e-3);
+  const shake = still ? 0 : Math.max(d.resistShake, 0) * press * press * Math.sin(time * Math.PI * 2 * 31);
+  return { x: f.x + ux * (keep + shake), y: f.y + uy * (keep + shake) };
 }
 
 /**
@@ -546,6 +666,11 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     }
   }
 
+  // Versée par le col : resserrée à sa largeur
+  const neckScale = flaskShape.on
+    ? Math.min(Math.max((2 * flaskShape.neckR * Math.max(d.neckFit, 0.05)) / Math.max(L.size, 1), t.absorbScale), 1)
+    : t.absorbScale;
+
   r.pills.forEach((p, i) => {
     // Une pastille versée ailleurs (état rechargé, autre onglet du store) : dans la fiole
     if (recipe.includes(p.id) && p.state === 'slot') p.state = 'in';
@@ -584,23 +709,31 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         springY = restY;
         if (p.state === 'in') alpha = 0;
         break;
-      case 'drag':
-        springX = p.tx;
-        springY = p.ty;
+      case 'drag': {
+        // Contre la fiole : retenue par la paroi, jusqu'à ce qu'on pousse assez fort
+        const target = flaskShape.on ? resistTarget(p, (L.size / 2) * p.drawScale, r.time, still) : null;
+        springX = target ? target.x : p.tx;
+        springY = target ? target.y : p.ty;
         alpha = Math.max(appear, 0.6);
         break;
+      }
       case 'absorb': {
         p.t += dt;
         const k = absorbTime > 0 ? clamp01(p.t / absorbTime) : 1;
+        // Par le col (clic, clavier) : elle y entre à sa largeur et reste visible ; sinon elle disparaît
+        const viaNeck = p.viaNeck && flaskShape.on && !still;
         const point = arc(p.fromX, p.fromY, easeInOut(k));
         p.x = point.x;
         p.y = point.y;
-        scale = 1 + (t.absorbScale - 1) * k * k;
-        alpha = Math.max(appear, 0.6) * (1 - smooth((k - 0.7) / 0.3));
+        const end = viaNeck ? neckScale : t.absorbScale;
+        scale = 1 + (end - 1) * k * k;
+        alpha = Math.max(appear, 0.6) * (viaNeck ? 1 : 1 - smooth((k - 0.7) / 0.3));
         ground = 1 - smooth(k / 0.45);
         // Aspirée : la goutte s'étire vers le col (dans le sens de sa course)
         suck = d.suck * smooth(k / 0.6) * (1 - smooth((k - 0.8) / 0.2));
-        if (k >= 1) {
+        if (k >= 1 && viaNeck) {
+          startNeck(p, end, Math.max(d.neckSpeed, 0));
+        } else if (k >= 1) {
           handFocus(p);
           p.state = 'in';
           alpha = 0;
@@ -624,6 +757,11 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         const rad = (L.size / 2) * p.drawScale;
         // Cercle où son centre se tient (toute la goutte dans le ballon) ; surface du liquide
         const inner = Math.max(f.r * flaskRuntime.wall - rad * 1.05, rad * 0.2);
+        // Versée par le col : elle reprend sa taille en débouchant dans le ballon (avec rebond)
+        if (p.since >= 0) p.since += dt;
+        const regrow = p.squeeze >= 1 ? 1 : p.since < 0 ? 0 : clamp01(p.since / Math.max(d.regrow, 0.02));
+        const body = p.squeeze + (1 - p.squeeze) * easeOutBack(regrow);
+        scale = body;
         const sf = flaskRuntime.surface;
         const ox = p.x - f.x;
         const oy = p.y - f.y;
@@ -643,7 +781,27 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
           }
         };
         if (!p.splashed) {
-          if (dist > inner * 1.02) {
+          if (p.neck >= 0) {
+            // Dans le col : de la lèvre vers le ballon, le long de son axe (la fiole flotte et penche),
+            // accélérée par la pesanteur ; elle débouche dans le ballon au cercle de sa taille entière
+            const lx = (f.lipAx + f.lipBx) / 2;
+            const ly = (f.lipAy + f.lipBy) / 2;
+            const len = Math.max(Math.hypot(f.x - lx, f.y - ly), 1);
+            const ux = (f.x - lx) / len;
+            const uy = (f.y - ly) / len;
+            const full = Math.max(f.r * flaskRuntime.wall - (L.size / 2) * 1.05, 0);
+            const stop = Math.max(len - full, 0);
+            p.neckV += Math.max(d.fallGravity, 0) * Math.max(uy, 0.25) * dt;
+            p.neck = Math.min(p.neck + p.neckV * dt, stop);
+            p.x = lx + ux * p.neck;
+            p.y = ly + uy * p.neck;
+            p.vx = ux * p.neckV;
+            p.vy = uy * p.neckV;
+            if (p.neck >= stop) {
+              p.neck = -1;
+              p.since = 0;
+            }
+          } else if (dist > inner * 1.02) {
             // Elle finit d'entrer (depuis le contact, le col) : vers le cercle intérieur, ressort rapide
             const k = 1 - Math.exp(-dt / Math.max(d.enterTime, 0.02));
             const gx = f.x + (ox / Math.max(dist, 1e-3)) * inner;
@@ -666,7 +824,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
           }
           // Sous la surface (centre un peu dessous) : ajoutée à la formule
           const above = (p.x - sf.x) * sf.dy - (p.y - sf.y) * sf.dx;
-          if (above < -0.15 * rad) splash(p, false);
+          if (p.neck < 0 && above < -0.15 * rad) splash(p, false);
         } else {
           // Elle s'enfonce en ralentissant et se dissout : grossit, s'efface, volutes de sa couleur
           p.t += dt;
@@ -680,7 +838,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
           p.melt = smooth(k);
           // Le liquide prend sa couleur une fois les volutes parties (elles se voient d'abord)
           if (k >= 0.4) addMelted(p);
-          scale = 1 + Math.max(d.meltGrow, 0) * p.melt;
+          scale = body * (1 + Math.max(d.meltGrow, 0) * p.melt);
           alpha = 1 - smooth((k - 0.3) / 0.7);
           // Le libellé se noie d'abord : plus aucune écriture du DOM quand le liquide change de couleur (à 40 %),
           // sinon elles s'ajoutent à celles du fondu de `--bz-accent` (image sautée sur téléphone)
@@ -715,15 +873,19 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
 
     // Fiole : tenue (et au début du versement), elle fusionne avec la silhouette qu'elle touche ; étirée
     // vers elle en approchant, écrasée contre elle, attirée un peu ; en contact, lâchée : versée
-    const absorbing = p.state === 'absorb' && (absorbTime <= 0 || p.t / absorbTime < 0.75);
+    const absorbK = p.state === 'absorb' && absorbTime > 0 ? p.t / absorbTime : 1;
+    const absorbing = p.state === 'absorb' && (p.viaNeck || absorbK < 0.75);
     const entering = p.state === 'melt' && !p.splashed;
     const flaskTarget = flaskShape.on && (p.state === 'drag' || absorbing || entering) ? 1 : 0;
     if (still) p.flaskFuse = flaskTarget;
     else p.flaskFuse += (flaskTarget - p.flaskFuse) * (1 - Math.exp(-dt / (flaskTarget > p.flaskFuse ? 0.08 : 0.3)));
     p.touching = false;
     p.pullX = p.pullY = 0;
-    // Tenue ou dissoute : là où elle recouvre la fiole, elle est dedans (part entrée : son centre)
-    p.enter = flaskShape.on && (p.state === 'drag' || p.state === 'melt');
+    // Tenue passée au travers de la paroi, dissoute, versée par le col près de la lèvre : là où elle
+    // recouvre la fiole, elle est dedans (part entrée : son centre). Tenue contre la paroi : devant le verre
+    p.enter =
+      flaskShape.on &&
+      ((p.state === 'drag' && p.through) || p.state === 'melt' || (p.state === 'absorb' && p.viaNeck && absorbK >= 0.45));
     if (p.enter) {
       const rad = (L.size / 2) * p.drawScale;
       flaskDistance(p.x, p.y, field);
@@ -740,8 +902,11 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
       const nx = -field[1];
       const ny = -field[2];
       let e = 0;
+      // Poussée contre la paroi (d'un côté ou de l'autre) : écrasée de plus en plus
+      const pushed = p.state === 'drag' ? Math.max(d.resistSquash, 0) * p.press : 0;
       if (field[0] >= 0) {
         if (gapF < reachF) e = gapF > 0 ? d.flaskStretch * (1 - gapF / reachF) ** 2 : -d.flaskSquash * Math.min(1, -gapF / rad);
+        e -= pushed;
         if (gapF > 0 && gapF < reachF && !still) {
           const pull = d.flaskPull * rad * (1 - gapF / reachF) ** 2 * p.flaskFuse;
           p.pullX = nx * pull;
@@ -749,7 +914,7 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         }
       } else {
         // Au-dessus de la fiole (devant elle) : l'écrasement s'efface en entrant
-        e = -d.flaskSquash * smooth((field[0] + rad) / rad);
+        e = -d.flaskSquash * smooth((field[0] + rad) / rad) - pushed;
       }
       e *= p.flaskFuse;
       const le = Math.log(1 + Math.max(e, -0.6));
@@ -915,10 +1080,20 @@ export function attachPills(container: HTMLElement) {
       p.dropOver = false;
       p.skipClick = true;
       cursor().setGrip(null);
-      if (drop && (overFlask(x, y) || overFlask(p.tx, p.ty) || p.touching || p.inside > 0.2)) {
-        // Déjà dans la fiole (ou à son contact) : elle s'y dissout ; sans WebGL, versée par le col
-        if (flaskRuntime.visible && flaskShape.on) startMelt(p);
-        else startAbsorb(p);
+      const through = p.through;
+      p.through = false;
+      p.press = 0;
+      if (through || (drop && (overFlask(x, y) || overFlask(p.tx, p.ty) || p.touching || p.inside > 0.2))) {
+        // Déjà dans la fiole (ou à son contact : elle passe la paroi d'un coup) : elle s'y dissout ; sans
+        // WebGL, versée par le col
+        if (flaskRuntime.visible && flaskShape.on) {
+          if (!through) {
+            const { freeze, reducedMotion } = useBizarre.getState();
+            flaskDistance(p.x, p.y, field);
+            popThrough(p, field[1], field[2], true, freeze || reducedMotion);
+          }
+          startMelt(p);
+        } else startAbsorb(p);
       } else {
         // Elle reste là où on l'a lâchée (le ressort finit le trajet, la gelée rebondit)
         p.state = 'slot';
@@ -932,6 +1107,8 @@ export function attachPills(container: HTMLElement) {
       el.setPointerCapture(event.pointerId);
       p.downX = event.clientX;
       p.downY = event.clientY;
+      p.through = false;
+      p.press = 0;
       p.grabX = event.clientX - p.x;
       p.grabY = event.clientY - p.y;
       p.moved = false;
@@ -967,7 +1144,8 @@ export function attachPills(container: HTMLElement) {
         p.skipClick = false;
         return;
       }
-      if (p.state === 'slot') startAbsorb(p);
+      // Clic, Entrée, Espace : versée par le col, elle s'y dissout
+      if (p.state === 'slot') startAbsorb(p, true);
     });
     listen(el, 'pointerenter', (event) => {
       if (event.pointerType === 'mouse') p.hovered = true;

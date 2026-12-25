@@ -86,8 +86,8 @@ export interface InsideDrop {
   lightY: number;
 }
 
-/** Gouttes dans la fiole au plus (celle qu'on tient, celles qui s'y dissolvent). */
-export const INSIDE_MAX = 3;
+/** Gouttes dans la fiole au plus (celle qu'on tient, celles qui s'y dissolvent : toutes) ; = DROPS de flask/shaders.ts. */
+export const INSIDE_MAX = 5;
 
 export const insideDrops = {
   count: 0,

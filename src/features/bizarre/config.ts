@@ -57,16 +57,17 @@ export const CAMERA = { fov: 30, z: 10 } as const;
  */
 export const WORD = {
   text: 'BIZARRE',
-  // Ratfern Heavy (licence commerciale à acheter) n'est pas encore fournie : Unbounded en attendant
-  family: '"Unbounded Variable", "Unbounded", sans-serif',
-  weight: 900,
-  /** Interlettrage, en em. */
-  tracking: -0.025,
+  // Ratfern Heavy, la police des maquettes (cdnfonts, chargée par le layout ; licence commerciale à acheter
+  // avant la mise en ligne, demandé le 2026-12-25) ; Unbounded si elle ne vient pas
+  family: '"Ratfern", "Unbounded Variable", sans-serif',
+  weight: 850,
+  /** Interlettrage, en em : BIZARRE aux proportions de la maquette (largeur / capitales 5,84). */
+  tracking: -0.009,
   /** Encre du mot dans la maquette (px) : bords gauche / droit, haut des capitales, ligne de base. */
   box: { left: 187, right: 1560, capTop: 429, baseline: 664 },
   /**
-   * `box` : proportions du mot de la maquette (la police provisoire, plus large, est un peu étirée en
-   * hauteur) ; `width` : proportions propres de la police, calée sur la largeur.
+   * `box` : proportions du mot de la maquette (étirement vertical résiduel, presque nul en Ratfern) ;
+   * `width` : proportions propres de la police, calée sur la largeur.
    */
   fit: 'box' as 'box' | 'width',
   /** Dégradé vertical opaque : [part de la hauteur des capitales (0 = haut), part d'encre sur le papier]. */
@@ -769,6 +770,29 @@ export const BZ_TUNING = {
     meltTime: 1.3,
     meltGrow: 0.35,
     ink: 0.85,
+    /**
+     * Versée par le col (clic, Entrée, Espace ; demandé le 2026-12-25 : même dissolution que lâchée dedans) :
+     * resserrée à la largeur du col (part `neckFit` de son diamètre intérieur), elle y glisse (vitesse
+     * d'entrée px/s, accélérée par `fallGravity`), reprend sa taille en débouchant dans le ballon (s, avec
+     * rebond), tombe jusqu'au liquide et s'y dissout.
+     */
+    neckFit: 0.8,
+    neckSpeed: 320,
+    regrow: 0.35,
+    /**
+     * Résistance de la paroi (demandé le 2026-12-25) : tenue contre la fiole, la goutte ne la traverse pas ;
+     * elle s'y enfonce un peu (part du rayon : `resistSink` au contact, + `resistGive` sous la poussée),
+     * s'écrase (`resistSquash`) et tremble (px) ; le pointeur poussé `popDepth` rayons au-delà de la paroi,
+     * elle passe d'un coup (vitesse px/s, impulsion de la gelée en log/s, secousse de la fiole), déformée,
+     * puis se reforme. Pareil pour en ressortir.
+     */
+    resistSink: 0.2,
+    resistGive: 0.28,
+    resistSquash: 0.38,
+    resistShake: 1.6,
+    popDepth: 0.45,
+    popSpeed: 900,
+    popKick: 9,
     /** Vue de débogage (D en ?debug) : 0 rendu, 1 distance, 2 normales, 3 déplacement, 4 hauteur et ombre. */
     debugView: 0,
   },

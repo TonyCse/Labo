@@ -93,8 +93,11 @@ const CELL_REF = 3.5;
 /** Pas de la simulation (s), sous-pas par image enregistrée. */
 const DT = 1 / 120;
 const SUBSTEPS = Math.round(1 / (DT * FPS));
-/** Petites pièces du mot (part de ses cases) et écart des gouttes qui les visent (px de référence). */
-const SMALL_PART = 0.04;
+/**
+ * Petites pièces du mot (part de ses cases) et écart des gouttes qui les visent (px de référence). Accent de
+ * Ratfern : 4,3 % du mot ; lettres : 12 % au moins.
+ */
+const SMALL_PART = 0.07;
 const PART_STEP = 12;
 /** Les huit voisines d'une case. */
 const NEIGHBOURS = [

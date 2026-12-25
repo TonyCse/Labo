@@ -143,7 +143,7 @@ uniform float uLensBlur;
 // exposant), gelee (axe, etirement), opacite, dissolution, graine, lumiere (x en C.w, y en T.w), teinte
 // sRGB, couleur des volutes (I) ; lentille (biseau, epaisseur, refraction, indice), reflets (biseau, lisere, oppose, Fresnel),
 // aspect (teinte, liquide devant, largeur du lisere, fusion), F0, saturation, luminosite, volutes
-#define DROPS 3
+#define DROPS 5
 uniform float uDropCount;
 uniform vec4 uDropA[DROPS];
 uniform vec4 uDropB[DROPS];

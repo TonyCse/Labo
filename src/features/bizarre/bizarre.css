@@ -333,10 +333,12 @@ html[data-bz-nogl] .bz-title {
   margin: 0;
   overflow: visible;
   clip-path: none;
-  transform: translateY(-50%);
-  font-family: "Unbounded Variable", "Unbounded", sans-serif;
-  font-weight: 900;
-  font-size: calc(1373 * var(--sx) / 5.58);
+  /* Ratfern : boîte de ligne plus haute que les capitales (+0,101 em), approche gauche 0,024 em */
+  transform: translate(-0.024em, calc(-50% + 0.101em));
+  font-family: "Ratfern", "Unbounded Variable", sans-serif;
+  font-weight: 850;
+  letter-spacing: -0.009em;
+  font-size: calc(1373 * var(--sx) / 4.091);
   line-height: 1;
   text-transform: uppercase;
   color: transparent;
@@ -620,10 +622,11 @@ html[data-bz-nogl] .bz-word__title {
   height: auto;
   overflow: visible;
   clip-path: none;
-  translate: -50% -50%;
-  font-family: "Unbounded Variable", "Unbounded", sans-serif;
-  font-weight: 900;
-  font-size: calc(1373 * var(--sx) / 5.58 * min(1, 7.4 / var(--len)));
+  translate: -50% calc(-50% + 0.101em);
+  font-family: "Ratfern", "Unbounded Variable", sans-serif;
+  font-weight: 850;
+  letter-spacing: -0.009em;
+  font-size: calc(1373 * var(--sx) / 4.091 * min(1, 7.4 / var(--len)));
   line-height: 1;
   text-transform: uppercase;
   color: transparent;

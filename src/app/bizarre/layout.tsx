@@ -29,6 +29,11 @@ export default function BizarreLayout({ children }: LayoutProps<'/bizarre'>) {
             `fetch` + crossOrigin : même mode que le chargeur de three, la réponse préchargée est reprise. */}
         <link rel="preload" href="/models/flask/flask.glb" as="fetch" crossOrigin="anonymous" />
         <link rel="preload" href="/bizarre/glass-button.png" as="image" crossOrigin="anonymous" />
+        {/* Ratfern Heavy (mots géants : BIZARRE, manifeste, EURÊKA), servie par cdnfonts : gratuite pour un
+            usage personnel seulement, licence commerciale à acheter (puis police auto-hébergée) avant la
+            mise en ligne. Une seule graisse (850). */}
+        <link rel="preconnect" href="https://fonts.cdnfonts.com" crossOrigin="anonymous" />
+        <link rel="stylesheet" href="https://fonts.cdnfonts.com/css/ratfern" precedence="default" />
       </head>
       <body>{children}</body>
     </html>

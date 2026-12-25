@@ -107,6 +107,10 @@ const UNIT_KEYS = new Set([
   'submerge',
   'insideShrink',
   'ink',
+  'neckFit',
+  'resistSink',
+  'resistGive',
+  'resistSquash',
 ]);
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
@@ -145,6 +149,12 @@ const RANGES: Record<string, [number, number]> = {
   fallGravity: [200, 6000],
   meltTime: [0.2, 4],
   meltGrow: [0, 1],
+  neckSpeed: [0, 1500],
+  regrow: [0.05, 1.5],
+  resistShake: [0, 6],
+  popDepth: [0.05, 1.5],
+  popSpeed: [0, 3000],
+  popKick: [0, 30],
 };
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {
