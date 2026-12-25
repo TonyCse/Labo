@@ -949,11 +949,13 @@ export const BZ_TUNING = {
      * Sortie (2026-12-25, demandé : « on était dans le ballon ») : `exitSpan` écrans où les parois du tunnel
      * deviennent une membrane de latex rose, les anneaux des stries et la lumière du bout le col du ballon,
      * vers lequel la caméra se rue jusqu'à le franchir (blanc) ; `turnSpan` : dehors, elle se retourne et
-     * recule du col jusqu'au ballon entier ; `inflateSpan` : il gonfle, jusqu'au bas de la page.
+     * recule du col jusqu'au ballon entier (le col se referme en nœud en chemin) ; `inflateSpan` : il gonfle ;
+     * `popSpan` : gonflé au maximum, une aiguille tombe et le crève (`balloon/pop.ts`), jusqu'au bas de la page.
      */
     exitSpan: 2,
-    turnSpan: 1.6,
+    turnSpan: 2,
     inflateSpan: 2.4,
+    popSpan: 0.8,
   },
   tunnel: {
     /**
@@ -1060,26 +1062,63 @@ export const BZ_TUNING = {
      * (`window`, `mullion`), Fresnel (`sheen`), fond réfracté (`refract` px) ; la nuit du tunnel reste dedans
      * (`night`) et s'efface en gonflant ; plis du ballon dégonflé (`wrinkle`). Taille au sortir du col
      * (`inflateFrom`), paliers du gonflement (`steps`), flottement (`float`), hauteur à l'écran (`frame`).
+     * Rendu réel (2026-12-25, demandé) : reflet satiné autour des fenêtres (`satin`), latex plus épais près du
+     * nœud et au pôle, lumière de la fenêtre diffusée par la paroi du fond (`glow`, `glowSpot`), fond flouté
+     * au travers (`blur` px), ombre douce sur le fond avec la tache rose de la lumière passée au travers
+     * (`shadow`, `shadowTint`, `caustic`). Col refermé (demandé : « pour montrer que c'est un ballon qui se
+     * gonfle ») de `closeFrom` à `closeTo` du retournement : pincé en tournant (`twist` rad), lèvre roulée en
+     * nœud, oreilles ; puis la ficelle (`string`, balancement `sway`) se déroule.
+     * Éclatement (`balloon/pop.ts`, demandé : « une aiguille tombe d'en haut sur le ballon pour l'éclater ») :
+     * en temps de scène (τ) : attente `popDelay`, chute de l'aiguille `needleFall` (inclinée de `needleTilt`°),
+     * latex enfoncé `dimple` (profondeur `dimpleDepth`), déchirure du pôle au nœud en `tear` ; ralenti
+     * (`slow` × la vitesse pendant `slowHold` s réelles, retour en `slowRamp` s) ; `shreds` lambeaux
+     * (× qualité, vitesse `shredSpeed`), pesanteur `gravity` ; `popDuration` s réelles en tout, rejouées
+     * `popRewind` fois plus vite à rebours.
      */
     membrane: '#e0628c',
     neckOpen: 0.42,
     neckLip: 0.14,
     pleats: 11,
-    transmit: '#ebbecc',
-    deep: '#b54a74',
-    glow: '#f7a3cf',
+    transmit: '#ecc5d6',
+    deep: '#b8407a',
+    glow: '#ffb3d9',
+    glowSpot: 1,
     thickness: 1,
     thickLow: 1.35,
     window: 1.1,
     mullion: 0.03,
-    sheen: 0.55,
+    sheen: 0.6,
+    satin: 0.3,
     refract: 16,
+    blur: 5,
     night: 0.6,
     wrinkle: 0.3,
     inflateFrom: 0.56,
     steps: 3,
     float: 1,
     frame: 0.72,
+    shadow: 0.2,
+    shadowTint: '#b98ea2',
+    caustic: 0.55,
+    closeFrom: 0.16,
+    closeTo: 0.5,
+    twist: 2.2,
+    string: '#f1dbe4',
+    sway: 1,
+    popDelay: 0.35,
+    needleFall: 0.75,
+    needleTilt: 9,
+    dimple: 0.22,
+    dimpleDepth: 0.12,
+    tear: 0.075,
+    slow: 0.14,
+    slowHold: 0.75,
+    slowRamp: 0.9,
+    shreds: 30,
+    shredSpeed: 3,
+    gravity: 9,
+    popDuration: 4.4,
+    popRewind: 3,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

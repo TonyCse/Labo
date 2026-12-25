@@ -19,7 +19,8 @@ import {
 } from './manifesto';
 import { isPillBench } from './params';
 import { pillRuntime, stepPills } from './pills';
-import { exitShape, portalRuntime, portalShape, stepPortal } from './portal';
+import { stepPop } from './balloon/pop';
+import { exitShape, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -220,6 +221,8 @@ export function stepScroll(timestamp: number) {
   // Puis le zoom dans le trou du R et le tunnel, une fois le mot formé
   const portal = useBizarreTuning.getState().portal;
   stepPortal(dt, r.screens, m, portal, b.duration, instant);
+  // Puis, le ballon gonflé au maximum, l'aiguille qui le crève
+  stepPop(dt, portalRuntime.exit >= inflatedAt(portal) - 1e-3, instant, useBizarreTuning.getState().balloon);
 
   // Mot actif : coloris de la fiole, secousse et gerbe à chaque changement (pas au chargement)
   const word = activeWord(r.screens, state.word, m);

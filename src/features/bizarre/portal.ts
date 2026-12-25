@@ -31,8 +31,13 @@ export const portalRuntime = {
   paper: false,
 };
 
-/** Longueur de la sortie (écrans) : membrane et col, retournement, gonflement. */
+/** Longueur de la sortie (écrans) : membrane et col, retournement, gonflement, éclatement. */
 export function exitScreens(p: Portal) {
+  return inflatedAt(p) + Math.max(p.popSpan, 0.1);
+}
+
+/** Ballon gonflé au maximum (écrans après le tunnel) : l'aiguille tombe (`balloon/pop.ts`). */
+export function inflatedAt(p: Portal) {
   return Math.max(p.exitSpan, 0.1) + Math.max(p.turnSpan, 0.1) + Math.max(p.inflateSpan, 0.1);
 }
 

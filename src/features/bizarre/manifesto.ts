@@ -38,11 +38,11 @@ export function manifestoScreens(m: Manifesto) {
 
 /**
  * Défilement total de la page (écrans) : jusqu'au mot liquide, puis le zoom dans le R, le tunnel et la
- * sortie par le col du ballon (même somme que `exitScreens` de `portal.ts`).
+ * sortie par le col du ballon et son éclatement (même somme que `exitScreens` de `portal.ts`).
  */
 export function pageScreens(t: Pick<BizarreTuning, 'manifesto' | 'portal'>) {
   const p = t.portal;
-  const exit = Math.max(p.exitSpan, 0.1) + Math.max(p.turnSpan, 0.1) + Math.max(p.inflateSpan, 0.1);
+  const exit = Math.max(p.exitSpan, 0.1) + Math.max(p.turnSpan, 0.1) + Math.max(p.inflateSpan, 0.1) + Math.max(p.popSpan, 0.1);
   return manifestoScreens(t.manifesto) + Math.max(p.zoomSpan, 0.05) + Math.max(p.tunnelSpan, 0) + exit;
 }
 
