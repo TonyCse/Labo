@@ -165,6 +165,10 @@ uniform float uCaustic;
 uniform float uClock;
 uniform vec4 uMist;
 uniform float uOpacity;
+uniform float uDry;
+uniform float uBevel;
+uniform float uDryRefract;
+uniform float uDryShadow;
 varying vec2 vPx;
 
 const vec3 LIGHT = vec3(-0.45, 0.62, 0.64);
@@ -263,9 +267,11 @@ void main() {
   float aa = abs(dFdx(p.x));
 
   // Nappes (et leurs pentes) hors de tout branchement
-  vec2 dr = bicubic(uDrops, uDropsSize, p / uDropsSize).rg;
-  float coverD = clamp(dr.g, 0.0, 1.0);
-  float hd = dr.r / clamp(dr.g, 1e-3, 1.0);
+  vec3 dr = bicubic(uDrops, uDropsSize, p / uDropsSize).rga;
+  float coverD = clamp(dr.y, 0.0, 1.0);
+  // Epaisseur d'une goutte nette (masse / part du temps de pose) ; dans un filet, celle de l'union
+  // (hauteur en max) : pas de bosses la ou les perles et leurs cols se chevauchent
+  float hd = min(dr.x / clamp(dr.y, 1e-3, 1.0), 2.0 * dr.z / clamp(dr.y, 1e-3, 1.0));
   float sdf = wordSdf(p);
   float motion;
   float hraw;
@@ -274,6 +280,8 @@ void main() {
   vec2 gf = vec2(dFdx(hf), dFdy(hf)) / aa * uLu;
   vec2 gp = vec2(dFdx(hp), dFdy(hp)) / aa * uLu;
   float sdfW = max(fwidth(sdf), 1e-3);
+  // Pente du champ du mot (vers l'exterieur, y vers le haut de l'ecran) : biseau des lettres seches
+  vec2 gs = vec2(dFdx(sdf), dFdy(sdf)) / aa;
 
   // Ombre du film et des gouttes sur le fond (decalees, lumiere en haut a gauche)
   vec2 q = p - uShadowOffset;
@@ -285,6 +293,8 @@ void main() {
   vec3 paper = toLinear(uPaper);
   vec4 o = vec4(0.0);
   float sh = uShadow * (1.0 - exp(-0.8 * hs)) + 0.35 * uShadow * (1.0 - exp(-0.15 * hds));
+  // Ombre douce des lettres seches (verre clair : a peine)
+  sh += uDry * uDryShadow * clamp(0.5 - (sdfQ - 3.0 * uLu) / (6.0 * uLu), 0.0, 1.0) * (1.0 - smoothstep(-0.5, 0.5, -sdf));
   if (sh > 0.002) {
     vec3 tint = paper * mix(vec3(1.0), exp(-uSigma * max(hs, 1.5) * 0.7), 0.9) * 0.82;
     o = vec4(toSrgb(tint), 1.0) * min(sh, 0.9);
@@ -293,10 +303,35 @@ void main() {
     o.rgb += toSrgb(uBodyColor) * ca * 0.6;
   }
 
+  // Lettres seches : le mot, en verre clair, se devine (demande : lisible meme la ou le liquide n'est
+  // pas alle) ; biseau arrondi qui refracte le fond et prend les reflets du studio, voile tres leger,
+  // lisere sombre au bord (reflexion totale), eclat net dans la lumiere
+  float inWord = clamp(0.5 - sdf / sdfW, 0.0, 1.0);
+  if (uDry > 0.001 && inWord > 0.0) {
+    float d = max(-sdf, 0.0);
+    float bev = max(uBevel * uLu, 1.5);
+    float k = clamp(d / bev, 0.0, 1.0);
+    // Profil en quart de cercle : raide au bord, plat au milieu
+    float q1 = 1.0 - k;
+    float slope = min(q1 / sqrt(max(1.0 - q1 * q1, 0.03)), 4.0);
+    vec3 n = normalize(vec3(gs * slope, 1.0));
+    vec2 off = -vec2(n.x, -n.y) * uDryRefract * bev;
+    vec3 bg = toLinear(backgroundColor(p + off, aa, 0.8));
+    float c = clamp(n.z, 0.0, 1.0);
+    float F = 0.04 + 0.96 * pow(1.0 - c, 5.0);
+    vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+    vec3 glass = bg * vec3(0.955, 0.962, 0.97) * (1.0 - F) + studio(r) * F;
+    glass *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 1.4 * aa + 0.4, d));
+    vec3 hv = normalize(normalize(LIGHT) + vec3(0.0, 0.0, 1.0));
+    glass += vec3(1.3) * pow(max(dot(n, hv), 0.0), 300.0) * q1;
+    float a = inWord * uDry;
+    o = vec4(toSrgb(glass), 1.0) * a + o * (1.0 - a);
+  }
+
   // Film sur les lettres et flaque (au fond), puis gouttes (devant) ; ligne de contact nette (bord du
   // mouille)
   float wetW = max(fwidth(hraw), 1e-4);
-  float coverF = clamp(0.5 - sdf / sdfW, 0.0, 1.0) * clamp(0.5 + (hraw - uWetAt) / wetW, 0.0, 1.0);
+  float coverF = inWord * clamp(0.5 + (hraw - uWetAt) / wetW, 0.0, 1.0);
   float coverP = smoothstep(0.08, 0.3, hp);
   if (coverF > 0.0 || coverP > 0.0) {
     vec3 col;

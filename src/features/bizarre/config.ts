@@ -844,25 +844,29 @@ export const BZ_TUNING = {
     boostMax: 1.5,
     boostRate: 1.2,
     /**
-     * Gerbe : chapelets de gouttes lancés vers les lettres invisibles (même nombre à toute qualité),
-     * gros paquets qui tombent sous la fiole (× qualité), taille des gouttes (×) ; accent (petites
-     * pièces du mot) : part des gouttes visées gardée (rongé comme les lettres, mais reconnaissable).
-     * Ni embruns ni gouttes qui tombent des lettres (demandé le 2026-12-25).
+     * Gerbe en filets continus (aucune gouttelette, demandé le 2026-12-25) : filets vers les lettres
+     * invisibles (en tout, répartis selon leur largeur, au moins deux par lettre ; même nombre à toute
+     * qualité), perles reliées par filet (assez pour qu'il reste continu), volume versé (×), filets vers le
+     * sol sous la fiole (× qualité), taille des perles (×) ; accent (petites pièces du mot) : part gardée
+     * hors de ses morsures (rongé, mais reconnaissable).
      */
-    chains: 56,
-    pour: 18,
+    streams: 24,
+    beads: 22,
+    volume: 0.6,
+    pour: 4,
     dropSize: 1,
     accent: 0.78,
     /**
      * Film sur les lettres (px de maquette) : débit (vitesse d'un film de 1 px = débit px / s, en
      * épaisseur²), pellicule laissée derrière, accroche du front sur le sec (part du débit), étalement
-     * latéral, bord arrondi du film contre le bord des lettres (ménisque), bourrelet accroché à l'arête
-     * des lettres (hauteur, largeur).
+     * latéral, coulures qui serpentent (part du débit en biais), bord arrondi du film contre le bord des
+     * lettres (ménisque), bourrelet accroché à l'arête des lettres (hauteur, largeur).
      */
     flow: 8,
     residual: 0.6,
     pin: 0.25,
     spread: 0.12,
+    meander: 0.35,
     edge: 5,
     rim: 1.6,
     rimWidth: 2.5,
@@ -882,6 +886,15 @@ export const BZ_TUNING = {
     ripple: 0.35,
     shadow: 0.35,
     caustic: 0.5,
+    /**
+     * Lettres sèches (le mot reste lisible là où le liquide n'est pas allé) : verre clair qui se devine
+     * une fois le liquide arrivé (part, 0 : invisible), biseau arrondi (px de maquette), réfraction du fond
+     * au travers du biseau (× sa largeur), ombre douce sur le fond.
+     */
+    dry: 1,
+    bevel: 7,
+    dryRefract: 0.8,
+    dryShadow: 0.06,
     /**
      * Éclats de verre (bris de la paroi en cellules de Voronoi, simulation précalculée) : nombre (×
      * qualité), vitesse de projection (rayons / s), rotation (rad / s), rebond au sol, liquide accroché
@@ -1001,14 +1014,15 @@ export const BZ_TUNING = {
   space: {
     /**
      * Objets de l'espace du tunnel de la fin (`tunnel/space.ts`, 2026-12-25) : part visible (0 : aucun),
-     * taille, écart à la trajectoire ; lumière : soleil derrière la caméra (clé), ciel (ambiance), contre-jour
-     * de la lumière du bout (teinte de la formule) ; vitesse des rotations ; comète (0 : cachée).
+     * taille, écart à la trajectoire ; lumière : soleil dur de côté (face de nuit noire), ciel presque noir
+     * (ambiance, rendu réaliste demandé : « pas cartoon »), contre-jour de la lumière du bout (teinte de la
+     * formule) ; vitesse des rotations ; comète (0 : cachée).
      */
     objects: 1,
     scale: 1,
     spread: 1,
-    sun: 1.5,
-    ambient: 0.35,
+    sun: 1.6,
+    ambient: 0.06,
     rim: 1,
     spin: 1,
     comet: 1,

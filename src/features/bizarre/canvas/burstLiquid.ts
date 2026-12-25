@@ -2,13 +2,12 @@ import type { WordMask } from './wordTexture';
 
 // Liquide de l'éclatement (fin de /bizarre), sans three. Tout est déterministe et précalculé, puis
 // rejoué selon le temps de l'éclatement (réversible quand on remonte) :
-// - plan des gouttes : la masse liquide du ballon part en gerbe. Ligaments (chapelets de gouttes dont
-//   la tête va plus vite : ils s'étirent, perlent puis se séparent) lancés vers les lettres invisibles
-//   du mot (cibles réparties sur toute sa largeur, en haut des traits ; chaque perle y atterrit),
-//   gros paquets qui tombent sous la fiole. Balistique avec traînée (les petites gouttes freinent plus).
-//   Ni embruns ni gouttes qui tombent des lettres (demandé : pas de petites gouttelettes qui tombent) ;
-// - film sur les lettres (grille sur le masque du mot) : chaque goutte qui touche une lettre s'y écrase
-//   (tache étirée dans le sens de l'impact, gouttelettes satellites) ; le film coule vers le bas
+// - plan des gouttes : la masse liquide du ballon part en filets continus (perles reliées dont la tête va
+//   plus vite : ils s'étirent sans se rompre), versés sur les bords hauts des traits de chaque lettre
+//   (barres comprises) et sous la fiole. Balistique avec traînée. Aucune gouttelette (demandé le
+//   2026-12-25 : ni embruns, ni gouttes qui tombent, ni chapelets qui perlent) ;
+// - film sur les lettres (grille sur le masque du mot) : chaque perle qui touche une lettre s'y écrase
+//   (tache étirée dans le sens de l'impact) ; le film coule vers le bas
 //   (débit en épaisseur³, rigoles par une mobilité bruitée, front qui s'accroche sur le sec), laisse
 //   derrière lui une pellicule mouillée, s'étale un peu de côté, glisse le long des bords en biais,
 //   s'accumule en bourrelet sous les traits ; au pied des lettres, il gagne le sol ;
@@ -22,18 +21,21 @@ export interface LiquidTuning {
   duration: number;
   /** Pesanteur (rayons du ballon / s²). */
   gravity: number;
-  /** Ligaments vers les lettres, paquets qui tombent sous la fiole (× qualité). */
-  chains: number;
+  /** Filets vers les lettres (en tout), perles par filet, volume (×), filets vers le sol (× qualité). */
+  streams: number;
+  beads: number;
+  volume: number;
   pour: number;
   /** Taille des gouttes (×). */
   dropSize: number;
   /** Petites pièces du mot (l'accent) : part des cibles gardées (0 : aucune goutte visée, 1 : couvertes). */
   accent: number;
-  /** Film : débit (px³ → px / s), pellicule laissée (px), accroche sur le sec (part), étalement latéral. */
+  /** Film : débit (px³ → px / s), pellicule laissée (px), accroche sur le sec (part), étalement latéral, coulures qui serpentent (part en biais). */
   flow: number;
   residual: number;
   pin: number;
   spread: number;
+  meander: number;
   /** Sol : écrasement de la perspective (part), profondeur de la flaque (rayons), étalement. */
   squash: number;
   floorDepth: number;
@@ -53,7 +55,7 @@ export interface LiquidSetup {
   tuning: LiquidTuning;
 }
 
-/** Goutte en vol (px, px / s) : départ, vitesse, traînée (1 / s), rayon (px), fin (impact ou sol). */
+/** Perle en vol (px, px / s) : départ, vitesse, traînée (1 / s), rayon (px), fin (impact ou sol). */
 export interface Drop {
   x0: number;
   y0: number;
@@ -63,12 +65,23 @@ export interface Drop {
   r: number;
   t0: number;
   tEnd: number;
-  wobble: number;
-  freq: number;
-  phase: number;
-  /** Ligament : goutte précédente du chapelet (-1 : aucune) et instant où le col qui les relie se rompt. */
+  /**
+   * Filet : perle précédente (-1 : aucune), rayon du col qui les relie (part du plus petit rayon), point
+   * d'arrivée (px : le col y reste accroché une fois la précédente posée).
+   */
   link: number;
-  pinch: number;
+  neck: number;
+  ex: number;
+  ey: number;
+  /** Perle la plus récente du jet jusqu'à cet instant (s) : reliée à la masse liquide (son départ). */
+  feed: number;
+}
+
+/** Bord haut d'un trait : rangée et cases de début et de fin. */
+interface Segment {
+  y: number;
+  x0: number;
+  x1: number;
 }
 
 interface Deposit {
@@ -77,8 +90,9 @@ interface Deposit {
   /** Film : px d'écran ; sol : x (px), profondeur (px avant écrasement). */
   x: number;
   y: number;
-  /** Rayon de la goutte (px de référence), direction de l'impact (écran). */
+  /** Rayon de la goutte (px de référence), volume versé (px³ de référence), direction de l'impact (écran). */
   r: number;
+  v: number;
   dx: number;
   dy: number;
   seed: number;
@@ -93,12 +107,10 @@ const CELL_REF = 3.5;
 /** Pas de la simulation (s), sous-pas par image enregistrée. */
 const DT = 1 / 120;
 const SUBSTEPS = Math.round(1 / (DT * FPS));
-/**
- * Petites pièces du mot (part de ses cases) et écart des gouttes qui les visent (px de référence). Accent de
- * Ratfern : 4,3 % du mot ; lettres : 12 % au moins.
- */
+/** Petites pièces du mot (part de ses cases). Accent de Ratfern : 4,3 % du mot ; lettres : 12 % au moins. */
 const SMALL_PART = 0.07;
-const PART_STEP = 12;
+/** Durée d'émission des jets : la masse liquide se vide (s). */
+export const EMIT = 0.2;
 /** Les huit voisines d'une case. */
 const NEIGHBOURS = [
   [0, -1],
@@ -163,26 +175,6 @@ function aim(x0: number, y0: number, x1: number, y1: number, T: number, k: numbe
   return { vx: (x1 - x0) / f, vy: (y1 - y0 - vt * T) / f + vt };
 }
 
-/** Premier instant (après `from`) où la goutte descend sous y (bissection), ou -1. */
-function timeToY(d: Drop, y: number, g: number, from: number, until: number) {
-  const p = { x: 0, y: 0, vx: 0, vy: 0 };
-  let lo = from;
-  let hi = from;
-  const step = 0.02;
-  while (hi < until) {
-    hi += step;
-    if (dropAt(d, hi, g, p).y >= y && p.vy > 0) break;
-    lo = hi;
-  }
-  if (hi >= until) return -1;
-  for (let i = 0; i < 24; i++) {
-    const mid = (lo + hi) / 2;
-    if (dropAt(d, mid, g, p).y >= y) hi = mid;
-    else lo = mid;
-  }
-  return hi;
-}
-
 export class LiquidSim {
   readonly drops: Drop[] = [];
   /** Pesanteur (px / s²). */
@@ -208,11 +200,14 @@ export class LiquidSim {
   private readonly inside: Uint8Array;
   /** Cases des petites pièces laissées sèches (morsures de l'accent) : murs pour le film, sans recopie de bord. */
   private readonly locked: Uint8Array;
-  /** Petites pièces du mot (l'accent) : leurs cases. */
+  /** Petites pièces du mot (l'accent), lettres : leurs cases. */
   private small: number[][] = [];
+  private letters: number[][] = [];
   private readonly h: Float32Array;
   private readonly delta: Float32Array;
   private readonly mob: Float32Array;
+  /** Coulures qui serpentent : part du débit envoyée en biais (signe : côté). */
+  private readonly lean: Float32Array;
   private active = new Int32Array(0);
   /** 0 coule droit, 1 en biais à gauche, 2 à droite, 3 des deux côtés, 4 bloqué (dessous d'un trait : bourrelet), 5 pied (sol). */
   private readonly kind: Uint8Array;
@@ -244,6 +239,7 @@ export class LiquidSim {
     this.h = new Float32Array(n);
     this.delta = new Float32Array(n);
     this.mob = new Float32Array(n);
+    this.lean = new Float32Array(n);
     this.kind = new Uint8Array(n);
 
     // Sol : toute la largeur du mot et un peu plus, profondeur `floorDepth` rayons
@@ -265,7 +261,7 @@ export class LiquidSim {
 
   /** Mise en place découpée : quelques rangées de cases par tranche, puis le plan des gouttes. */
   private *build(): Generator<void, void, void> {
-    const { mask } = this.setup;
+    const { mask, tuning } = this.setup;
     const { W, H } = this;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
@@ -313,7 +309,8 @@ export class LiquidSim {
         // Rigoles : mobilité étirée à la verticale (les coulures suivent les mêmes chemins)
         const xr = x * CELL_REF;
         const yr = y * CELL_REF;
-        this.mob[i] = 0.35 + 1.3 * (0.65 * noise2(xr / 14, yr / 90, 3) + 0.35 * noise2(xr / 5, yr / 40, 4));
+        this.mob[i] = 0.35 + 1.3 * (0.65 * noise2(xr / 14, yr / 55, 3) + 0.35 * noise2(xr / 5, yr / 24, 4));
+        this.lean[i] = tuning.meander * (2 * noise2(xr / 36, yr / 46, 5) - 1);
         if (inside(x + 1, y)) lateral[nl++] = i;
         if (inside(x, y + 1)) this.kind[i] = 0;
         else {
@@ -369,117 +366,156 @@ export class LiquidSim {
     const size = tuning.dropSize * lu;
     const squash = tuning.squash;
     const depthMax = tuning.floorDepth * R;
-    // Départ dans le liquide du ballon : demi-disque bas (le niveau est au centre)
+    const beads = Math.max(2, Math.round(tuning.beads));
+    // Départ dans la masse liquide du ballon (autour de son centre, sous le niveau) : les filets en
+    // jaillissent comme des bras, reliés à elle tant qu'elle se vide
     const start = () => {
       const a = Math.PI * (0.05 + 0.9 * random());
-      const rho = 0.88 * R * Math.sqrt(random());
-      return { x: cx + Math.cos(a) * rho * (random() < 0.5 ? -1 : 1), y: cy + Math.sin(a) * rho * 0.95 + 0.02 * R };
+      const rho = 0.4 * R * Math.sqrt(random());
+      return { x: cx + Math.cos(a) * rho * (random() < 0.5 ? -1 : 1) * 1.3, y: cy + Math.sin(a) * rho * 0.7 + 0.25 * R };
     };
     const drag = (r: number) => Math.max(0.08, 3 / Math.max(r / lu, 0.5));
-    const toFloor = (d: Drop, depth: number) => {
-      const yl = baseline + depth * squash;
-      const tl = timeToY(d, yl, g, d.t0 + 0.01, tuning.duration + 2);
-      d.tEnd = tl < 0 ? tuning.duration + 2 : tl;
-      if (tl < 0) return;
-      const p = dropAt(d, tl, g, { x: 0, y: 0, vx: 0, vy: 0 });
-      const sp = Math.hypot(p.vx, p.vy) || 1;
-      this.events.push({ t: tl, film: false, x: p.x, y: depth, r: d.r / lu, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
+    const p = { x: 0, y: 0, vx: 0, vy: 0 };
+
+    // Filet : jet continu, perles émises l'une après l'autre depuis la masse liquide sur la même
+    // trajectoire (comme l'eau d'un tuyau), reliées sans rupture, versées au même endroit (`land` :
+    // point d'arrivée selon la part u du jet, px ; `depth` : au sol). Pas de gouttelettes.
+    const profile = (u: number) => (u === 0 ? 1.12 : 0.5 + 0.5 * Math.pow(1 - u, 0.65));
+    // Volume d'un filet : celui de 11 perles de ce profil (× `volume`), partagé entre ses perles
+    let unit = 0;
+    let shares = 0;
+    for (let b = 0; b < 11; b++) unit += profile(b / 10) ** 3;
+    for (let b = 0; b < beads; b++) shares += profile(b / (beads - 1)) ** 3;
+    const stream = (s: { x: number; y: number }, head: number, T: number, land: (u: number) => { x: number; y: number }, depth: number) => {
+      // Émission : la masse se vide pendant `emit` s (la queue du jet part la dernière)
+      const gap = (EMIT * (0.75 + 0.25 * random())) / beads;
+      const volume = (4 / 3) * Math.PI * (head / lu) ** 3 * unit * tuning.volume;
+      for (let b = 0; b < beads; b++) {
+        const u = b / (beads - 1);
+        const r = head * profile(u);
+        const v = (volume * profile(u) ** 3) / shares;
+        const k = drag(r);
+        const t0 = b * gap;
+        // Même départ pour tout le jet, arrivée qui glisse régulièrement (sinon il zigzague)
+        const target = land(u);
+        const launch = aim(s.x, s.y, target.x, target.y, T, k, g);
+        const d: Drop = { x0: s.x, y0: s.y, vx: launch.vx, vy: launch.vy, k, r, t0, tEnd: t0 + T, link: b > 0 ? this.drops.length - 1 : -1, neck: 1, ex: target.x, ey: target.y, feed: b < beads - 1 ? t0 + gap : t0 };
+        const Th = t0 + T;
+        dropAt(d, Th, g, p);
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        if (depth < 0) this.events.push({ t: Th, film: true, x: target.x, y: target.y, r: r / lu, v, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
+        else this.events.push({ t: Th, film: false, x: target.x, y: depth, r: r / lu, v, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
+        this.drops.push(d);
+      }
     };
-    const wob = (d: Drop) => {
-      const big = Math.min(1, d.r / (10 * lu));
-      d.wobble = 0.22 * big * (0.5 + 0.5 * random());
-      d.freq = 14 - 6 * big;
-      d.phase = random() * Math.PI * 2;
+    // Filet vers le haut d'un trait : arrivée sous le bord, perles un peu décalées le long du bord
+    const onLetter = (segment: Segment) => {
+      const s = start();
+      const at = segment.x0 + 0.5 + random() * Math.max(segment.x1 - segment.x0, 0);
+      const tx = this.left + at * this.cell;
+      const ty = this.top + (segment.y + 1.6) * this.cell;
+      const dist = Math.hypot(tx - s.x, ty - s.y) / R;
+      const T = 0.15 + 0.085 * dist + 0.05 * random();
+      const head = (7 + 3.5 * random()) * size;
+      // Le filet se pose en glissant le long du bord (dans un sens tiré au sort), sans en sortir
+      const sweep = (random() < 0.5 ? -1 : 1) * Math.min(segment.x1 - segment.x0, 8) * (0.4 + 0.6 * random());
+      const land = (u: number) => {
+        const x = Math.min(Math.max(at + (u - 0.5) * sweep, segment.x0 + 0.5), segment.x1 + 0.5);
+        let px = this.left + x * this.cell;
+        let py = ty + u * 1.5 * this.cell;
+        if (!this.insideAt(px, py)) {
+          px = tx;
+          py = ty;
+        }
+        return { x: px, y: py };
+      };
+      stream(s, head, T, land, -1);
     };
 
-    // Ligaments vers les lettres : une cible par bande verticale du mot, en haut d'un trait
-    const runs = this.runs();
-    // Tous les jets vers les lettres quelle que soit la qualité : le mot doit se révéler pareil
-    const chains = Math.round(tuning.chains);
-    if (runs.length) {
-      const minX = runs[0].x;
-      const maxX = runs[runs.length - 1].x;
-      for (let c = 0; c < chains; c++) {
-        const bandX = minX + ((c + random()) / chains) * (maxX - minX);
-        let best = runs[0];
-        for (const run of runs) if (Math.abs(run.x - bandX) < Math.abs(best.x - bandX)) best = run;
-        const column = runs.filter((run) => run.x === best.x);
-        const run = column[Math.floor(random() * column.length)];
-        const tx = this.left + (run.x + 0.5) * this.cell;
-        const ty = this.top + (run.y0 + Math.min(run.length * (0.06 + 0.16 * random()), 22 / CELL_REF)) * this.cell;
-        const s = start();
-        const dist = Math.hypot(tx - s.x, ty - s.y) / R;
-        const T = 0.13 + 0.085 * dist + 0.05 * random();
-        const head = (8 + 6 * random()) * size;
-        const beads = 2 + Math.floor(random() * 3);
-        for (let b = 0; b <= beads; b++) {
-          const r = b === 0 ? head : head * (0.45 + 0.35 * random());
-          const k = drag(r);
-          const v = aim(s.x, s.y, tx, ty, T, k, g);
-          const f = b === 0 ? 1 : 1 - (0.012 + 0.02 * random()) * b;
-          const lag = 0.02 * b * random();
-          const d: Drop = { x0: s.x - v.vx * lag, y0: s.y - v.vy * lag, vx: v.vx * f, vy: v.vy * f, k, r, t0: 0, tEnd: 0, wobble: 0, freq: 0, phase: 0, link: -1, pinch: 0 };
-          wob(d);
-          if (b > 0) {
-            d.link = this.drops.length - 1;
-            d.pinch = 0.05 + 0.05 * b + 0.06 * random();
+    // Filets vers les lettres, répartis selon leur largeur ; dans chaque lettre, une bande verticale par
+    // filet, visé sur un bord haut de trait (barres comprises : tirage pondéré par la longueur du bord)
+    const letters = this.letters.map((cells) => this.topEdges(cells));
+    const widths = letters.map((l) => l.width);
+    const sum = widths.reduce((a, w) => a + w, 0) || 1;
+    for (const letter of letters) {
+      if (!letter.segments.length) continue;
+      const n = Math.max(2, Math.round((tuning.streams * letter.width) / sum));
+      for (let k = 0; k < n; k++) {
+        const a = letter.minX + ((k + 0.15 + 0.7 * random()) / n) * letter.width;
+        const band = letter.segments.filter((sg) => sg.x1 >= a - 1.5 && sg.x0 <= a + 1.5);
+        const pool = band.length ? band : letter.segments;
+        let total = 0;
+        for (const sg of pool) total += sg.x1 - sg.x0 + 1;
+        let pick = random() * total;
+        let chosen = pool[0];
+        for (const sg of pool) {
+          pick -= sg.x1 - sg.x0 + 1;
+          if (pick <= 0) {
+            chosen = sg;
+            break;
           }
-          let Th = T / f + lag;
-          let p = dropAt(d, Th, g, { x: 0, y: 0, vx: 0, vy: 0 });
-          if (!this.insideAt(p.x, p.y)) {
-            // Plus lente, elle tomberait à côté (au sol) : visée elle aussi sur le trait, un peu plus bas
-            const ly = Math.min(ty + b * 0.6 * this.cell, this.top + (run.y0 + run.length - 0.5) * this.cell);
-            Th = T + lag + 0.015 * b;
-            const w = aim(d.x0, d.y0, tx, ly, Th, k, g);
-            d.vx = w.vx;
-            d.vy = w.vy;
-            p = dropAt(d, Th, g, p);
-          }
-          d.tEnd = Th;
-          const sp = Math.hypot(p.vx, p.vy) || 1;
-          this.events.push({ t: Th, film: true, x: p.x, y: p.y, r: r / lu, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
-          this.drops.push(d);
         }
-        yield;
+        // Filet visé au point de la bande, sur ce bord
+        const x0 = Math.max(chosen.x0, Math.floor(a) - 2);
+        const x1 = Math.min(chosen.x1, Math.ceil(a) + 2);
+        onLetter(x1 >= x0 ? { y: chosen.y, x0, x1 } : chosen);
       }
+      yield;
     }
 
-    // Petites pièces du mot (l'accent) : gouttes visées sur toute leur surface (les jets vers le haut des
-    // traits ne les mouillaient qu'en partie), sauf leurs morsures (`carveBites`)
-    const targets: { x: number; y: number }[] = [];
-    this.partTargets(random, targets);
-    for (const target of targets) {
-      const s = start();
-      const r = (5.5 + 3 * random()) * size;
-      const k = drag(r);
-      const dist = Math.hypot(target.x - s.x, target.y - s.y) / R;
-      const T = 0.15 + 0.085 * dist + 0.1 * random();
-      const v = aim(s.x, s.y, target.x, target.y, T, k, g);
-      const d: Drop = { x0: s.x, y0: s.y, vx: v.vx, vy: v.vy, k, r, t0: 0, tEnd: 0, wobble: 0, freq: 0, phase: 0, link: -1, pinch: 0 };
-      wob(d);
-      const p = dropAt(d, T, g, { x: 0, y: 0, vx: 0, vy: 0 });
-      d.tEnd = T;
-      const sp = Math.hypot(p.vx, p.vy) || 1;
-      this.events.push({ t: T, film: true, x: p.x, y: p.y, r: r / lu, dx: p.vx / sp, dy: p.vy / sp, seed: random() * 1e4 });
-      this.drops.push(d);
+    // Petites pièces (l'accent) : trois filets sur son bord haut (gauche, milieu, droite) ; rongé par
+    // ses morsures (`carveBites`)
+    if (tuning.accent > 0) {
+      for (const cells of this.small) {
+        const part = this.topEdges(cells);
+        for (let k = 0; k < 3; k++) {
+          const a = part.minX + ((k + 0.5) / 3) * part.width;
+          const band = part.segments.filter((sg) => sg.x1 >= a - 2 && sg.x0 <= a + 2);
+          if (!band.length) continue;
+          band.sort((u, v) => u.y - v.y);
+          onLetter(band[0]);
+        }
+      }
     }
     yield;
 
-    // Gros paquets : la moitié basse du liquide tombe sous la fiole et s'y étale
+    // Filets vers le sol : le reste du liquide tombe sous la fiole et s'y étale
     const pour = Math.round(tuning.pour * share);
     for (let i = 0; i < pour; i++) {
       const s = start();
-      const r = (9 + 9 * random()) * size;
-      const a = Math.PI * (0.15 + 0.7 * random());
-      const sp = (0.3 + 1.6 * random()) * R;
-      const d: Drop = { x0: s.x, y0: s.y, vx: Math.cos(a) * sp * 1.6, vy: Math.sin(a) * sp, k: drag(r), r, t0: 0, tEnd: 0, wobble: 0, freq: 0, phase: 0, link: -1, pinch: 0 };
-      wob(d);
-      toFloor(d, (0.05 + 0.4 * random()) * depthMax);
-      this.drops.push(d);
-      if (i % 4 === 3) yield;
+      const fx = cx + (random() - 0.5) * 2.2 * R;
+      const depth = (0.08 + 0.4 * random()) * depthMax;
+      const T = 0.3 + 0.15 * random();
+      const head = (9 + 5 * random()) * size;
+      const sweep = (random() - 0.5) * 0.25 * R;
+      stream(s, head, T, (u) => ({ x: fx + (u - 0.5) * sweep, y: baseline + depth * squash }), depth);
     }
     this.events.sort((a, b) => a.t - b.t);
     yield;
+  }
+
+  /** Bords hauts d'une pièce (cases dont la voisine du dessus est dehors), en segments par rangée. */
+  private topEdges(cells: number[]) {
+    const { W, inside } = this;
+    let minX = W;
+    let maxX = 0;
+    const edge: number[] = [];
+    for (const c of cells) {
+      const x = c % W;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      if (inside[c] && (c < W || !inside[c - W])) edge.push(c);
+    }
+    edge.sort((a, b) => a - b);
+    const segments: Segment[] = [];
+    for (const c of edge) {
+      const x = c % W;
+      const y = (c - x) / W;
+      const last = segments[segments.length - 1];
+      if (last && last.y === y && last.x1 === x - 1) last.x1 = x;
+      else segments.push({ y, x0: x, x1: x });
+    }
+    return { minX, width: maxX - minX + 1, segments: segments.filter((sg) => sg.x1 - sg.x0 >= 2) };
   }
 
   /**
@@ -519,6 +555,7 @@ export class LiquidSim {
       total += cells.length;
     }
     this.small = parts.filter((cells) => cells.length < SMALL_PART * total);
+    this.letters = parts.filter((cells) => cells.length >= SMALL_PART * total);
   }
 
   /**
@@ -579,42 +616,6 @@ export class LiquidSim {
     }
   }
 
-  /** Cibles des petites pièces : une case tous les `PART_STEP` px de référence, un peu décalées, hors morsures. */
-  private partTargets(random: () => number, targets: { x: number; y: number }[]) {
-    const { W } = this;
-    const step = Math.max(1, Math.round(PART_STEP / CELL_REF));
-    for (const cells of this.small) {
-      for (const c of cells) {
-        const x = c % W;
-        const y = (c - x) / W;
-        if (x % step !== 0 || y % step !== 0 || !this.inside[c]) continue;
-        // Un peu décalée, mais toujours sur la pièce (sinon la goutte tomberait au sol)
-        const jx = this.left + (x + 0.5 + (random() - 0.5) * 0.6 * step) * this.cell;
-        const jy = this.top + (y + 0.5 + (random() - 0.5) * 0.6 * step) * this.cell;
-        if (this.insideAt(jx, jy)) targets.push({ x: jx, y: jy });
-        else targets.push({ x: this.left + (x + 0.5) * this.cell, y: this.top + (y + 0.5) * this.cell });
-      }
-    }
-  }
-
-  /** Traits du mot : colonnes de cases intérieures, par tronçon vertical (haut, longueur). */
-  private runs() {
-    const runs: { x: number; y0: number; length: number }[] = [];
-    for (let x = 0; x < this.W; x++) {
-      let y = 0;
-      while (y < this.H) {
-        if (!this.inside[y * this.W + x]) {
-          y++;
-          continue;
-        }
-        const y0 = y;
-        while (y < this.H && this.inside[y * this.W + x]) y++;
-        if (y - y0 >= 3) runs.push({ x, y0, length: y - y0 });
-      }
-    }
-    return runs;
-  }
-
   private insideAt(px: number, py: number) {
     const x = Math.floor((px - this.left) / this.cell);
     const y = Math.floor((py - this.top) / this.cell);
@@ -645,7 +646,7 @@ export class LiquidSim {
     while (this.nextEvent < this.events.length && this.events[this.nextEvent].t <= this.time) {
       const e = this.events[this.nextEvent++];
       if (e.film) this.depositFilm(e);
-      else this.depositFloor(e.x, e.y, e.r, e.dx, e.seed);
+      else this.depositFloor(e.x, e.y, e.r, e.v, e.dx, e.seed);
     }
     const { W, h, delta, mob, kind } = this;
     const hres = tuning.residual;
@@ -673,7 +674,15 @@ export class LiquidSim {
         const j = i + W;
         if (h[j] < hres * 0.5) q *= pin;
         delta[i] -= q;
-        delta[j] += q;
+        // Part en biais (la coulure serpente), si la case en biais est dans la lettre
+        const lean = this.lean[i];
+        const side = lean > 0 ? j + 1 : j - 1;
+        const x = i % W;
+        if (lean !== 0 && (lean > 0 ? x + 1 < W : x > 0) && this.inside[side]) {
+          const part = q * Math.abs(lean);
+          delta[j] += q - part;
+          delta[side] += part;
+        } else delta[j] += q;
       } else {
         q *= 0.6;
         const l = k === 1 || k === 3;
@@ -712,22 +721,18 @@ export class LiquidSim {
     if (++this.steps % 2 === 0) this.stepFloor(DT * 2);
   }
 
-  /** Tache d'une goutte sur une lettre : ellipse étirée dans le sens de l'impact, satellites. */
+  /** Tache d'une perle sur une lettre : ellipse étirée dans le sens de l'impact (pas de satellites). */
   private depositFilm(e: Deposit) {
     const { W, H, h } = this;
     const random = rng(e.seed);
-    const volume = (4 / 3) * Math.PI * e.r ** 3;
+    const volume = e.v;
     const cx = (e.x - this.left) / this.cell;
     const cy = (e.y - this.top) / this.cell;
     const rr = (1.6 * e.r) / CELL_REF;
-    const stretch = 1.35;
-    const blobs: [number, number, number, number][] = [[cx + e.dx * rr * 0.25, cy + e.dy * rr * 0.25, rr, 0.85]];
-    const sats = 3 + Math.floor(random() * 4);
-    for (let s = 0; s < sats; s++) {
-      const a = Math.atan2(e.dy, e.dx) + (random() - 0.5) * 2.6;
-      const dist = rr * (1.2 + 0.9 * random());
-      blobs.push([cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, rr * (0.15 + 0.15 * random()), 0.15 / sats]);
-    }
+    // Posé contre le bord haut d'un trait : la tache s'étale le long du bord plus qu'elle ne descend
+    const stretch = 1.1;
+    const wide = 1.5;
+    const blobs: [number, number, number, number][] = [[cx + e.dx * rr * 0.25, cy + e.dy * rr * 0.25, rr, 1]];
     const fingers = 5 + Math.floor(random() * 4);
     const phase = random() * 6.283;
     for (const [bx, by, br, share] of blobs) {
@@ -741,7 +746,7 @@ export class LiquidSim {
           const v = y + 0.5 - by;
           // Repère de l'impact : étiré le long de sa direction
           const along = (u * e.dx + v * e.dy) / (br * stretch);
-          const across = (-u * e.dy + v * e.dx) / br;
+          const across = (-u * e.dy + v * e.dx) / (br * wide);
           const d2 = along * along + across * across;
           if (d2 >= 1) continue;
           const ang = Math.atan2(v, u);
@@ -759,9 +764,8 @@ export class LiquidSim {
   }
 
   /** Goutte au sol : disque un peu étiré en x (px d'écran ; profondeur avant écrasement). */
-  private depositFloor(px: number, depth: number, rRef: number, dx: number, seed: number) {
+  private depositFloor(px: number, depth: number, rRef: number, volume: number, dx: number, seed: number) {
     const random = rng(seed);
-    const volume = (4 / 3) * Math.PI * rRef ** 3;
     const cx = (px - this.floorLeft) / this.cell;
     const cy = depth / this.cell;
     const rr = (2.3 * rRef) / CELL_REF;

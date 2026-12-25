@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seededRandom } from '@/lib/math';
 import type { BizarreTuning } from '../config';
 import { pathPoint, type TunnelTuning } from './path';
@@ -40,7 +40,7 @@ const ORDER_SMALL = -600;
 const ORDER_COMET = -590;
 
 type PlanetSpec = {
-  /** 0 géante gazeuse, 1 monde océanique, 2 lune cratérisée, 3 monde de lave. */
+  /** 0 géante gazeuse, 1 monde océanique, 2 lune cratérisée, 3 monde désertique (type Mars). */
   kind: 0 | 1 | 2 | 3;
   /** Profondeur sur la trajectoire, écart (droite, haut), rayon (unités). */
   s: number;
@@ -74,11 +74,11 @@ const PLANETS: PlanetSpec[] = [
     radius: 5.5,
     tilt: [22, 28],
     spin: 0.05,
-    colors: ['#dcc19a', '#b27a55', '#f1e4c9'],
-    atmo: ['#f2d3a6', 0.35],
-    shell: 1.12,
+    colors: ['#e2d2b2', '#a9865f', '#efe3cb'],
+    atmo: ['#e9d8b8', 0.18],
+    shell: 1.05,
     seed: 3.7,
-    ring: { inner: 1.3, outer: 2.2, opacity: 0.85, a: '#d8c4a0', b: '#8a735a' },
+    ring: { inner: 1.25, outer: 2.3, opacity: 1, a: '#cdbfa5', b: '#7f786d' },
     fade: [74, 96],
   },
   {
@@ -90,14 +90,14 @@ const PLANETS: PlanetSpec[] = [
     tilt: [18, 20],
     spin: 0.04,
     clouds: 0.015,
-    colors: ['#0b2a5c', '#3f6b3a', '#9a8458'],
-    atmo: ['#6fb6ff', 0.9],
-    shell: 1.18,
+    colors: ['#071a3a', '#2e3b22', '#b38d5f'],
+    atmo: ['#5f9ff0', 0.85],
+    shell: 1.06,
     seed: 11.2,
     fade: [40, 54],
   },
-  { kind: 3, s: 31, x: 5, y: 3.2, radius: 0.95, tilt: [10, 30], spin: 0.07, colors: ['#1a1210', '#3a2a22', '#ff5a1a'], atmo: ['#ff7a33', 0.4], shell: 1.15, seed: 23.5, fade: [26, 36] },
-  { kind: 2, s: 13, x: -2.8, y: 1.6, radius: 0.45, tilt: [0, 12], spin: 0.03, colors: ['#8d8a84', '#5a5752', '#000000'], atmo: ['#000000', 0], shell: 0, seed: 5.1, fade: [20, 28] },
+  { kind: 3, s: 31, x: 5, y: 3.2, radius: 0.95, tilt: [10, 30], spin: 0.07, colors: ['#93502e', '#4f3526', '#c98f5f'], atmo: ['#d8a07a', 0.3], shell: 1.04, seed: 23.5, fade: [26, 36] },
+  { kind: 2, s: 13, x: -2.8, y: 1.6, radius: 0.45, tilt: [0, 12], spin: 0.03, colors: ['#8e8b86', '#4e4c48', '#000000'], atmo: ['#000000', 0], shell: 0, seed: 5.1, fade: [20, 28] },
 ];
 
 /** Engins et astéroïdes : pleins à 20 unités, pas encore là à 28. */
@@ -261,6 +261,16 @@ function shader(vertexShader: string, fragmentShader: string, uniforms: Record<s
 }
 
 const additive = { depthWrite: false, blending: THREE.AdditiveBlending } as const;
+
+/** Sphère des astéroïdes : icosaèdre fin, sommets partagés (normales lisses calculées dans le vertex shader). */
+function rockGeometry() {
+  const ico = new THREE.IcosahedronGeometry(1, 4);
+  ico.deleteAttribute('normal');
+  ico.deleteAttribute('uv');
+  const merged = mergeVertices(ico);
+  ico.dispose();
+  return merged;
+}
 const rotation = new THREE.Matrix4();
 
 type Planet = {
@@ -290,7 +300,7 @@ export class SpaceObjects {
   /** Horloge des rotations (s × `spin`), arrêtée au gel et en mouvement réduit. */
   private clock = 0;
   private readonly shared = {
-    uSunDir: { value: new THREE.Vector3(-0.85, 0.35, 0.3).normalize() },
+    uSunDir: { value: new THREE.Vector3(-0.85, 0.4, -0.35).normalize() },
     uSunColor: { value: new THREE.Color() },
     uAmbient: { value: new THREE.Color() },
     uEndPos: { value: new THREE.Vector3() },
@@ -304,7 +314,7 @@ export class SpaceObjects {
   private readonly crafts: Craft[] = [];
   private readonly craftGeometries: Record<CraftKind, THREE.BufferGeometry>;
   private readonly rocks: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  private readonly rockShape = new THREE.IcosahedronGeometry(1, 3);
+  private readonly rockShape = rockGeometry();
   private readonly comet: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly cometStart = new THREE.Vector3();
   private readonly cometDir = new THREE.Vector3();
@@ -509,6 +519,7 @@ export class SpaceObjects {
     const random = seededRandom(73);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', this.rockShape.getAttribute('position'));
+    geometry.setIndex(this.rockShape.getIndex());
     const pos = new Float32Array(count * 4);
     const axis = new Float32Array(count * 4);
     const shape = new Float32Array(count * 4);
@@ -552,7 +563,7 @@ export class SpaceObjects {
     s.uTime.value = clock;
     s.uReveal.value = f.reveal * Math.min(tuning.objects, 1);
     s.uSunColor.value.setRGB(1, 0.95, 0.88).multiplyScalar(tuning.sun);
-    s.uAmbient.value.setRGB(0.1, 0.14, 0.28).multiplyScalar(tuning.ambient);
+    s.uAmbient.value.setRGB(0.1, 0.13, 0.22).multiplyScalar(tuning.ambient);
     pathPoint(t.lightAt, t, s.uEndPos.value);
     s.uEndColor.value
       .setRGB(0.7, 0.82, 1)

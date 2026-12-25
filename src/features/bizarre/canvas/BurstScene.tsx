@@ -16,7 +16,7 @@ import { measureScroll, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms } from './backgroundGlsl';
-import { dropAt, H_MAX, LiquidSim, type LiquidTuning } from './burstLiquid';
+import { dropAt, EMIT, H_MAX, LiquidSim, type LiquidTuning } from './burstLiquid';
 import { DROPS_FS, DROPS_VS, LIQUID_FS, LIQUID_VS, SHARD_FS, SHARD_SHADOW_FS, SHARD_SHADOW_VS, SHARD_VS } from './burstShaders';
 import { finalWord } from './finalWord';
 import { findCounter } from './holes';
@@ -41,7 +41,9 @@ import { drawWordMask, type WordMask } from './wordTexture';
 
 const QUALITY_SHARE: Record<QualityTier, number> = { high: 1, medium: 0.75, low: 0.5 };
 const MAX_SHARDS = 160;
-const MAX_BLOBS = 1200;
+const MAX_BLOBS = 2400;
+/** Masse liquide de la fiole : elle se vide en jets pendant leur émission (s). */
+const CORE_TIME = EMIT;
 /** Sol de la fiole (où est son ombre) : ligne de base du mot, en rayons sous le centre du ballon. */
 const FLOOR = 1.04;
 /** Largeur du mot de la maquette (px) : échelle des réglages en px de maquette. */
@@ -80,7 +82,9 @@ function liquidTuning(b: BurstTuning): LiquidTuning {
   return {
     duration: b.duration,
     gravity: b.gravity,
-    chains: b.chains,
+    streams: b.streams,
+    beads: b.beads,
+    volume: b.volume,
     pour: b.pour,
     dropSize: b.dropSize,
     accent: b.accent,
@@ -88,6 +92,7 @@ function liquidTuning(b: BurstTuning): LiquidTuning {
     residual: b.residual,
     pin: b.pin,
     spread: b.spread,
+    meander: b.meander,
     squash: b.squash,
     floorDepth: b.floorDepth,
     floorSpread: b.floorSpread,
@@ -214,6 +219,10 @@ export function BurstScene() {
         uClock: { value: 0 },
         uMist: { value: new THREE.Vector4() },
         uOpacity: { value: 1 },
+        uDry: { value: 0 },
+        uBevel: { value: 6 },
+        uDryRefract: { value: 0.5 },
+        uDryShadow: { value: 0 },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -608,6 +617,11 @@ export function BurstScene() {
     u.uClock.value = burstRuntime.clock;
     const shape = burstShape(t, b.duration);
     (u.uMist.value as THREE.Vector4).set(flaskRuntime.restX, flaskRuntime.restY, 1.7 * R, 0.3 * shape.mist);
+    // Lettres sèches : le verre du mot se devine une fois le liquide arrivé dessus
+    u.uDry.value = b.dry * shape.glass;
+    u.uBevel.value = b.bevel;
+    u.uDryRefract.value = b.dryRefract;
+    u.uDryShadow.value = b.dryShadow;
     // Couleur : absorption telle qu'une épaisseur `tintDepth` donne le ton moyen du coloris
     const c = srgb(colorRuntime.mid, scratch.color);
     const sigma = u.uSigma.value as THREE.Vector3;
@@ -637,7 +651,7 @@ export function BurstScene() {
       n++;
     };
     // Masse liquide de la fiole : elle se vide en gerbe pendant les premiers instants
-    const core = 1 - Math.min(1, t / 0.07);
+    const core = 1 - Math.min(1, t / CORE_TIME);
     if (core > 0) push(flaskRuntime.restX, flaskRuntime.restY + 0.3 * R, 0.6 * R * Math.sqrt(core), 0, 1, 0, 0, 1.45);
     const p = scratch.p;
     const list = sim.drops;
@@ -657,18 +671,23 @@ export function BurstScene() {
       const speed = Math.hypot(p.vx, p.vy);
       const dx = speed > 1e-3 ? p.vx / speed : 0;
       const dy = speed > 1e-3 ? p.vy / speed : 1;
-      const te = t - d.t0;
-      const aspect = 1 + d.wobble * Math.exp(-1.6 * te) * Math.sin(d.freq * te + d.phase);
-      push(p.x, p.y, d.r, 1, dx, dy, speed * b.blur, aspect);
-      // Ligament vers la goutte précédente du chapelet, qui s'amincit puis se rompt
-      if (d.link >= 0 && te < d.pinch && !Number.isNaN(scratch.px[d.link])) {
-        const lx = scratch.px[d.link];
-        const ly = scratch.py[d.link];
+      // Flou de bougé pour la tête du filet seulement : le reste avance dans sa longueur (un tube lisse)
+      if (d.link < 0) push(p.x, p.y, d.r, 1, dx, dy, speed * b.blur, 1);
+      else push(p.x, p.y, d.r, 0, dx, dy, 0, 1);
+      // Col du filet vers la perle précédente (ou son point d'arrivée, une fois posée : le filet s'y verse)
+      if (d.link >= 0) {
+        const prev = list[d.link];
+        const landed = Number.isNaN(scratch.px[d.link]);
+        const lx = landed ? prev.ex : scratch.px[d.link];
+        const ly = landed ? prev.ey : scratch.py[d.link];
         const dist = Math.hypot(p.x - lx, p.y - ly);
-        if (dist > 1) {
-          const neck = Math.min(d.r, list[d.link].r) * 0.42 * (1 - te / d.pinch) ** 0.7;
-          push(p.x, p.y, neck, 0, (p.x - lx) / dist, (p.y - ly) / dist, dist, 1);
-        }
+        if (dist > 1 && t >= prev.t0) push(p.x, p.y, Math.min(d.r, prev.r) * d.neck, 0, (p.x - lx) / dist, (p.y - ly) / dist, dist, 1);
+      }
+      // Queue du filet encore reliée à la masse liquide qui se vide (pas de gouttes isolées au départ)
+      // Perle la plus récente du jet : reliée à la masse liquide d'où il sort
+      if (t < d.feed) {
+        const dist = Math.hypot(p.x - d.x0, p.y - d.y0);
+        if (dist > 1) push(p.x, p.y, d.r, 0, (p.x - d.x0) / dist, (p.y - d.y0) / dist, dist, 1);
       }
     }
     dropGeometry.instanceCount = n;

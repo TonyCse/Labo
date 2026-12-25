@@ -401,7 +401,7 @@ export function attachScroll() {
     frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime, __bizarrePills: pillRuntime });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime, __bizarrePills: pillRuntime, __bizarreTuning: useBizarreTuning });
 
   return () => {
     cancelAnimationFrame(frame);

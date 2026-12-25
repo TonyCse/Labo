@@ -119,5 +119,7 @@ export function burstShape(t: number, duration: number) {
     ground: 1 - smoothstep(0, 0.12, v),
     /** Embrun fin de l'éclatement. */
     mist: smoothstep(0, 0.01, v) * (1 - smoothstep(0.02, 0.2, v)),
+    /** Verre des lettres sèches : il se devine à mesure que le liquide arrive sur le mot. */
+    glass: smoothstep(0.04, 0.3, v),
   };
 }
