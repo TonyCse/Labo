@@ -1,12 +1,14 @@
 import { INGREDIENTS } from './config';
+import { flaskShape } from './flask/silhouette';
 import { GLASS_GROUP, glassLayer, hexRgb, nextGlassShape } from './glassLayer';
 import { isPartVisible } from './params';
-import { pillRuntime } from './pills';
+import { PILL_TINTS, pillRuntime } from './pills';
 import { useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
 // Pastilles de la formule → formes du calque de verre (sans three) : gouttes du groupe `droplets` (elles
-// fusionnent entre elles), étirées par leur gelée, teinte légère de l'ingrédient, et leur ombre telle
+// fusionnent entre elles ; celle qu'on tient, aussi avec la fiole qu'elle touche), étirées par leur gelée,
+// teinte légère de l'ingrédient (avivée et marbrée de la couleur reçue au contact), et leur ombre telle
 // qu'avant (lueur, contact et caustique de leur couleur posés dessous, ombre neutre, halo, filet sous le
 // bord bas ; tenue : l'ombre s'éloigne, s'étale et pâlit). Celle qu'on tient est écrite en dernier (son
 // ombre passe par-dessus les autres).
@@ -44,6 +46,7 @@ export function writePillShapes() {
   const d = tuning.droplets;
   glassLayer.pointer.x = r.pointer.x;
   glassLayer.pointer.y = r.pointer.y;
+  glassLayer.time = r.time;
   // Celle qu'on tient en dernier
   order.length = 0;
   r.pills.forEach((p, i) => {
@@ -73,7 +76,7 @@ export function writePillShapes() {
     }
     s.corner = radius;
     s.angle = p.angle;
-    s.stretch = p.jelly.x;
+    s.stretch = p.stretch;
     s.group = GLASS_GROUP.droplets;
     s.alpha = p.alpha;
     const hover = Math.min(Math.max(p.hover.x, 0), 1.2);
@@ -97,9 +100,14 @@ export function writePillShapes() {
     s.lightX = lx;
     s.lightY = ly;
 
-    // Verre : teinte légère de l'ingrédient ; autour : halo (ravivé au-dessus de la fiole), filet
-    mixInto(s.tint, tones.light, tones.accent, 0.5);
+    // Verre : teinte légère de l'ingrédient (OKLab), couleur reçue au contact ; fusion avec la fiole ;
+    // autour : halo (ravivé au-dessus de la fiole), filet
+    mixInto(s.tint, PILL_TINTS[i], PILL_TINTS[i], 0);
     s.tintAmount = d.tint * item.glass.tint;
+    s.mix = p.mix;
+    mixInto(s.mixColor, p.mixColor, p.mixColor, 0);
+    s.seed = i;
+    s.flask = flaskShape.on ? p.flaskFuse : 0;
     mixInto(s.accent, tones.accent, tones.accent, 0);
     s.halo = t.halo * (1 + 1.2 * p.over.x);
     mixInto(s.band, mixInto(scratch, tones.accent, tones.light, item.glass.bandMix), WHITE, item.glass.bandLift);

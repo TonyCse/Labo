@@ -4,6 +4,8 @@ import { writeStyle } from './domWrite';
 import { flaskRuntime } from './flask/flaskRuntime';
 import { kickFlask } from './flask/motion';
 import { hitFlask } from './flask/pointer';
+import { flaskDistance, flaskShape, updateFlaskShape } from './flask/silhouette';
+import { hexRgb, srgbToOklab } from './glassLayer';
 import { pillLayout, type HeroLayout } from './layout';
 import { addIngredient, clearRecipe, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
@@ -15,12 +17,22 @@ import { useBizarreTuning } from './tuning';
 // tenue (elle suit le pointeur), versée (arc jusqu'au col, elle rapetisse et s'efface ; à l'arrivée le
 // liquide prend le mélange, secousse et gerbe), dans la fiole (cachée) ou en sortie (du col à sa place :
 // la fiole vidée). Ressorts à la SwiftUI (réponse, amortissement) intégrés à 240 Hz : position, échelle
-// à l'appui, gelée (étirement à surface conservée dans le sens du mouvement, rebond à l'arrêt : le
-// dépassement négatif l'écrase en travers). Lâchées en chevauchement, elles s'écartent doucement.
+// à l'appui, gelée (étirement à surface conservée : tenseur qui somme le mouvement, le contact des autres
+// gouttes et celui de la fiole, rebond à l'arrêt). Au contact, les couleurs se mêlent (chacune reçoit
+// celle de l'autre, marbrée, et la garde un temps). Tenue, elle fusionne avec la fiole qu'elle touche ;
+// lâchée en contact (ou au-dessus), versée. Lâchées en chevauchement, elles s'écartent doucement.
 // Clic ou touche sans glisser : versée d'elle-même. Clic sur la fiole qui en contient : vidée
 // (`emptyFlask`), toutes ressortent.
 
 type PillState = 'slot' | 'drag' | 'absorb' | 'in' | 'out';
+type Rgb = [number, number, number];
+
+/** Teinte de chaque ingrédient dans le verre (mix(clair, accent), en OKLab). */
+export const PILL_TINTS: Rgb[] = INGREDIENTS.map((item) => {
+  const light = hexRgb(item.tones.light, [0, 0, 0]);
+  const accent = hexRgb(item.tones.accent, [0, 0, 0]);
+  return srgbToOklab([(light[0] + accent[0]) / 2, (light[1] + accent[1]) / 2, (light[2] + accent[2]) / 2], [0, 0, 0]);
+});
 
 interface Spring {
   x: number;
@@ -52,13 +64,26 @@ export interface Pill {
   /** Centre à l'image précédente (vitesse hors glisser). */
   lastX: number;
   lastY: number;
-  /** Gelée : vitesse lissée (px/s), direction lissée (unité), amplitude (ressort), angle (rad). */
+  /**
+   * Gelée : vitesse lissée (px/s), direction lissée (unité) ; déformation en tenseur (log de l'étirement
+   * × (cos 2φ, sin 2φ), ressorts) ; étirement (part, surface conservée) et son axe (rad).
+   */
   fvx: number;
   fvy: number;
   dirX: number;
   dirY: number;
-  jelly: Spring;
+  defA: Spring;
+  defB: Spring;
+  stretch: number;
   angle: number;
+  /** Mélange reçu au contact (0 → 1) et couleur reçue (OKLab). */
+  mix: number;
+  mixColor: Rgb;
+  /** Fusion avec la fiole (0 → 1, tenue) ; en contact (lâchée : versée) ; attirée (px). */
+  flaskFuse: number;
+  touching: boolean;
+  pullX: number;
+  pullY: number;
   /** Échelle à l'appui et tenue (ressort). */
   grip: Spring;
   /** Dessin (lu par le canvas) : centre soulevé, échelle, opacité du verre, ombre de couleur (0 → 1). */
@@ -112,8 +137,16 @@ function newPill(id: IngredientId): Pill {
     fvy: 0,
     dirX: 1,
     dirY: 0,
-    jelly: { x: 0, v: 0 },
+    defA: { x: 0, v: 0 },
+    defB: { x: 0, v: 0 },
+    stretch: 0,
     angle: 0,
+    mix: 0,
+    mixColor: [1, 0, 0],
+    flaskFuse: 0,
+    touching: false,
+    pullX: 0,
+    pullY: 0,
     grip: { x: 1, v: 0 },
     drawX: 0,
     drawY: 0,
@@ -162,6 +195,17 @@ export const pillRuntime = {
 const SLOP = 6;
 /** Pas des ressorts (s) : 240 Hz. */
 const SUBSTEP = 1 / 240;
+/** Étirement maximal (log) : la goutte reste une goutte. */
+const MAX_LOG_STRETCH = Math.log(1.6);
+
+// Contacts de l'image (tenseur ajouté, contact le plus fort, couleur reçue)
+const COUNT = INGREDIENTS.length;
+const contactA = new Float64Array(COUNT);
+const contactB = new Float64Array(COUNT);
+const touchMax = new Float64Array(COUNT);
+const partnerW = new Float64Array(COUNT);
+const partner: Rgb[] = Array.from({ length: COUNT }, () => [0, 0, 0]);
+const field = [0, 0, 0];
 
 let root: HTMLElement | null = null;
 let rootSize = '';
@@ -373,6 +417,53 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
   const velocityMix = dt > 0 ? 1 - Math.exp(-dt / Math.max(d.velocityLag, 1e-3)) : 0;
   const angleMix = dt > 0 ? 1 - Math.exp(-dt / Math.max(d.angleLag, 1e-3)) : 0;
 
+  // Contacts entre gouttes (positions de l'image précédente) : à moins de `fuse`, elles s'étirent l'une
+  // vers l'autre, puis s'écrasent l'une contre l'autre (même axe pour les deux) ; au pont, la couleur de
+  // chacune passe dans l'autre
+  updateFlaskShape(d.flaskNeck, d.flaskLip, d.flaskLipDepth);
+  const reach = Math.max(d.fuse, 1);
+  contactA.fill(0);
+  contactB.fill(0);
+  touchMax.fill(0);
+  partnerW.fill(0);
+  for (const c of partner) c.fill(0);
+  const shown = (p: Pill) => p.placed && p.state !== 'in' && p.alpha > 0.01;
+  for (let i = 0; i < n; i++) {
+    const a = r.pills[i];
+    if (!shown(a)) continue;
+    const ra = (L.size / 2) * a.drawScale;
+    for (let j = i + 1; j < n; j++) {
+      const c = r.pills[j];
+      if (!shown(c)) continue;
+      const rc = (L.size / 2) * c.drawScale;
+      const dx = c.x - a.x;
+      const dy = c.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const gap = dist - ra - rc;
+      if (gap >= reach) continue;
+      const small = Math.min(ra, rc);
+      let e = gap > 0 ? d.contactStretch * (1 - gap / reach) ** 2 : -d.contactSquash * Math.min(1, -gap / small);
+      // Fondues en une seule goutte (centres confondus) : plus d'axe
+      e *= smooth(dist / (0.35 * (ra + rc)));
+      const le = Math.log(1 + Math.max(e, -0.6));
+      const phi = 2 * Math.atan2(dy, dx);
+      contactA[i] += Math.cos(phi) * le;
+      contactB[i] += Math.sin(phi) * le;
+      contactA[j] += Math.cos(phi) * le;
+      contactB[j] += Math.sin(phi) * le;
+      const touch = smooth((reach * 0.5 - gap) / (reach * 0.5 + 0.3 * small));
+      if (touch <= 0) continue;
+      touchMax[i] = Math.max(touchMax[i], touch);
+      touchMax[j] = Math.max(touchMax[j], touch);
+      partnerW[i] += touch;
+      partnerW[j] += touch;
+      for (let k = 0; k < 3; k++) {
+        partner[i][k] += touch * PILL_TINTS[j][k];
+        partner[j][k] += touch * PILL_TINTS[i][k];
+      }
+    }
+  }
+
   r.pills.forEach((p, i) => {
     // Une pastille versée ailleurs (état rechargé, autre onglet du store) : dans la fiole
     if (recipe.includes(p.id) && p.state === 'slot') p.state = 'in';
@@ -453,6 +544,57 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
       }
     }
 
+    // Fiole : tenue (et au début du versement), elle fusionne avec la silhouette qu'elle touche ; étirée
+    // vers elle en approchant, écrasée contre elle, attirée un peu ; en contact, lâchée : versée
+    const absorbing = p.state === 'absorb' && (absorbTime <= 0 || p.t / absorbTime < 0.75);
+    const flaskTarget = flaskShape.on && (p.state === 'drag' || absorbing) ? 1 : 0;
+    if (still) p.flaskFuse = flaskTarget;
+    else p.flaskFuse += (flaskTarget - p.flaskFuse) * (1 - Math.exp(-dt / (flaskTarget > p.flaskFuse ? 0.08 : 0.3)));
+    p.touching = false;
+    p.pullX = p.pullY = 0;
+    if (p.flaskFuse > 0.001 && flaskShape.on) {
+      const rad = (L.size / 2) * p.drawScale;
+      flaskDistance(p.x, p.y, field);
+      const gapF = field[0] - rad;
+      const reachF = Math.max(d.flaskFuse, 1);
+      const nx = -field[1];
+      const ny = -field[2];
+      let e = 0;
+      if (field[0] >= 0) {
+        if (gapF < reachF) e = gapF > 0 ? d.flaskStretch * (1 - gapF / reachF) ** 2 : -d.flaskSquash * Math.min(1, -gapF / rad);
+        if (gapF > 0 && gapF < reachF && !still) {
+          const pull = d.flaskPull * rad * (1 - gapF / reachF) ** 2 * p.flaskFuse;
+          p.pullX = nx * pull;
+          p.pullY = ny * pull;
+        }
+      } else {
+        // Au-dessus de la fiole (devant elle) : l'écrasement s'efface en entrant
+        e = -d.flaskSquash * smooth((field[0] + rad) / rad);
+      }
+      e *= p.flaskFuse;
+      const le = Math.log(1 + Math.max(e, -0.6));
+      const phi = 2 * Math.atan2(ny, nx);
+      contactA[i] += Math.cos(phi) * le;
+      contactB[i] += Math.sin(phi) * le;
+      p.touching = p.state === 'drag' && gapF < reachF * 0.4;
+    }
+    if (p.state === 'drag') {
+      const over = p.touching || overFlask(p.tx + p.grabX, p.ty + p.grabY) || overFlask(p.tx, p.ty);
+      if (over !== p.dropOver) {
+        p.dropOver = over;
+        useCursor.getState().setDropOver(over);
+      }
+    }
+
+    // Couleur reçue au contact : monte vite, s'efface lentement (elle garde un temps les traînées de l'autre)
+    if (partnerW[i] > 0) {
+      const target = partner[i];
+      const k = still || p.mix < 0.02 ? 1 : 1 - Math.exp(-dt / 0.25);
+      for (let c = 0; c < 3; c++) p.mixColor[c] += (target[c] / partnerW[i] - p.mixColor[c]) * k;
+    }
+    if (still) p.mix = touchMax[i];
+    else p.mix += (touchMax[i] - p.mix) * (1 - Math.exp(-dt / Math.max(touchMax[i] > p.mix ? d.mixIn : d.mixOut, 0.01)));
+
     // Tenue, au-dessus de la fiole, survol, focus
     const holding = p.state === 'drag' ? 1 : 0;
     const visible = p.state !== 'in';
@@ -465,7 +607,8 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
       }
       p.vx = p.vy = 0;
       p.grip = { x: reduced ? 1 : gripTarget, v: 0 };
-      p.jelly = { x: 0, v: 0 };
+      p.defA = { x: 0, v: 0 };
+      p.defB = { x: 0, v: 0 };
       p.held = { x: holding, v: 0 };
       p.over = { x: p.dropOver ? 1 : 0, v: 0 };
       p.hover = { x: visible && (p.hovered || p.focusVisible) ? 1 : 0, v: 0 };
@@ -500,12 +643,26 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
         p.dirX /= len;
         p.dirY /= len;
       }
-      const stretch = Math.min(speed / Math.max(d.jellySpeed, 1), Math.max(d.jellyMax, 0)) + suck;
-      for (let s = 0; s < steps; s++) swiftStep(p.jelly, stretch, jelly.k, jelly.c, h);
-      // Borné : la goutte reste une goutte (et 1 + étirement > 0 dans le shader)
-      p.jelly.x = Math.min(Math.max(p.jelly.x, -0.4), 0.6);
+      // Tenseur visé : mouvement (et aspiration vers le col) le long de sa direction, plus les contacts
+      const moving = Math.log(1 + Math.min(speed / Math.max(d.jellySpeed, 1), Math.max(d.jellyMax, 0)) + suck);
+      const phi = 2 * Math.atan2(p.dirY, p.dirX);
+      const ta = contactA[i] + Math.cos(phi) * moving;
+      const tb = contactB[i] + Math.sin(phi) * moving;
+      for (let s = 0; s < steps; s++) {
+        swiftStep(p.defA, ta, jelly.k, jelly.c, h);
+        swiftStep(p.defB, tb, jelly.k, jelly.c, h);
+      }
+      // Borné : la goutte reste une goutte
+      const mag = Math.hypot(p.defA.x, p.defB.x);
+      if (mag > MAX_LOG_STRETCH) {
+        p.defA.x *= MAX_LOG_STRETCH / mag;
+        p.defB.x *= MAX_LOG_STRETCH / mag;
+      }
     }
-    p.angle = Math.atan2(p.dirY, p.dirX);
+    // Étirement et axe (le dépassement du ressort passe de l'autre côté : écrasée le long du mouvement)
+    const m = Math.hypot(p.defA.x, p.defB.x);
+    p.stretch = Math.exp(m) - 1;
+    p.angle = m > 1e-5 ? 0.5 * Math.atan2(p.defB.x, p.defA.x) : Math.atan2(p.dirY, p.dirX);
     p.ptx = p.tx;
     p.pty = p.ty;
     p.lastX = p.x;
@@ -513,8 +670,8 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     p.focus += ((p.focusVisible ? 1 : 0) - p.focus) * (1 - Math.exp(-18 * dt));
 
     const raise = reduced ? 0 : lift * p.hover.x;
-    p.drawX = p.x;
-    p.drawY = p.y - raise;
+    p.drawX = p.x + p.pullX;
+    p.drawY = p.y - raise + p.pullY;
     p.drawScale = scale * p.grip.x * (1 + 0.06 * p.over.x);
     p.alpha = alpha;
     p.ground = ground;
@@ -528,15 +685,15 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
     writeStyle(el, 'opacity', alpha.toFixed(3));
     writeStyle(el, 'visibility', hidden ? 'hidden' : 'visible');
     if (el.dataset.state !== p.state) el.dataset.state = p.state;
-    const labelStretch = Math.max(d.labelStretch, 0) * p.jelly.x;
+    const labelStretch = Math.max(d.labelStretch, 0) * p.stretch;
     if (p.label) {
       const deg = (p.angle * 180) / Math.PI;
       writeStyle(
         p.label,
         'transform',
-        Math.abs(labelStretch) < 0.002
+        labelStretch < 0.002
           ? ''
-          : `rotate(${deg.toFixed(1)}deg) scale(${(1 + labelStretch).toFixed(4)}, ${(1 / Math.sqrt(1 + labelStretch)).toFixed(4)}) rotate(${(-deg).toFixed(1)}deg)`,
+          : `rotate(${deg.toFixed(1)}deg) scale(${(1 + labelStretch).toFixed(4)}, ${(1 / (1 + labelStretch)).toFixed(4)}) rotate(${(-deg).toFixed(1)}deg)`,
       );
     }
   });
@@ -573,7 +730,7 @@ export function attachPills(container: HTMLElement) {
       p.dropOver = false;
       p.skipClick = true;
       cursor().setGrip(null);
-      if (drop && (overFlask(x, y) || overFlask(p.tx, p.ty))) startAbsorb(p);
+      if (drop && (overFlask(x, y) || overFlask(p.tx, p.ty) || p.touching)) startAbsorb(p);
       else {
         // Elle reste là où on l'a lâchée (le ressort finit le trajet, la gelée rebondit)
         p.state = 'slot';

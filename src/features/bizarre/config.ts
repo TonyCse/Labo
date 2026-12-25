@@ -717,6 +717,37 @@ export const BZ_TUNING = {
     /** Lâchées en chevauchement : écart gardé entre deux pastilles (px), vitesse de la répulsion (1/s). */
     repelGap: 24,
     repel: 7,
+    /**
+     * Contact entre deux gouttes (à moins de `fuse`, avant et pendant la fusion, ressort de la gelée) :
+     * elles s'étirent l'une vers l'autre, puis s'écrasent l'une contre l'autre (parts, surface conservée).
+     */
+    contactStretch: 0.14,
+    contactSquash: 0.16,
+    /**
+     * Mélange des couleurs au contact (demandé) : la couleur de chacune coule dans l'autre et s'y marbre ;
+     * montée et retour (s), étalement des teintes dans le pont et les corps (×), teinte avivée (×, de
+     * `tint` à `tint` × (1 + `mixBoost`)), marbrure (part de `fuse`, taille en rayons). Séparées, chacune
+     * garde un temps des traînées de l'autre.
+     */
+    mixIn: 0.35,
+    mixOut: 2.4,
+    mixSpread: 2.5,
+    mixBoost: 3.5,
+    marble: 0.6,
+    marbleScale: 0.9,
+    /**
+     * Contact de la fiole, tant qu'on la tient (demandé) : fusion avec la silhouette de la fiole (px :
+     * pont de verre jusqu'à la paroi, dehors seulement), étirée vers elle en approchant, écrasée contre
+     * elle, attirée (part du rayon). Lâchée en contact : versée. Silhouette : col et lèvre en part du
+     * rayon du ballon (relevés sur la capture : col de rayon 0,2, lèvre de 0,31 en travers, 0,12 de haut).
+     */
+    flaskFuse: 46,
+    flaskStretch: 0.24,
+    flaskSquash: 0.22,
+    flaskPull: 0.12,
+    flaskNeck: 0.2,
+    flaskLip: 0.31,
+    flaskLipDepth: 0.12,
     /** Vue de débogage (D en ?debug) : 0 rendu, 1 distance, 2 normales, 3 déplacement, 4 hauteur et ombre. */
     debugView: 0,
   },

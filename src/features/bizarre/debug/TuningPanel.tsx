@@ -94,6 +94,15 @@ const UNIT_KEYS = new Set([
   'labelStretch',
   'fresnel',
   'blur',
+  'contactStretch',
+  'contactSquash',
+  'marble',
+  'flaskStretch',
+  'flaskSquash',
+  'flaskPull',
+  'flaskNeck',
+  'flaskLip',
+  'flaskLipDepth',
 ]);
 
 /** Bornes explicites (réglages signés ou dont la valeur par défaut ne dit pas l'étendue). */
@@ -121,6 +130,12 @@ const RANGES: Record<string, [number, number]> = {
   dispersion: [0, 0.3],
   ior: [1, 2.4],
   press: [0.9, 1.4],
+  mixIn: [0.02, 2],
+  mixOut: [0.1, 8],
+  mixSpread: [0, 8],
+  mixBoost: [0, 8],
+  marbleScale: [0.1, 2],
+  flaskFuse: [0, 140],
 };
 
 function buildSchema<S extends Section>(section: S): DynamicSchema {

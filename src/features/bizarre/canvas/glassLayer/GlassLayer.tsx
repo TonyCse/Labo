@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { BZ_QUALITY } from '../../config';
+import { flaskShape } from '../../flask/silhouette';
 import { clearGlassShapes, GLASS_MAX, glassBounds, glassLayer, SHAPE_TEXELS } from '../../glassLayer';
 import { writePillShapes } from '../../pillGlass';
 import { useBizarre } from '../../store';
@@ -43,7 +44,8 @@ function packShape(data: Float32Array, i: number) {
   put(s.contact[0], s.contact[1], s.contact[2], s.contactAmount);
   put(s.caustic[0], s.caustic[1], s.caustic[2], s.causticAmount);
   put(s.glowX, s.glowY, s.glowW, s.glowH);
-  put(s.shadowOffset, 0, 0, 0);
+  put(s.shadowOffset, s.flask, s.mix, s.seed);
+  put(s.mixColor[0], s.mixColor[1], s.mixColor[2], 0);
 }
 
 export function GlassLayer() {
@@ -87,6 +89,17 @@ export function GlassLayer() {
         uHoverRim: { value: 0 },
         uOutline: { value: 0 },
         uOutlineSpread: { value: 2 },
+        uTime: { value: 0 },
+        uMixSpread: { value: 0 },
+        uMixBoost: { value: 0 },
+        uMarble: { value: 0 },
+        uMarbleScale: { value: 0.55 },
+        uFlaskOn: { value: 0 },
+        uFlaskBall: { value: new THREE.Vector3() },
+        uFlaskNeck: { value: new THREE.Vector4() },
+        uFlaskLip: { value: new THREE.Vector4() },
+        uFlaskRadii: { value: new THREE.Vector3() },
+        uFlaskFuse: { value: 46 },
         uHaloSpread: { value: 18 },
         uBandWidth: { value: 1.6 },
         uFocusGap: { value: 5 },
@@ -198,6 +211,19 @@ export function GlassLayer() {
     u.uHoverRim.value = d.hoverRim;
     u.uOutline.value = d.outline;
     u.uOutlineSpread.value = Math.max(d.outlineSpread, 0.1);
+    u.uTime.value = glassLayer.time;
+    u.uMixSpread.value = Math.max(d.mixSpread, 0);
+    u.uMixBoost.value = Math.max(d.mixBoost, 0);
+    u.uMarble.value = Math.max(d.marble, 0);
+    u.uMarbleScale.value = Math.max(d.marbleScale, 0.05);
+    // Silhouette de la fiole (fusion de la goutte qu'on tient)
+    const f = flaskShape;
+    u.uFlaskOn.value = f.on ? 1 : 0;
+    (u.uFlaskBall.value as THREE.Vector3).set(f.x, f.y, f.r);
+    (u.uFlaskNeck.value as THREE.Vector4).set(f.neckAx, f.neckAy, f.neckBx, f.neckBy);
+    (u.uFlaskLip.value as THREE.Vector4).set(f.lipAx, f.lipAy, f.lipBx, f.lipBy);
+    (u.uFlaskRadii.value as THREE.Vector3).set(f.neckR, f.lipR, Math.max(f.join, 1));
+    u.uFlaskFuse.value = Math.max(d.flaskFuse, 1);
     u.uHaloSpread.value = r.haloSpread;
     u.uBandWidth.value = r.bandWidth;
     u.uFocusGap.value = tuning.button.focusGap;
