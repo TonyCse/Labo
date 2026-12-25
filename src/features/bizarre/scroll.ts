@@ -20,7 +20,7 @@ import {
 import { isPillBench } from './params';
 import { pillRuntime, stepPills } from './pills';
 import { stepPop } from './balloon/pop';
-import { exitShape, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
+import { BALLOON_WALK, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -278,10 +278,10 @@ export function stepScroll(timestamp: number) {
   write(dom.pressureLine, 'opacity', alert.toFixed(3));
   write(dom.pressureLine, 'transform', `translate3d(0, ${(alertRise * m.captionRise).toFixed(2)}px, 0)`);
   // Liste des mots du tunnel (mouvement réduit, sans WebGL ; lecteurs d'écran) : remplace le mot
-  // (sans WebGL, elle reste : pas de ballon ; sinon elle part avec le blanc du col)
+  // (sans WebGL, elle reste : pas de ballon ; sinon elle part au relais vers le ballon)
   const drawn = !document.documentElement.hasAttribute('data-bz-nogl');
-  const exitWhite = exitShape(portalRuntime.exit, portal).white;
-  const list = smoothstep(0.55, 1, portalRuntime.zoom) * (!drawn ? 1 : portalRuntime.paper ? 0 : 1 - smoothstep(0, 0.6, exitWhite));
+  const handoff = portalRuntime.handoff;
+  const list = smoothstep(0.55, 1, portalRuntime.zoom) * (!drawn ? 1 : portalRuntime.paper ? 0 : 1 - smoothstep(0, 0.6, handoff));
   const reveal = (1 - shape.core) * (1 - list);
   write(dom.finalTitle, 'opacity', reveal.toFixed(3));
   write(dom.finalTitle, 'visibility', reveal <= 0 ? 'hidden' : 'visible');
@@ -292,9 +292,10 @@ export function stepScroll(timestamp: number) {
   write(dom.finalLine, 'transform', `translate3d(0, ${captionRise.toFixed(2)}px, 0)`);
   write(dom.finalLine, 'visibility', caption <= 0 ? 'hidden' : '');
 
-  // Tunnel (dessiné : pas sans WebGL) : en-tête et curseur en clair, jusqu'au blanc du col du ballon
-  // (le papier revient) ; liste des mots en fondu
-  const dark = ps.night && exitWhite < 0.3 && !portalRuntime.paper && drawn;
+  // Tunnel (dessiné : pas sans WebGL) : en-tête et curseur en clair, jusqu'à ce que la caméra sorte du col
+  // (dedans, la galaxie est sombre ; mouvement réduit : à mi-relais) ; liste des mots en fondu
+  const inside = state.reducedMotion ? handoff < 0.5 : portalRuntime.walk < BALLOON_WALK.out;
+  const dark = ps.night && inside && drawn;
   if (dark !== night) {
     night = dark;
     document.documentElement.toggleAttribute('data-bz-night', night);

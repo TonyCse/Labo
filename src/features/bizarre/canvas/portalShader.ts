@@ -31,6 +31,7 @@ uniform float uCircle;
 uniform float uOpen;
 uniform float uCover;
 uniform float uFade;
+uniform float uAlpha;
 uniform float uRagged;
 uniform float uRim;
 uniform float uShade;
@@ -133,5 +134,5 @@ void main() {
   float burn = uRim * 0.4 * exp(-pow((depth - front) / (dw * 7.0 + 0.04), 2.0)) * (1.0 - opened) * zone;
   burn *= clamp(edge / ew + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.0, uOpen)) * (1.0 - uFade);
   o = vec4(toSrgb(uInkLinear), 1.0) * burn * (1.0 - a) + o;
-  gl_FragColor = o;
+  gl_FragColor = o * uAlpha;
 }`;

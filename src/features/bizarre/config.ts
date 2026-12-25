@@ -948,12 +948,13 @@ export const BZ_TUNING = {
     /**
      * Sortie (2026-12-25, demandé : « on était dans le ballon ») : `exitSpan` écrans où les parois du tunnel
      * deviennent une membrane de latex rose, les anneaux des stries et la lumière du bout le col du ballon,
-     * vers lequel la caméra se rue jusqu'à le franchir (blanc) ; `turnSpan` : dehors, elle se retourne et
-     * recule du col jusqu'au ballon entier (le col se referme en nœud en chemin) ; `inflateSpan` : il gonfle ;
+     * vers lequel la caméra recule, puis se fond dans le ballon vu de dedans (sans éclair) ; `turnSpan` :
+     * elle franchit le col à reculons, en sort, recule jusqu'au ballon entier et tourne jusqu'à sa face (le
+     * col se referme en nœud en chemin) ; `inflateSpan` : il gonfle ;
      * `popSpan` : gonflé au maximum, une aiguille tombe et le crève (`balloon/pop.ts`), jusqu'au bas de la page.
      */
     exitSpan: 2.4,
-    turnSpan: 2,
+    turnSpan: 2.4,
     inflateSpan: 2.4,
     popSpan: 0.8,
     /**
@@ -970,7 +971,14 @@ export const BZ_TUNING = {
     pivotTo: 0.5,
     roseTo: 0.28,
     membraneFrom: 0.62,
-    membraneTo: 0.94,
+    membraneTo: 0.9,
+    /**
+     * Relais (2026-12-25, demandé : « pas besoin d'effet de flash blanc, on sort du cul du ballon, rends
+     * l'expérience smooth et bien liée ») : de `handFrom` de `exitSpan` à sa fin, le tunnel se fond dans le
+     * ballon vu de dedans (caméra du ballon dans le corps, le regard vers son pôle), qui recule ensuite à
+     * travers le col pendant `turnSpan`, sans coupure.
+     */
+    handFrom: 0.82,
   },
   tunnel: {
     /**
@@ -1082,16 +1090,18 @@ export const BZ_TUNING = {
      * nœud et au pôle, lumière de la fenêtre diffusée par la paroi du fond (`glow`, `glowSpot`), fond flouté
      * au travers (`blur` px), ombre douce sur le fond avec la tache rose de la lumière passée au travers
      * (`shadow`, `shadowTint`, `caustic`). Col refermé (demandé : « pour montrer que c'est un ballon qui se
-     * gonfle ») de `closeFrom` à `closeTo` du recul : pincé en tige en tournant (`twist` rad), la lèvre roulée
-     * devient le petit anneau au bout de la queue, le nœud renflé et sa bande sortent (refait le 2026-12-25) ;
-     * puis la ficelle (`string`, balancement `sway`) se déroule.
+     * gonfle ») de `closeFrom` à `closeTo` de la marche de la caméra (`portal.ts`, `BALLOON_WALK`), d'après
+     * une photo de nœud (2026-12-25) : le bas du ballon s'effile en plis en étoile, le col s'incline vers
+     * l'objectif en se tordant (`twist` rad), son bout devient un entonnoir translucide, la lèvre roulée un
+     * grand anneau, le tonneau enroulé sort ; puis la ficelle (`string`, balancement `sway`) se déroule.
      * Éclatement (`balloon/pop.ts`, demandé : « une aiguille tombe d'en haut sur le ballon pour l'éclater ») :
-     * en temps de scène (τ) : attente `popDelay`, chute de l'aiguille `needleFall` (inclinée de `needleTilt`°),
-     * latex enfoncé `dimple` (profondeur `dimpleDepth`), déchirure du pôle au nœud en `tear` ; ralenti
-     * (`slow` × la vitesse pendant `slowHold` s réelles, retour en `slowRamp` s) ; `shreds` lambeaux
-     * (× qualité, vitesse `shredSpeed` : peu, grands, froissés, refaits le 2026-12-25 : « trop
-     * confettis »), pesanteur `gravity` ; `popDuration` s réelles en tout, rejouées
-     * `popRewind` fois plus vite à rebours.
+     * en temps de scène (τ) : attente `popDelay`, chute de l'aiguille fine `needleFall` (inclinée de
+     * `needleTilt`°, refaite le 2026-12-25 : « l'aiguille qui tombe est lourde »), latex à peine enfoncé
+     * `dimple` (profondeur `dimpleDepth`), déchirure du pôle au nœud en `tear` ; ralenti (`slow` × la vitesse
+     * pendant `slowHold` s réelles, retour en `slowRamp` s) ; le latex se retracte en trois grands lambeaux
+     * froissés (d'après une photo, 2026-12-25 : les deux moitiés du haut projetées à `ragSpeed`, le bas
+     * ramassé contre le nœud), pesanteur `gravity` ; `popDuration` s réelles en tout, rejouées `popRewind`
+     * fois plus vite à rebours.
      */
     membrane: '#e0628c',
     neckOpen: 0.42,
@@ -1117,22 +1127,21 @@ export const BZ_TUNING = {
     shadow: 0.2,
     shadowTint: '#b98ea2',
     caustic: 0.55,
-    closeFrom: 0.24,
-    closeTo: 0.56,
+    closeFrom: 0.36,
+    closeTo: 0.64,
     twist: 2.2,
     string: '#f1dbe4',
     sway: 1,
-    popDelay: 0.35,
-    needleFall: 0.75,
+    popDelay: 0.25,
+    needleFall: 0.42,
     needleTilt: 9,
-    dimple: 0.22,
-    dimpleDepth: 0.12,
+    dimple: 0.1,
+    dimpleDepth: 0.05,
     tear: 0.075,
     slow: 0.14,
     slowHold: 0.75,
     slowRamp: 0.9,
-    shreds: 10,
-    shredSpeed: 2.2,
+    ragSpeed: 2.4,
     gravity: 9,
     popDuration: 4.4,
     popRewind: 3,

@@ -4,11 +4,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // Ballon de la fin (sans React) : profil de révolution d'un ballon de baudruche (rayon 1 à l'équateur,
 // pôle en haut), col ouvert (on en sort) fermé par une lèvre roulée (tore). Gonflement dans le vertex
 // shader : le corps grandit autour du haut du col (`BALLOON_NECK`), col et lèvre ne bougent pas. Le col se
-// referme ensuite en vrai nœud (2026-12-25, demandé : « le nœud est horrible », puis « il doit être en haut
-// du cul, pas au milieu ») : le col pincé rentre dans le nœud, collé au bas du ballon qui s'effile jusqu'à
-// lui (vertex shader) ; la lèvre roulée se resserre en petit anneau au bout d'une queue courte
-// (`BALLOON_TAIL`) ; le nœud renflé et sa bande enroulée en biais sortent autour (`aPart` 2). Attribut `aPart` : 0 le corps et le
-// col, 1 la lèvre, 2 le nœud (latex épais). Aussi : la ficelle, l'aiguille qui le crève et les lambeaux.
+// referme ensuite en vrai nœud, d'après une photo de nœud de ballon (2026-12-25, demandé) : collé sous le
+// ballon qui s'effile jusqu'à lui (plis en étoile qui y convergent), un tonneau court de latex enroulé
+// (deux tours en biais), d'où sort le bout du col en entonnoir translucide jusqu'à la lèvre roulée, devenue un
+// grand anneau tourné vers l'objectif (vertex shader) ; le tonneau sort de son centre (`aPart` 2). Attribut
+// `aPart` : 0 le corps et le col, 1 la lèvre, 2 le tonneau du nœud (latex épais). Aussi : la ficelle et
+// l'aiguille qui le crève.
 
 /** Haut du col (y) : centre du gonflement. */
 export const BALLOON_NECK = -1.42;
@@ -16,25 +17,44 @@ export const BALLOON_NECK = -1.42;
 export const BALLOON_LIP = { radius: 0.1, y: -1.587, tube: 0.032 } as const;
 /** Pôle haut (y, gonflé). */
 export const BALLOON_TOP = 1;
-/** Nœud du col fermé (centre du renflement, y) : juste sous le bas du ballon (le col y est rentré). */
-export const BALLOON_KNOT = -1.462;
-/** Bas du ballon noué (dessous de l'anneau de la queue) : cadrage. */
-export const BALLOON_BOTTOM = BALLOON_KNOT - 0.1;
-/** Col fermé : bas du col (y) une fois rentré dans le nœud, effilement du bas du ballon (de, à : y). */
-export const BALLOON_TUCK = { neckFrom: -1.565, neckTo: -1.44, neckBottom: BALLOON_KNOT - 0.004, taperFrom: -1.47, taperTo: -1.3 } as const;
+/** Col : du bas (lèvre) au bas du ballon (y), où il rejoint le corps effilé ; effilement (de, à : y). */
+export const BALLOON_TUCK = { neckFrom: -1.565, neckTo: -1.44, taperFrom: -1.47, taperTo: -1.3 } as const;
 /** Centre du profil (y) : origine des angles de la déchirure (pôle = 0). */
 export const BALLOON_MID = -0.12;
+
+type V3 = [number, number, number];
+const norm = (v: V3): V3 => {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const along = (o: readonly number[], d: readonly number[], t: number): V3 => [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+const KNOT_AXIS = norm([0.15, -0.66, 0.74]);
+const KNOT_K1 = norm(cross(KNOT_AXIS, [1, 0, 0]));
+const KNOT_K2 = cross(KNOT_AXIS, KNOT_K1);
+
 /**
- * Queue du nœud : bout du col qui en sort, de biais vers le bas, terminé par la lèvre roulée resserrée en
- * petit anneau (centre, axe : sens de la queue, rayon et tube de l'anneau). Repère du ballon.
+ * Nœud du col fermé (repère du ballon) : base au bas du ballon effilé, axe vers le bas et vers l'objectif
+ * (`axis`, repère `k1`, `k2` : k1 × k2 = axe), tonneau enroulé (`barrel` de long, rayon `radius`), entonnoir
+ * jusqu'à l'anneau de la lèvre (centre à `ring` le long de l'axe, rayon `ringR`, tube `ringTube`), gorge de
+ * l'entonnoir au bout du tonneau (`throat`).
  */
-export const BALLOON_TAIL = {
-  from: [0.004, BALLOON_KNOT - 0.032, 0.007],
-  bend: [0.009, BALLOON_KNOT - 0.05, 0.017],
-  end: [0.013, BALLOON_KNOT - 0.064, 0.026],
-  radius: 0.019,
-  tube: 0.0088,
+export const BALLOON_KNOT = {
+  base: [0, BALLOON_TUCK.neckTo, 0] as V3,
+  axis: KNOT_AXIS,
+  k1: KNOT_K1,
+  k2: KNOT_K2,
+  barrel: 0.064,
+  radius: 0.026,
+  ring: 0.112,
+  ringR: 0.078,
+  ringTube: 0.017,
+  throat: 0.012,
 } as const;
+/** Centre du tonneau du nœud : la ficelle y est nouée, le reste du ballon s'y froisse en tombant. */
+export const BALLOON_KNOT_CENTER = along(BALLOON_KNOT.base, KNOT_AXIS, BALLOON_KNOT.barrel / 2);
+/** Bas du ballon noué (dessous de l'anneau de la lèvre) : cadrage. */
+export const BALLOON_BOTTOM = BALLOON_KNOT.base[1] + KNOT_AXIS[1] * BALLOON_KNOT.ring - (BALLOON_KNOT.ringR + BALLOON_KNOT.ringTube) * Math.hypot(KNOT_AXIS[0], KNOT_AXIS[2]);
 
 /** Profil (rayon, hauteur) du bas du col au pôle : sens montant, normales vers l'extérieur (LatheGeometry). */
 const PROFILE: [number, number][] = [
@@ -63,40 +83,72 @@ function part(geometry: THREE.BufferGeometry, value: number) {
   return geometry;
 }
 
-function lumpy(g: THREE.BufferGeometry, seed: number, amount: number) {
-  const pos = g.getAttribute('position');
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const n = v.clone().normalize();
-    const k =
-      1 +
-      amount *
-        (0.55 * Math.sin(3 * n.x + 2.1 * n.y + seed) * Math.cos(2.6 * n.z - 1.3 * n.y + seed * 0.7) +
-          0.3 * Math.sin(5 * n.y + 4 * n.x + seed * 1.9) +
-          0.15 * Math.sin(7 * n.z + 6 * n.x - seed));
-    pos.setXYZ(i, v.x * k, v.y * k, v.z * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Tube effilé le long d'une courbe (rayon `r0` au départ, `r1` au bout). */
-function taperedTube(curve: THREE.Curve<THREE.Vector3>, r0: number, r1: number, segments: number, radial: number) {
-  const g = new THREE.TubeGeometry(curve, segments, 1, radial, false);
-  const pos = g.getAttribute('position');
-  const c = new THREE.Vector3();
-  const v = new THREE.Vector3();
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    curve.getPointAt(t, c);
-    const r = r0 + (r1 - r0) * t;
-    for (let j = 0; j <= radial; j++) {
-      const index = i * (radial + 1) + j;
-      v.fromBufferAttribute(pos, index).sub(c).multiplyScalar(r).add(c);
-      pos.setXYZ(index, v.x, v.y, v.z);
+/**
+ * Tonneau du nœud (d'après la photo) : latex enroulé sur lui-même, court, deux tours en biais (bourrelets
+ * séparés par un creux), un peu aplati et bosselé ; il part du bas du ballon (élargi pour le couvrir) et se
+ * ferme au bout en dôme percé de la gorge de l'entonnoir. Le long de l'axe du nœud, normales par différences
+ * finies (pas de couture).
+ */
+function knotBarrel(rows = 44, cols = 56) {
+  const { base, axis, k1, k2, barrel: L, radius: R, throat } = BALLOON_KNOT;
+  const a0 = -0.024;
+  const a1 = L + 0.012;
+  const at = (a: number, phi: number, out: V3) => {
+    let r: number = R;
+    if (a < 0) r = R + 0.009 * (a / a0) ** 2;
+    if (a > L) {
+      const u = (a - L) / (a1 - L);
+      r = Math.max(throat, R * Math.sqrt(Math.max(0, 1 - u * u)));
+    }
+    const b1 = 0.014 + 0.005 * Math.sin(phi + 0.4);
+    const b2 = 0.038 - 0.006 * Math.sin(phi + 1.9);
+    const ridge = Math.exp(-(((a - b1) / 0.0064) ** 2)) + 0.85 * Math.exp(-(((a - b2) / 0.007) ** 2));
+    const groove = Math.exp(-(((a - (b1 + b2) / 2) / 0.0042) ** 2));
+    const lump = 0.0014 * Math.sin(3 * phi + a * 140) + 0.0009 * Math.sin(7 * phi - a * 90 + 1.3);
+    r += (0.0062 * ridge - 0.0022 * groove + lump) * (a > L ? 0.4 : 1);
+    const cx = Math.cos(phi) * 1.06 * r;
+    const cz = Math.sin(phi) * 0.94 * r;
+    for (let i = 0; i < 3; i++) out[i] = base[i] + axis[i] * a + k1[i] * cx + k2[i] * cz;
+    return out;
+  };
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array((rows + 1) * (cols + 1) * 3);
+  const nor = new Float32Array(pos.length);
+  const p: V3 = [0, 0, 0];
+  const pa: V3 = [0, 0, 0];
+  const pp: V3 = [0, 0, 0];
+  const e = 1e-4;
+  for (let i = 0; i <= rows; i++) {
+    const a = a0 + ((a1 - a0) * i) / rows;
+    for (let j = 0; j <= cols; j++) {
+      const phi = (Math.PI * 2 * j) / cols;
+      const k = (i * (cols + 1) + j) * 3;
+      at(a, phi, p);
+      at(a + e, phi, pa);
+      at(a, phi + e, pp);
+      const da: V3 = [pa[0] - p[0], pa[1] - p[1], pa[2] - p[2]];
+      const dp: V3 = [pp[0] - p[0], pp[1] - p[1], pp[2] - p[2]];
+      let n = norm(cross(dp, da));
+      const off: V3 = [p[0] - base[0] - axis[0] * a, p[1] - base[1] - axis[1] * a, p[2] - base[2] - axis[2] * a];
+      if (n[0] * off[0] + n[1] * off[1] + n[2] * off[2] < 0) n = [-n[0], -n[1], -n[2]];
+      pos.set(p, k);
+      nor.set(n, k);
     }
   }
+  const index: number[] = [];
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      const v0 = i * (cols + 1) + j;
+      const v1 = v0 + 1;
+      const v2 = v0 + cols + 1;
+      const v3 = v2 + 1;
+      index.push(v0, v1, v2, v1, v3, v2);
+    }
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((rows + 1) * (cols + 1) * 2), 2));
+  g.setIndex(index);
   return g;
 }
 
@@ -109,31 +161,11 @@ export function createBalloonGeometry(segments = 128, rows = 150) {
   lip.rotateX(Math.PI / 2);
   lip.translate(0, BALLOON_LIP.y, 0);
   part(lip, 1);
-  // Nœud : renflement aux bosses douces (le col enroulé sur lui-même), un peu aplati, collé sous le ballon ;
-  // bande du tour passée en biais ; queue courte jusqu'à l'anneau de la lèvre (posé par le shader) ; le
-  // shader les fait sortir du centre du nœud
-  const bulb = lumpy(new THREE.SphereGeometry(1, 48, 32), 1.7, 0.12);
-  bulb.scale(0.058, 0.04, 0.054);
-  bulb.translate(0, BALLOON_KNOT, 0);
-  // Tour du col : bourrelet à moitié noyé dans le renflement (un pli, pas un anneau posé dessus)
-  const wrap = new THREE.TorusGeometry(0.05, 0.017, 20, 72);
-  wrap.scale(1, 1, 0.92);
-  wrap.rotateX(Math.PI / 2 + 0.95);
-  wrap.rotateZ(0.35);
-  wrap.rotateY(0.6);
-  wrap.translate(0.002, BALLOON_KNOT + 0.002, 0);
-  const tailCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, BALLOON_KNOT - 0.006, 0),
-    new THREE.Vector3(...BALLOON_TAIL.from),
-    new THREE.Vector3(...BALLOON_TAIL.bend),
-    new THREE.Vector3(...BALLOON_TAIL.end),
-  ]);
-  const tail = taperedTube(tailCurve, 0.02, 0.0125, 24, 16);
-  const knot = [bulb, wrap, tail].map((g) => part(g, 2));
-  const merged = mergeGeometries([body, lip, ...knot]);
+  const knot = part(knotBarrel(), 2);
+  const merged = mergeGeometries([body, lip, knot]);
   body.dispose();
   lip.dispose();
-  knot.forEach((g) => g.dispose());
+  knot.dispose();
   if (!merged) throw new Error('balloon geometry');
   return merged;
 }
@@ -149,71 +181,32 @@ export function createStringGeometry(length = 3.6, rows = 120) {
   return g;
 }
 
-/** Aiguille à coudre : pointe à l'origine, chas en haut (découpé par le shader), longueur `NEEDLE.length`. */
-export const NEEDLE = { length: 1.15, radius: 0.019, eyeFrom: 1.02, eyeTo: 1.12, eyeHalf: 0.0085 } as const;
+/**
+ * Aiguille à coudre fine (2026-12-25, « l'aiguille qui tombe est lourde ») : pointe à l'origine, chas en haut
+ * (découpé par le shader), longueur `NEEDLE.length`.
+ */
+export const NEEDLE = { length: 0.5, radius: 0.0072, eyeFrom: 0.434, eyeTo: 0.484, eyeHalf: 0.0032 } as const;
 
 export function createNeedleGeometry() {
   const L = NEEDLE.length;
   const r = NEEDLE.radius;
   const profile: [number, number][] = [
     [0, 0],
-    [0.002, 0.006],
-    [0.0065, 0.035],
-    [0.013, 0.11],
-    [r, 0.25],
-    [r, L - 0.15],
-    [r * 1.12, L - 0.1],
-    [r * 1.18, L - 0.05],
-    [r * 1.05, L - 0.018],
-    [r * 0.7, L - 0.004],
+    [0.0008, 0.003],
+    [0.0028, 0.018],
+    [0.0055, 0.055],
+    [r, 0.12],
+    [r, L - 0.07],
+    [r * 1.15, L - 0.045],
+    [r * 1.2, L - 0.022],
+    [r * 1.05, L - 0.008],
+    [r * 0.7, L - 0.002],
     [0, L],
   ];
   return new THREE.LatheGeometry(
     profile.map(([x, y]) => new THREE.Vector2(x, y)),
-    28,
+    24,
   );
-}
-
-function rand(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * Lambeaux de l'éclatement (2026-12-25, refaits : « trop confettis ») : peu de morceaux, grands et
- * irréguliers, arrachés autour du point percé et le long des fentes ; feuille subdivisée (u, v dans
- * [-0.5, 0.5]) instanciée, contour déchiré dans le shader. Par lambeau : `aSpot` (azimut, angle depuis le
- * pôle, deux tirages), `aSize` (largeur, hauteur, froissé, enroulement), `aSpin` (axe de culbute, vitesse).
- * Tirage déterministe, surtout près du pôle.
- */
-export function createShredGeometry(count: number, maxAngle: number) {
-  const plane = new THREE.PlaneGeometry(1, 1, 14, 14);
-  const g = new THREE.InstancedBufferGeometry();
-  g.index = plane.index;
-  g.setAttribute('position', plane.getAttribute('position'));
-  const random = rand(20261226);
-  const spot = new Float32Array(count * 4);
-  const size = new Float32Array(count * 4);
-  const spin = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    const theta = 0.06 + Math.min(maxAngle - 0.06, 1.35) * Math.pow(random(), 1.25);
-    spot.set([((i + random() * 0.8) / count) * Math.PI * 2, theta, random(), random()], i * 4);
-    const big = Math.pow(random(), 0.8);
-    size.set([0.2 + 0.3 * big, 0.14 + 0.2 * big * (0.6 + 0.4 * random()), 0.5 + 0.5 * random(), 0.4 + 2.2 * random()], i * 4);
-    const ax = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize();
-    spin.set([ax.x, ax.y, ax.z, (random() < 0.5 ? -1 : 1) * (1 + 3 * random())], i * 4);
-  }
-  g.setAttribute('aSpot', new THREE.InstancedBufferAttribute(spot, 4));
-  g.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 4));
-  g.setAttribute('aSpin', new THREE.InstancedBufferAttribute(spin, 4));
-  g.instanceCount = count;
-  return g;
 }
 
 /**

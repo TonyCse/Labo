@@ -24,6 +24,7 @@ const UNIT_KEYS = new Set([
   'roseTo',
   'membraneFrom',
   'membraneTo',
+  'handFrom',
   'closeFrom',
   'closeTo',
   'slow',

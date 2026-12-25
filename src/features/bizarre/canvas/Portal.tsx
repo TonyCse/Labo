@@ -28,9 +28,8 @@ import { srgb } from './srgb';
 // s'avance pendant le zoom puis le défilement la mène dans le tunnel. Mouvement réduit : pas de zoom, le
 // trou s'ouvre puis le tunnel paraît en fondu, immobile. Sortie (`exitShape`) : la galaxie rosit (teinte de la
 // formule), la caméra pivote vers d'où elle vient (le chemin de l'aller), puis membrane de latex et recul vers
-// le col (la lumière du bout), plus exposée
-// à l'approche de l'éclair ; col franchi (`paper`), le tunnel n'est plus dessiné : le ballon (`Balloon.tsx`)
-// prend le relais sur le papier, vu du col (on en sort à reculons).
+// le col (la lumière du bout) ; au relais, le tunnel passe par-dessus le ballon vu de dedans (`Balloon.tsx`)
+// et s'y fond ; col franchi (`paper`), il n'est plus dessiné : la caméra du ballon recule à travers le col.
 
 const WHITE = new THREE.Color(1, 1, 1);
 
@@ -92,6 +91,7 @@ export function Portal() {
         uOpen: { value: 0 },
         uCover: { value: 0 },
         uFade: { value: 0 },
+        uAlpha: { value: 1 },
         uRagged: { value: 0.1 },
         uRim: { value: 1 },
         uShade: { value: 0.5 },
@@ -282,8 +282,10 @@ export function Portal() {
     u.uRim.value = p.rim;
     u.uShade.value = p.shade;
     u.uBloom.value = t.bloom;
-    // Le jour du col, à l'approche : surexposé, jusqu'au blanc
-    u.uExposure.value = t.exposure * (1 + 1.4 * ex.white);
+    u.uExposure.value = t.exposure;
+    // Relais : le tunnel, posé par-dessus le ballon vu de dedans, s'y fond (fondu enchaîné, sans éclair)
+    u.uAlpha.value = 1 - portalRuntime.handoff;
+    quad.renderOrder = portalRuntime.handoff > 0 ? 7.6 : 5.8;
     // Balance des blancs de l'accueil : température (bleu ↔ ambre), teinte (vert ↔ magenta), gains linéaires
     const warm = t.temperature * 0.12;
     const tint = t.tint * 0.08;

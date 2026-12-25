@@ -29,7 +29,20 @@ export const portalRuntime = {
   exit: 0,
   /** Col franchi : le papier est revenu, le ballon est dehors (le tunnel n'est plus dessiné). */
   paper: false,
+  /** Relais du tunnel au ballon vu de dedans (0 → 1, fondu enchaîné, `exitShape`). */
+  handoff: 0,
+  /** Marche de la caméra du ballon (0 → 1, `exitShape`) : dedans, le col, dehors, le tour. */
+  walk: 0,
 };
+
+/**
+ * Marche de la caméra du ballon (`walk` 0 → 1, `canvas/Balloon.tsx`) : elle part dans le ballon, `start`
+ * sous le centre visé (le regard vers le haut de la paroi, comme dans le tunnel retourné), recule le long de
+ * l'axe en distance logarithmique (1 - (1 - w / `reach`)^`ease` : elle part lancée, comme le recul du tunnel,
+ * et ralentit) jusqu'au cadrage final ; elle passe le col vers 0,2 et en sort vers `out` (l'en-tête repasse en
+ * sombre). Sans three : partagé avec le DOM.
+ */
+export const BALLOON_WALK = { start: 0.12, reach: 0.92, ease: 2.16, out: 0.25 } as const;
 
 /** Longueur de la sortie (écrans) : membrane et col, retournement, gonflement, éclatement. */
 export function exitScreens(p: Portal) {
@@ -66,6 +79,9 @@ export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal,
   r.exit = Math.max(0, r.progress - span - tunnel);
   r.cover = r.zoom >= 1;
   r.paper = r.exit >= Math.max(p.exitSpan, 0.1);
+  const ex = exitShape(r.exit, p);
+  r.handoff = ex.handoff;
+  r.walk = ex.walk;
 }
 
 /** Étapes du zoom (`zoom` 0 → 1), partagées par le canvas et le DOM. */
@@ -95,9 +111,9 @@ export function portalShape(zoom: number, p: Portal) {
  * Étapes de la sortie (`exit`, écrans après le tunnel), partagées par le canvas et le DOM : la galaxie
  * rosit (`rose`), pivot de la caméra vers d'où elle vient (2026-12-25, demandé : on sort « par le cul » du
  * ballon, en le voyant devant soi ; retournée, elle revoit le chemin de l'aller), recul vers le col,
- * membrane de latex en approchant (parois roses, anneaux en stries, lumière du bout devenue le col), éclair
- * du jour au passage de l'ouverture (bref : monte à la fin de `exitSpan`, retombe pendant que la caméra
- * sort du col), recul et tour de la caméra dehors, gonflement.
+ * membrane de latex en approchant (parois roses, anneaux en stries, lumière du bout devenue le col), relais
+ * vers le ballon vu de dedans (2026-12-26, demandé : plus d'éclair blanc, « on sort du cul du ballon »,
+ * fondu enchaîné sur le même latex et la même galaxie), recul à travers le col, tour dehors, gonflement.
  */
 export function exitShape(exit: number, p: Portal) {
   const e = Math.max(p.exitSpan, 0.1);
@@ -109,6 +125,7 @@ export function exitShape(exit: number, p: Portal) {
   const start = (from + to) / 2;
   const k = Math.min(1, Math.max(0, (exit / e - start) / Math.max(1 - start, 0.05)));
   const memFrom = Math.min(Math.max(p.membraneFrom, 0), 0.95);
+  const hand = Math.min(Math.max(p.handFrom, 0.3), 0.98);
   return {
     /** Galaxie teintée par la lumière qui passe le latex (rien n'est caché). */
     rose: smoothstep(0, e * Math.max(p.roseTo, 0.01), exit),
@@ -118,7 +135,13 @@ export function exitShape(exit: number, p: Portal) {
     pivot: smoothstep(e * from, e * to, exit),
     /** Recul vers le col (0 → 1), qui accélère. */
     rush: k * k * (2 - k),
-    white: out < 0 ? Math.pow(smoothstep(e * 0.8, e, exit), 1.8) * 0.92 : 0.92 * (1 - smoothstep(0, turn * 0.07, out)),
+    /**
+     * Relais (0 → 1, fin de `exitSpan`) : le tunnel se fond dans le ballon vu de dedans (même latex, même
+     * galaxie), sans éclair ; col franchi (`paper`), le tunnel n'est plus dessiné.
+     */
+    handoff: smoothstep(e * hand, e, exit),
+    /** Marche de la caméra du ballon (0 → 1) : de dedans (relais) à travers le col, puis le tour dehors. */
+    walk: Math.min(1, Math.max(0, (exit - e * hand) / (e * (1 - hand) + turn))),
     paper: out >= 0,
     turn: Math.min(1, Math.max(0, out / turn)),
     inflate: Math.min(1, Math.max(0, (out - turn) / Math.max(p.inflateSpan, 0.1))),
