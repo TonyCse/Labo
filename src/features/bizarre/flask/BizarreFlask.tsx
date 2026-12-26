@@ -21,7 +21,7 @@ import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
 import { buildFlaskGeometry, MODEL, neckY } from './geometry';
-import { FALLS, flaskMotion, stepFalls, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
+import { FALLS, flaskMotion, stepArrival, stepFalls, stepFlaskPose, stepSlosh, type MotionMode } from './motion';
 import { attachFlaskPointer, flaskPointer, updateFlaskContact } from './pointer';
 import { pressFlask } from './press';
 import { FLASK_BODY_FS, FLASK_SHELL_FS, FLASK_VS } from './shaders';
@@ -258,6 +258,9 @@ export function BizarreFlask() {
     flaskRuntime.visible = flaskRuntime.present && !gone;
     g.visible = visible && !gone;
 
+    // Arrivée : prête, la fiole tombe d'au-dessus de l'écran (bas du ballon hors du cadre) jusqu'à sa place
+    const above = (layout.flask.y + radiusPx * 1.25) / Math.max(radiusPx, 1);
+    stepArrival(dt, mode, flaskRuntime.present, above, gone || !visible, motion);
     // Pose animée : flottaison, contact du pointeur, secousse, pression de la fin
     updateFlaskContact();
     stepFlaskPose(dt, mode, visible && flaskPointer.contact, flaskPointer.u, motion, scrollRuntime.lift, burstRuntime.pressure, burst, burstRuntime.strain);

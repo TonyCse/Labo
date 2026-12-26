@@ -546,6 +546,26 @@ export const BZ_TUNING = {
     shakeSlosh: 0.12,
     burstTime: 1.8,
     burstBoost: 2.5,
+    /**
+     * Arrivée (2026-12-26, demandé : la fiole tombe d'en haut une fois prête, animation douce) : elle attend
+     * au-dessus de l'écran `arriveDelay` s (fondu du canvas, premières images au GPU), puis tombe au ralenti
+     * (`arriveGravity` rayons / s²), penchée de `arriveTilt` ° (rotation `arriveSpin` °/s en l'air) ; appui
+     * mou sous sa place (pulsation `arriveFloor` rad/s, restitution `arriveBounce`) ; posée, son ballon rond
+     * la fait osciller comme un culbuto (`arriveRock` Hz, amortissement `arriveRockDamping` en part du
+     * critique) en roulant (`arriveRoll` rayons par radian), redressée d'un coup au contact (`arriveKick`) ;
+     * part de l'accélération angulaire transmise au liquide (`arriveSlosh`).
+     */
+    arriveDelay: 0.3,
+    arriveGravity: 14,
+    arriveTilt: -14,
+    arriveSpin: 8,
+    arriveFloor: 60,
+    arriveBounce: 0.2,
+    arriveRock: 1.05,
+    arriveRockDamping: 0.18,
+    arriveRoll: 0.5,
+    arriveKick: 0.25,
+    arriveSlosh: 0.7,
   },
   manifesto: {
     /**

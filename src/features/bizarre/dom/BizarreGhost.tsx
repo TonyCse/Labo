@@ -10,8 +10,8 @@ import { useBizarre } from '../store';
  * l'arrivée de la scène, puis s'efface. Ni en mouvement réduit (règle de l'accueil), ni au gel (captures).
  */
 
-/** Délai après l'arrivée de la scène, durée d'affichage (ms). */
-const DELAY = 900;
+/** Délai après l'arrivée de la scène (la fiole tombe d'abord jusqu'à sa place), durée d'affichage (ms). */
+const DELAY = 2200;
 const HOLD = 2800;
 
 export function BizarreGhost() {
@@ -31,8 +31,8 @@ export function BizarreGhost() {
         if (reducedMotion || freeze || flaskRuntime.radius <= 0 || (focus && !focus.includes('fiole'))) return;
         // (x, y) : centre de la pastille, sur le ballon à droite, borné à l'écran
         const half = Math.max(el.offsetWidth, 140) / 2 + 12;
-        const x = Math.min(Math.max(flaskRuntime.x + flaskRuntime.radius * 0.45, half), window.innerWidth - half);
-        const y = flaskRuntime.y + flaskRuntime.radius * 0.15;
+        const x = Math.min(Math.max(flaskRuntime.restX + flaskRuntime.radius * 0.45, half), window.innerWidth - half);
+        const y = flaskRuntime.restY + flaskRuntime.radius * 0.15;
         el.style.translate = `calc(${x.toFixed(1)}px - 50%) ${(y - 22).toFixed(1)}px`;
         el.dataset.on = 'true';
         hide = window.setTimeout(() => (el.dataset.on = 'false'), HOLD);

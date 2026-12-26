@@ -50,6 +50,12 @@ export const flaskMotion = {
   trembling: 0,
   pulse: 0,
   swell: 0,
+  /**
+   * Arrivée (`stepArrival`) : `idle` (scène pas prête), `wait` (au-dessus de l'écran), `fall` (chute,
+   * rebonds, culbuto), `done`. Hauteur et vitesse (rayons, y vers le haut), inclinaison et sa vitesse (°),
+   * accélération angulaire (°/s²), roulement (rayons), premier contact passé.
+   */
+  arrive: { phase: 'idle' as 'idle' | 'wait' | 'fall' | 'done', age: 0, y: 0, v: 0, a: 0, av: 0, alpha: 0, x: 0, landed: false },
   /** Sorties : inclinaison ajoutée à la pose (°, sens horaire : le col plonge vers la droite), son
    *  accélération (rad/s²), décalage du centre du ballon (rayons, y vers le haut). */
   angle: 0,
@@ -91,6 +97,89 @@ export function hoverTarget(u: number, m: Motion) {
   // Au plus dès 85 % du rayon (le pointeur n'a pas à viser le bord exact)
   const e = Math.pow(Math.min(1, Math.abs(k) / 0.85), m.hoverCurve);
   return k < 0 ? e * m.hoverLeft : e * m.hoverRight;
+}
+
+/** La fiole n'a pas encore touché sa place (ni survol ni clic : elle tombe). */
+export function flaskArriving() {
+  const p = flaskMotion.arrive.phase;
+  return p === 'wait' || (p === 'fall' && !flaskMotion.arrive.landed);
+}
+
+function endArrival() {
+  const a = flaskMotion.arrive;
+  a.phase = 'done';
+  a.y = a.v = a.a = a.av = a.alpha = a.x = 0;
+}
+
+/**
+ * Arrivée : une fois la scène prête (`ready`), la fiole attend au-dessus de l'écran (`height` rayons au-
+ * dessus de sa place, recalculé à chaque image), puis tombe au ralenti, penchée, sans se redresser en l'air ;
+ * elle touche sa place sur un appui mou (ressort et amortisseur raides : un rebond net sans choc d'une
+ * image), rebondit de moins en moins, et son ballon rond la fait osciller en roulant comme un culbuto ;
+ * l'accélération angulaire fait ballotter le liquide. Gel, mouvement réduit, scène déjà éclatée : posée
+ * d'emblée. Écrit `flaskMotion.arrive`, ajouté à la pose par `stepFlaskPose`.
+ */
+export function stepArrival(dt: number, mode: MotionMode, ready: boolean, height: number, skip: boolean, m: Motion) {
+  const a = flaskMotion.arrive;
+  if (a.phase === 'done') return;
+  if (mode !== 'full' || skip) {
+    endArrival();
+    return;
+  }
+  if (a.phase === 'idle' || a.phase === 'wait') {
+    a.y = height;
+    a.v = 0;
+    a.a = m.arriveTilt;
+    a.av = a.alpha = a.x = 0;
+    if (a.phase === 'idle') {
+      if (ready) {
+        a.phase = 'wait';
+        a.age = 0;
+      }
+      return;
+    }
+    a.age += dt;
+    if (a.age < m.arriveDelay) return;
+    a.phase = 'fall';
+    a.av = m.arriveSpin;
+    return;
+  }
+
+  // Chute : pesanteur, appui mou sous la place (restitution `arriveBounce` : amortissement tiré de la
+  // décroissance d'une demi-oscillation), culbuto une fois posée
+  const w = Math.max(m.arriveFloor, 1);
+  const lnE = Math.log(Math.min(Math.max(m.arriveBounce, 0.02), 0.95));
+  const zeta = -lnE / Math.sqrt(Math.PI * Math.PI + lnE * lnE);
+  const wr = 2 * Math.PI * m.arriveRock;
+  const steps = Math.max(1, Math.ceil(dt * 240));
+  const h = dt / steps;
+  let alpha = 0;
+  for (let i = 0; i < steps; i++) {
+    let acc = -m.arriveGravity;
+    let spin = 0;
+    if (a.y < 0) {
+      // Appui (jamais collant : la fiole quitte le sol librement)
+      const push = Math.max(0, -w * w * a.y - 2 * zeta * w * a.v);
+      acc += push;
+      if (!a.landed) {
+        a.landed = true;
+        // Premier contact : gerbe de bulles (le liquide est secoué)
+        flaskMotion.burstAge = 0;
+      }
+      // Coup de redressement : le centre de gravité (le liquide) est sous le centre du ballon
+      spin = -a.a * m.arriveKick * push;
+    }
+    if (a.landed) spin += -wr * wr * a.a - 2 * m.arriveRockDamping * wr * a.av;
+    a.v += acc * h;
+    a.y += a.v * h;
+    a.av += spin * h;
+    a.a += a.av * h;
+    alpha = spin;
+  }
+  a.alpha = alpha;
+  // Le ballon roule sur sa place (sens horaire : vers la droite)
+  a.x = a.a * DEG * m.arriveRoll;
+  if (a.landed && Math.abs(a.y) < 0.006 && Math.abs(a.v) < 0.05 && Math.abs(a.a) < 0.15 && Math.abs(a.av) < 0.6) endArrival();
 }
 
 /**
@@ -174,13 +263,15 @@ export function stepFlaskPose(dt: number, mode: MotionMode, contact: boolean, u:
     }
   }
 
-  f.angle = sway + f.hover.x + shake + tremble;
+  // Arrivée (chute, rebonds, culbuto : `stepArrival`), ajoutée à tout le reste
+  const arrive = f.arrive;
+  f.angle = sway + f.hover.x + shake + tremble + arrive.a;
   // Secousse rapide : le liquide n'en suit qu'une part (la sphère tourne sans le pousser)
-  f.alpha = (hoverAlpha + m.shakeSlosh * shakeAlpha) * DEG;
+  f.alpha = (hoverAlpha + m.shakeSlosh * shakeAlpha + m.arriveSlosh * arrive.alpha) * DEG;
   // Rotation autour d'un pivot sous le centre du ballon : le centre suit l'arc
   const delta = f.angle * DEG;
-  f.dx = drift + m.pivot * Math.sin(delta) + shiftX;
-  f.dy = bob + m.pivot * (Math.cos(delta) - 1) + f.lift.x + shiftY;
+  f.dx = drift + m.pivot * Math.sin(delta) + shiftX + arrive.x;
+  f.dy = bob + m.pivot * (Math.cos(delta) - 1) + f.lift.x + shiftY + arrive.y;
 }
 
 /**

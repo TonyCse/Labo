@@ -210,6 +210,8 @@ export interface TunnelFrame {
   skin: number;
   light: boolean;
   pose: TunnelPose | null;
+  /** Anneaux effacés (0 → 1) : au bout du tunnel, avant le demi-tour (2026-12-26, demandé). */
+  ringsGone: number;
   /** Champ vertical (degrés) : élargi pour que la galaxie vue dans le ballon rétrécisse avec lui ; sinon celui de la scène. */
   fov?: number;
 }
@@ -321,6 +323,7 @@ export class TunnelWorld {
           uArcStep: { value: 0.95 },
           uArcSpeed: { value: 0.05 },
           uDepth: { value: 64 },
+          uGone: { value: 0 },
         },
         // Rubans construits face à la caméra : leur sens de parcours dépend du regard ; cachés par les objets
         { side: THREE.DoubleSide, depthTest: true, ...PREMULTIPLIED },
@@ -446,6 +449,8 @@ export class TunnelWorld {
     r.uArcStep.value = t.arcStep;
     r.uArcSpeed.value = f.still ? 0 : t.arcSpeed;
     r.uDepth.value = t.depth;
+    r.uGone.value = f.ringsGone;
+    this.rings.visible = f.ringsGone < 0.999;
 
     const d = this.dust.material.uniforms;
     const streak = f.still ? 0 : Math.min(v.speed * t.dustExposure, 3.5);

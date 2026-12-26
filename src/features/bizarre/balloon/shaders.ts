@@ -621,8 +621,11 @@ void main() {
   // Col (ouvert ou ferme en entonnoir) : hors de la sphere du ballon, meme latex que le reste (2026-12-25,
   // demande : la peau interieure du noeud qui se ferme n'avait pas la couleur du ballon)
   float neckZone = (1.0 - step(NECK_TO, vLocal.y)) * (1.0 - knot);
+  // Col et entonnoir : l'epaisseur du corps (2026-12-26, demande : la peau interieure du noeud n'avait toujours
+  // pas la texture du reste ; epais, le latex y saturait en rose lisse), raccordee en douceur au bout du ballon
+  float nz = (1.0 - smoothstep(NECK_TO - 0.03, NECK_TO + 0.03, vLocal.y)) * (1.0 - knot);
   // (vu de dedans, le pole plus epais faisait une tache rouge au milieu de la vue)
-  float th = uThick * (1.0 + 1.6 * neck * neck + 2.2 * tip * tip + 1.3 * cap * mix(0.2, 1.0, outside) + 2.5 * roll) * (1.0 + mottle) * mix(1.0, 3.4, knot);
+  float th = uThick * (1.0 + (1.6 * neck * neck + 2.2 * tip * tip) * (1.0 - nz) + 1.3 * cap * mix(0.2, 1.0, outside) + 2.5 * roll) * (1.0 + mottle) * mix(1.0, 3.4, knot);
   vec3 sigma = -log(max(uTransmit, vec3(1e-3)));
   vec3 Tw = exp(-sigma * th / max(c, 0.4));
   float F = 0.045 + 0.955 * uSheen * pow(1.0 - c, 5.0);
@@ -696,6 +699,12 @@ void main() {
       space = mix(space, vec4(real * ar, ar), uGalaxyOn);
     }
   }
+  // Col et entonnoir du noeud (hors de la sphere, vus de dehors ou par l'ouverture) : la meme vraie galaxie que
+  // le corps, lue a l'ecran, dense comme lui (2026-12-26, demande)
+  if (uGalaxyOn > 0.001 && uNight > 0.001 && neckZone > 0.5 && rag < 0.05 && torn < 0.5) {
+    vec2 suvN = vClip.xy / vClip.w * 0.5 + 0.5;
+    space = mix(space, vec4(toLinear(texture2D(uGalaxy, suvN).rgb) * 0.9, 0.9), uGalaxyOn);
+  }
   // Vraie galaxie : sans le voile de la nuit (elle est deja la nuit du tunnel, rosie), moins teintee par la paroi
   // (ses objets gardent leurs couleurs), le latex diffuse moins de rose par-dessus
   float nightK = mix(uNight, 1.0, uGalaxyOn);
@@ -736,7 +745,9 @@ void main() {
   // du corps du ballon (epaisseur du corps, deux parois, assombri par la nuit comme lui), pas le magenta du latex
   // epais du col (2026-12-25, demande : la peau interieure du noeud qui se ferme n'avait pas sa couleur)
   vec3 TwB = exp(-sigma * uThick * (1.0 + mottle) / max(c, 0.4));
-  within = mix(within, paper * TwB * TwB * mix(1.0, 0.62, uNight) + body * 0.6 + F * spec * 0.5, neckZone * (1.0 - outside));
+  // (la vraie galaxie aussi, comme le corps)
+  vec3 neckIn = paper * TwB * TwB * mix(1.0, 0.62, uNight) * (1.0 - space.a) + space.rgb * mix(TwB, vec3(1.0), 0.8) + body * 0.6 * (1.0 - 0.55 * space.a) + F * spec * 0.5;
+  within = mix(within, neckIn, neckZone * (1.0 - outside));
   col = mix(within, col, max(outside, knot));
 
   // Lambeau : latex retracte, bien plus epais (sature, presque opaque), une seule paroi, ses plis

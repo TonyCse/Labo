@@ -62,6 +62,7 @@ uniform vec3 uFormula;
 uniform float uLatex;
 uniform float uRose;
 uniform vec3 uMembrane;
+uniform float uGone;
 varying float vAngle;
 varying float vSide;
 varying float vDist;
@@ -107,7 +108,8 @@ void main() {
   // Pres de la camera (porte franchie) et au loin : fondu
   float fade = smoothstep(0.35, 2.2, vDist) * (1.0 - smoothstep(uDepth * 0.55, uDepth, vDist));
   // La membrane se referme : les anneaux s'y dissolvent
-  float keep = (1.0 - 0.35 * uRose) * (1.0 - smoothstep(0.0, 0.6, uLatex));
+  // Au bout du tunnel, avant le demi-tour, ils s'effacent tous (2026-12-26, demande : plus de cercles blancs)
+  float keep = (1.0 - 0.35 * uRose) * (1.0 - smoothstep(0.0, 0.6, uLatex)) * (1.0 - uGone);
   gl_FragColor = vec4(col * profile * lit * fade * keep, 0.0);
   #include <colorspace_fragment>
 }`;

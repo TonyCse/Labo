@@ -42,6 +42,8 @@ import { srgb } from './srgb';
 const WHITE = new THREE.Color(1, 1, 1);
 /** Voile de la membrane sur le ciel du tunnel (part du latex) : léger, la galaxie reste vue au travers. */
 const SKIN = 0.45;
+/** Anneaux effacés de `[0]` écran avant la fin du tunnel à `[1]` écran après (le demi-tour part à 0,19). */
+const RINGS_GONE = [0.75, 0.12] as const;
 
 /** Étalonnage de la galaxie (uniforms du portail), comme dans le trou du R. */
 function applyGrade(u: Record<string, THREE.IUniform>, t: TunnelTuning, W: number, H: number, time: number) {
@@ -407,6 +409,8 @@ export function Portal() {
         skin: ex.latex * SKIN * (1 - portalRuntime.handoff),
         light: true,
         pose: null,
+        // Plus de cercles blancs au bout du tunnel : effacés sur la fin du trajet, avant le demi-tour
+        ringsGone: smoothstep(portalRuntime.tunnel + portalRuntime.exit, span - RINGS_GONE[0], span + RINGS_GONE[1]),
       },
       t,
       space,
@@ -481,6 +485,7 @@ export function Portal() {
         skin: 0,
         light: false,
         pose: galaxyPose(t, paperWalk(p), mapped),
+        ringsGone: 1,
         fov: THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(CAMERA.fov) / 2) / fit.k)),
       },
       t,

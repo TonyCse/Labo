@@ -1,5 +1,6 @@
 import { useCursor } from '@/store/useCursor';
 import { flaskRuntime } from './flaskRuntime';
+import { flaskArriving } from './motion';
 
 // Pointeur sur la fiole (sans three) : lu sur `window` (le DOM passe par-dessus le canvas), testé
 // contre la silhouette de repos (ballon + capsule du col jusqu'à la lèvre), avec hystérésis : la fiole
@@ -28,7 +29,8 @@ export const flaskPointer = {
 /** Point (px) sur la silhouette de repos de la fiole (`grow` : marge, 0 à 1). */
 export function hitFlask(x: number, y: number, grow: number) {
   const { restX, restY, radius: r, lipX, lipY, visible } = flaskRuntime;
-  if (!visible || r <= 0) return false;
+  // Pas encore posée (elle tombe à l'arrivée) : ni survol ni clic
+  if (!visible || r <= 0 || flaskArriving()) return false;
   if (Math.hypot(x - restX, y - restY) < r * (1 + 0.1 * grow)) return true;
   const ax = lipX - restX;
   const ay = lipY - restY;

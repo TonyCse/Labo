@@ -529,8 +529,10 @@ void main() {
 
 /**
  * Engins : `aPart` 0 feuille d'or froissee, 1 cellules solaires (cadre argent), 2 metal, 3 peinture
- * blanche, 4 feux clignotants (rouge a gauche, vert a droite), 5 anneau habite (hublots allumes).
- * Derivees calculees hors des branches (elles dependent de `aPart`).
+ * blanche, 4 feux clignotants (rouge a gauche, vert a droite), 5 anneau habite (hublots allumes) ; vaisseau
+ * du demi-tour : 6 coque du module habite (panneaux, hublots), 7 radiateurs, 8 tuyeres vues dedans, 9
+ * composite sombre, 10 feux de navigation et eclats, 11 couverture matelassee des reservoirs. Derivees
+ * calculees hors des branches (elles dependent de `aPart`).
  */
 export const CRAFT_FS = /* glsl */ `
 varying vec3 vWorld;
@@ -551,6 +553,13 @@ void main() {
   // Couverture multicouche froissee : plis nets (valeur absolue du bruit) sur deux echelles
   float foil = (0.5 - abs(snoise(vObj * 26.0))) * 0.7 + (0.5 - abs(snoise(vObj * 71.0 + 3.0))) * 0.3;
   vec3 Nf = bumpNormal(N, vWorld, foil * 0.006);
+  // Couverture matelassee : coutures en losange, toile bombee entre elles (moyennee quand elle devient minuscule)
+  vec2 qd = vec2(vUv.x * 18.0 + vUv.y * 9.0, vUv.x * 18.0 - vUv.y * 9.0) * 0.7071;
+  vec2 qf = fract(qd) - 0.5;
+  vec2 qw = max(fwidth(qd), vec2(1e-4));
+  float quiltFade = 1.0 - smoothstep(0.15, 0.5, max(qw.x, qw.y));
+  float puff = (1.0 - 4.0 * qf.x * qf.x) * (1.0 - 4.0 * qf.y * qf.y);
+  vec3 Nq = bumpNormal(N, vWorld, puff * 0.004 * quiltFade);
   vec2 cells = vUv * vec2(12.0, 4.0);
   vec2 gd = abs(fract(cells - 0.5) - 0.5) / max(fwidth(cells), vec2(1e-4));
   // Cadre des cellules : filet d'un pixel, remplace par sa part moyenne quand les cellules deviennent minuscules
@@ -590,7 +599,7 @@ void main() {
     float blink = step(0.9, fract(uTime * 0.75 + vBlink + side));
     vec3 lamp = vObj.x < 0.0 ? vec3(1.0, 0.12, 0.08) : vec3(0.15, 1.0, 0.35);
     col = lamp * (0.25 + 9.0 * blink);
-  } else {
+  } else if (part < 5.5) {
     // Anneau habite : toile beta blanc casse en panneaux (joints sombres, teinte de chaque panneau, coulures),
     // assombrie pres des joints
     vec2 pan = vec2(vUv.x * 60.0, vUv.y * 6.0);
@@ -610,10 +619,95 @@ void main() {
     float lit = step(0.3, fract(sin(floor(slots) * 12.9898) * 43758.5453));
     float win = mix(step(0.25, slot) * step(slot, 0.75) * lit, 0.35, slotBlur) * strip;
     col = mix(col, vec3(1.0, 0.72, 0.38) * 2.2, win);
+  } else if (part < 6.5) {
+    // Coque du module habite : panneaux blancs (joints, teinte de chaque panneau, salissures), deux couronnes
+    // de hublots, un sur deux allume ; moyennes quand ils deviennent minuscules
+    vec2 pan = vec2(vUv.x * 24.0, vUv.y * 5.0);
+    vec2 pf = abs(fract(pan) - 0.5);
+    vec2 pw = max(fwidth(pan), vec2(1e-4));
+    float seam = 1.0 - clamp(min((0.5 - pf.x) / pw.x, (0.5 - pf.y) / pw.y) - 0.6, 0.0, 1.0);
+    float seamFade = 1.0 - smoothstep(0.15, 0.5, max(pw.x, pw.y));
+    float ptone = 0.9 + 0.1 * fract(sin(dot(floor(pan), vec2(12.9898, 78.233))) * 43758.5453);
+    float grime = 0.9 + 0.1 * snoise(vObj * vec3(3.0, 14.0, 14.0));
+    vec3 paint = vec3(0.74, 0.74, 0.72) * ptone * grime * (1.0 - 0.55 * seam * seamFade);
+    col = spaceShade(paint, N, V, vWorld, 0.0, 1.0) + uSunColor * spaceSpec(N, V, 40.0) * 0.1 + skyReflect(R) * 0.04;
+    float wx = vUv.x * 40.0;
+    float row = min(abs(vUv.y - 0.32), abs(vUv.y - 0.68));
+    float wRow = 1.0 - smoothstep(0.03, 0.05, row);
+    float wBlur = smoothstep(0.35, 0.9, fwidth(wx));
+    float lit = step(0.45, fract(sin(floor(wx) * 7.137 + step(0.5, vUv.y) * 3.1) * 43758.5453));
+    float win = mix(step(abs(fract(wx) - 0.5), 0.22), 0.44, wBlur) * wRow;
+    col = mix(col, mix(vec3(0.015, 0.02, 0.03), vec3(1.0, 0.78, 0.5) * 2.4, lit), win);
+  } else if (part < 7.5) {
+    // Radiateurs : panneaux gris ardoise a caloducs fins (le long du panneau), revetement satine, cadre clair
+    float ribs = vUv.x * 24.0;
+    float rw = max(fwidth(ribs), 1e-4);
+    float rib = mix(1.0 - clamp(abs(fract(ribs) - 0.5) / rw - 0.8, 0.0, 1.0), 0.18, smoothstep(0.25, 0.7, rw));
+    float mott = 0.9 + 0.1 * snoise(vObj * 7.0);
+    vec3 base = mix(vec3(0.05, 0.055, 0.06), vec3(0.13, 0.135, 0.14), rib) * mott;
+    vec2 edge = min(vUv, 1.0 - vUv) / max(fwidth(vUv), vec2(1e-4));
+    base = mix(base, vec3(0.35), (1.0 - clamp(min(edge.x, edge.y) - 1.0, 0.0, 1.0)) * 0.6);
+    float fres = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    col = spaceShade(base, N, V, vWorld, 0.0, 1.0) + skyReflect(R) * fres * 0.6 + uSunColor * (spaceSpec(N, V, 90.0) * 1.6 + spaceSpec(N, V, 14.0) * 0.06) + uEndColor * pow(max(dot(R, L2), 0.0), 40.0) * 0.5;
+  } else if (part < 8.5) {
+    // Tuyere vue dedans : paroi chauffee, plus vive vers le col (au fond), scintille un peu
+    float deep = smoothstep(-3.2, -2.88, vObj.x);
+    float flick = 0.94 + 0.06 * sin(uTime * 37.0 + vObj.y * 40.0);
+    col = mix(vec3(0.25, 0.32, 0.9), vec3(0.85, 0.92, 1.0), deep) * (1.5 + 5.0 * deep) * flick;
+  } else if (part < 9.5) {
+    // Composite sombre (reacteur) : presque noir, reflet large et terne
+    float fres = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    col = spaceShade(vec3(0.035), N, V, vWorld, 0.0, 1.0) + skyReflect(R) * fres * 0.5 + uSunColor * spaceSpec(N, V, 30.0) * 0.25;
+  } else if (part < 10.5) {
+    // Feux de navigation (rouge d'un cote, vert de l'autre, lents) ; eclats blancs doubles au bout des radiateurs
+    float strobe = step(1.0, abs(vObj.y));
+    float flash = step(0.95, fract(uTime * 0.6 + vBlink)) + step(0.95, fract(uTime * 0.6 + vBlink + 0.08));
+    vec3 nav = vObj.z < 0.0 ? vec3(1.0, 0.1, 0.06) : vec3(0.12, 1.0, 0.3);
+    float slow = 0.6 + 0.4 * step(0.5, fract(uTime * 0.25 + vBlink));
+    col = mix(nav * 3.0 * slow, vec3(1.0, 0.98, 0.95) * (0.3 + 14.0 * flash), strobe);
+  } else {
+    // Couverture des reservoirs : toile beta blanc casse matelassee, coutures sombres, legerement jaunie
+    float stitch = 1.0 - clamp(min((0.5 - abs(qf.x)) / qw.x, (0.5 - abs(qf.y)) / qw.y) - 0.5, 0.0, 1.0);
+    float tone = 0.93 + 0.07 * snoise(vObj * 6.0);
+    vec3 cloth = vec3(0.7, 0.69, 0.64) * tone * (1.0 - 0.45 * stitch * quiltFade) * mix(1.0, 0.9 + 0.1 * puff, quiltFade);
+    col = spaceShade(cloth, Nq, V, vWorld, 0.0, 1.0) + uSunColor * spaceSpec(Nq, V, 16.0) * 0.05;
   }
   float alpha = spaceFade(vWorld);
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(col, alpha);
+  #include <colorspace_fragment>
+}`;
+
+/** Panache des tuyeres du vaisseau : cones ouverts derriere elles (x local de -3,22 vers l'arriere). */
+export const PLUME_VS = /* glsl */ `
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying float vAlong;
+void main() {
+  vAlong = clamp((-3.22 - position.x) / 2.8, 0.0, 1.0);
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  vNormal = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+/**
+ * Jet de plasma tenu : coeur bleu blanc a la sortie, qui s'evase et s'eteint en bleu violet ; plus dense ou
+ * le regard le traverse (face au regard), additif.
+ */
+export const PLUME_FS = /* glsl */ `
+varying vec3 vWorld;
+varying vec3 vNormal;
+varying float vAlong;
+${SPACE_COMMON}
+void main() {
+  vec3 V = normalize(cameraPosition - vWorld);
+  float facing = abs(dot(normalize(vNormal), V));
+  float core = pow(facing, 4.0);
+  float fall = exp(-vAlong * 4.5) * smoothstep(0.0, 0.04, vAlong);
+  float flick = 0.92 + 0.08 * sin(uTime * 23.0 + vAlong * 9.0);
+  vec3 col = mix(vec3(0.62, 0.74, 1.0) * 1.1, vec3(0.28, 0.3, 1.0) * 0.25, smoothstep(0.0, 0.35, vAlong));
+  gl_FragColor = vec4(col * core * fall * flick * spaceFade(vWorld), 1.0);
   #include <colorspace_fragment>
 }`;
 

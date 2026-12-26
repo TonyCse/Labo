@@ -888,9 +888,11 @@ export function stepPills(dt: number, share: number, layout: HeroLayout, width: 
 
     // Fiole : tenue (et au début du versement), elle fusionne avec la silhouette qu'elle touche ; étirée
     // vers elle en approchant, écrasée contre elle, attirée un peu ; en contact, lâchée : versée
+    // Versée par le col (clic, clavier, versement automatique) : ni pont de verre ni paroi déformée, elle
+    // glisse dans l'ouverture comme une goutte (demandé)
     const absorbK = p.state === 'absorb' && absorbTime > 0 ? p.t / absorbTime : 1;
-    const absorbing = p.state === 'absorb' && (p.viaNeck || absorbK < 0.75);
-    const entering = p.state === 'melt' && !p.splashed;
+    const absorbing = p.state === 'absorb' && !p.viaNeck && absorbK < 0.75;
+    const entering = p.state === 'melt' && !p.splashed && !p.viaNeck;
     const flaskTarget = flaskShape.on && (p.state === 'drag' || absorbing || entering) ? 1 : 0;
     if (still) p.flaskFuse = flaskTarget;
     else p.flaskFuse += (flaskTarget - p.flaskFuse) * (1 - Math.exp(-dt / (flaskTarget > p.flaskFuse ? 0.08 : 0.3)));
@@ -1135,6 +1137,7 @@ export function attachPills(container: HTMLElement) {
         p.moved = true;
         p.pressed = false;
         p.state = 'drag';
+        p.viaNeck = false;
         p.tx = p.ptx = p.x;
         p.ty = p.pty = p.y;
         cursor().setGrip('ingredient');
