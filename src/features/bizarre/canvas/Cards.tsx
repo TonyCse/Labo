@@ -7,7 +7,7 @@ import { popRuntime, popTime, punctureTime } from '../balloon/pop';
 import { TEAR_MAX } from '../balloon/shaders';
 import { balloonView } from '../balloon/view';
 import { CastleRig, castleCards, KIND_FLAT } from '../cards/castle';
-import { CARD_CORNER, CARD_THICKNESS, drawAtlases, FLOAT_MAX, type CardAtlases } from '../cards/deck';
+import { CARD_CORNER, CARD_THICKNESS, drawAtlases, FLOAT_MAX, LETTER_CARDS, type CardAtlases } from '../cards/deck';
 import { createCardGeometry, createCardInstances, createShadowGeometry } from '../cards/geometry';
 import { CardRig, type CardPose } from '../cards/motion';
 import { CARD_FS, CARD_SHADOW_FS, CARD_SHADOW_VS, CARD_VS, CASTLE_FLOOR_FS, CASTLE_FLOOR_VS, CASTLE_TENTS, LETTERS } from '../cards/shaders';
@@ -18,6 +18,9 @@ import { Job, runIdle } from '../jobs';
 import { isPartVisible } from '../params';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
+
+/** Étages du château garantis (cartes comprises à toute qualité, portrait compris) : CONTACT tient à son pied. */
+const CASTLE_LEVELS = 4;
 
 // Cartes du contact (2026-12-25, demandé : « quand le ballon éclate voir des cartes de jeu (trèfle, cœur…)
 // qui volent et ensuite qui viennent se déposer sur l'écran avec le mot CONTACT, tandis que d'autres
@@ -98,7 +101,9 @@ export function Cards() {
   const shadows = useRef<THREE.Mesh>(null);
   const clock = useRef(0);
   const atlasScale = useRef(BZ_QUALITY[useBizarre.getState().quality].cardAtlas);
-  const floating = Math.min(BZ_QUALITY[quality].cards, FLOAT_MAX);
+  // Toujours de quoi bâtir `CASTLE_LEVELS` étages : CONTACT au pied du château (2026-12-26, demandé : en qualité
+  // moyenne, 18 figurantes, il manquait une carte ; 3 étages, base de 6 places, le dernier T posé plus haut)
+  const floating = Math.min(Math.max(BZ_QUALITY[quality].cards, castleCards(CASTLE_LEVELS) - LETTER_CARDS.length), FLOAT_MAX);
   const front = BZ_QUALITY[quality].cardsFront;
 
   // Matériaux (partagés quelle que soit la qualité)
@@ -491,11 +496,12 @@ export function Cards() {
     const w = rig.width;
     const h = rig.height;
 
-    // Château : étages selon les cartes (4 en qualité haute, 3 sinon et en portrait), places de l'image ;
-    // cadre du formulaire gardé pendant la saisie (clavier du téléphone)
+    // Château : `levels` étages (4 : la base de 4 tipis a 8 places pour les 7 lettres de CONTACT ; au plus 5, 4 en
+    // portrait), moins s'il manque des cartes ; places de l'image ; cadre du formulaire gardé pendant la saisie
+    // (clavier du téléphone)
     const k = castleRuntime;
     const portrait = rig.viewAspect <= 1.2;
-    let levels = Math.max(1, Math.min(Math.round(cs.levels), portrait ? 3 : 5));
+    let levels = Math.max(1, Math.min(Math.round(cs.levels), portrait ? CASTLE_LEVELS : 5));
     while (levels > 1 && castleCards(levels) > rig.count) levels--;
     const S = castleCards(levels);
     const typing = t.form !== null && document.activeElement !== null && t.form.contains(document.activeElement);

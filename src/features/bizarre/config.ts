@@ -1243,8 +1243,8 @@ export const BZ_TUNING = {
      * passe son seuil et vole `flight` s (temps réel, à rebours `rewind` fois plus vite en remontant), se pose
      * en vacillant sur son pied (`wobble`°, `settle` s) ; chaque carte posée fait frémir le château (`shiver`°),
      * le survol aussi. Tipis : cartes penchées de `lean`° de la verticale, écart `gap` (part de la hauteur de
-     * carte) entre deux tipis, `levels` étages au plus (selon les cartes : 4 en qualité haute, 3 sinon et en
-     * portrait). Vue : plongée `pitch`°, lacet de `yawFrom` à `yawTo`° pendant la construction (la caméra tourne
+     * carte) entre deux tipis, `levels` étages au plus (4 à toute qualité et en portrait : la base de 4 tipis
+     * porte les 7 lettres de CONTACT ; 2026-12-26, demandé). Vue : plongée `pitch`°, lacet de `yawFrom` à `yawTo`° pendant la construction (la caméra tourne
      * un peu autour) ; paysage : centre à (`x`, `y`) (parts de la demi-largeur / demi-hauteur), hauteur `size` de
      * l'écran (couronne non comprise) ; portrait : couronne comprise, entre la phrase (`portraitTop` px depuis
      * le haut) et le haut de la carte du formulaire (`portraitOverlap` de l'écran derrière elle), au moins
