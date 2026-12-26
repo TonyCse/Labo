@@ -1250,7 +1250,9 @@ export const BZ_TUNING = {
      * (`portraitTop` px depuis le haut) et le bas de l'écran (`portraitBottom` px), sur `portraitWidth` de la
      * largeur au plus ; la carte du formulaire vient ensuite par-dessus (2026-12-26, demandé). Ombre au sol `floor`. Carte du formulaire : `formHeight` de la hauteur d'écran
      * (paysage), centre à `formX` (part de la demi-largeur), `formY` ; portrait : largeur `portraitForm` de
-     * l'écran, en bas ; arrive en `formFlight` s (retournée en route) ; à l'envoi, elle se retourne et va se
+     * l'écran, centrée entre la phrase et le bas de la hauteur vue (100svh : au-dessus de la barre de Safari),
+     * réduite sur téléphone court jusqu'à `portraitFormMin` px de haut, sinon sur la phrase (cachée), jamais au-dessus
+     * de `portraitHead` px (logo) ; arrive en `formFlight` s (retournée en route) ; à l'envoi, elle se retourne et va se
      * tenir debout sur le faîte (dos vers nous) en `sendFlight` s. Mise au point : part `focus` du chemin du
      * château à la carte du formulaire (le château se floute un peu derrière).
      *
@@ -1288,6 +1290,8 @@ export const BZ_TUNING = {
     formX: 0.42,
     formY: -0.02,
     portraitForm: 0.9,
+    portraitFormMin: 400,
+    portraitHead: 48,
     formFlight: 1.15,
     sendFlight: 1.2,
     focus: 0.12,

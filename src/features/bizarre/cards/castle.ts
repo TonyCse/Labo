@@ -198,9 +198,12 @@ export class CastleRig {
 
   /**
    * Pose le château et la carte du formulaire pour cette image : `rig` (caméra, taille des cartes), `levels`
-   * étages, `build` (0 → 1 : lacet), écran W × H (px CSS) ; `lock` : cadre du formulaire gardé (saisie en cours).
+   * étages, `build` (0 → 1 : lacet), canvas W × H (px CSS) ; `lock` : cadre du formulaire gardé (saisie en cours) ;
+   * `visible` : hauteur vue (composition en 100svh : sur téléphone, le canvas en 100lvh passe sous la barre du
+   * navigateur), même origine en haut.
    */
-  frame(rig: CardRig, levels: number, build: number, W: number, H: number, c: Castle, thickness: number, lock = false) {
+  frame(rig: CardRig, levels: number, build: number, W: number, H: number, c: Castle, thickness: number, lock = false, visible = H) {
+    const HV = Math.min(Math.max(visible, 1), H);
     const w = rig.width;
     const h = rig.height;
     this.layout(levels, w, h, thickness, c);
@@ -208,12 +211,12 @@ export class CastleRig {
     const aspect = rig.viewAspect;
     const portrait = aspect <= 1.2;
     // Cadre du formulaire (gardé tel quel pendant la saisie : `lock`)
-    if (!lock) this.formRect(W, H, portrait, c, w / h);
+    if (!lock) this.formRect(W, HV, portrait, c, w / h);
     let size = Math.max(c.size, 0.05);
     let sx = c.x;
     let sy = c.y;
     if (portrait) {
-      const fit = this.fitPortrait(rig, W, H, w, h, c);
+      const fit = this.fitPortrait(rig, W, H, HV, w, h, c);
       size = fit.size;
       sx = fit.sx;
       sy = fit.sy;
@@ -275,16 +278,16 @@ export class CastleRig {
    * l'écran (`portraitBottom` px) ; le château lui-même centré, la couronne au-dessus sans passer sur la phrase.
    * Dans le repère de la caméra (indépendant de sa pose) : calculé une fois par disposition.
    */
-  private fitPortrait(rig: CardRig, W: number, H: number, w: number, h: number, c: Castle) {
+  private fitPortrait(rig: CardRig, W: number, H: number, HV: number, w: number, h: number, c: Castle) {
     const tan = rig.tanHalf;
     const aspect = rig.viewAspect;
-    const key = `${this.key}|${W}|${H}|${tan.toFixed(5)}|${aspect.toFixed(5)}|${c.pitch}|${c.yawFrom}|${c.yawTo}|${c.portraitTop}|${c.portraitBottom}|${c.portraitWidth}`;
+    const key = `${this.key}|${W}|${H}|${HV}|${tan.toFixed(5)}|${aspect.toFixed(5)}|${c.pitch}|${c.yawFrom}|${c.yawTo}|${c.portraitTop}|${c.portraitBottom}|${c.portraitWidth}`;
     const fit = this.fit;
     if (fit.key === key) return fit;
     fit.key = key;
     const top = c.portraitTop;
-    const bottom = H - c.portraitBottom;
-    const avail = Math.max(bottom - top, 0.2 * H);
+    const bottom = HV - c.portraitBottom;
+    const avail = Math.max(bottom - top, 0.2 * HV);
     const maxW = W * Math.min(Math.max(c.portraitWidth, 0.3), 1);
     // Première estimation : hauteur seule, couronne comprise
     let size = Math.max(((avail * this.height) / (this.height + h)) / H, 0.05);
@@ -356,20 +359,35 @@ export class CastleRig {
   }
 
   /**
-   * Cadre de la carte du formulaire (px entiers : le formulaire HTML s'y pose au pixel près) : paysage, part
-   * de la hauteur, à droite ; portrait, part de la largeur, en bas.
+   * Cadre de la carte du formulaire (px entiers : le formulaire HTML s'y pose au pixel près) dans la hauteur
+   * vue `H` (100svh : collée au bas du canvas, 100lvh, elle passait sous la barre de Safari ; 2026-12-26, demandé :
+   * « trop bas ») : paysage, part de la hauteur, à droite ; portrait, part de la largeur (`portraitForm`), centrée
+   * entre la phrase (`portraitTop`) et le bas. Téléphone court : réduite pour tenir sous la phrase, pas sous
+   * `portraitFormMin` px (le formulaire n'y tiendrait plus) ; sinon elle passe sur la phrase (cachée tant que la
+   * carte est devant : `writeCastle`), jamais sur le logo (`portraitHead`).
    */
   private formRect(W: number, H: number, portrait: boolean, c: Castle, aspectCard: number) {
-    let height = portrait ? (c.portraitForm * W) / aspectCard : c.formHeight * H;
-    height = Math.round(Math.min(height, H * 0.96));
-    const width = Math.round(height * aspectCard);
+    let height = Math.round(Math.min(c.formHeight * H, H * 0.96));
+    let top = H / 2 - (c.formY * H) / 2 - height / 2;
     const cx = portrait ? W / 2 : W / 2 + (c.formX * W) / 2;
-    const cy = portrait ? H - Math.max(H * 0.015, 8) - height / 2 : H / 2 - (c.formY * H) / 2;
+    if (portrait) {
+      const margin = Math.max(H * 0.02, 12);
+      const room = H - margin - c.portraitTop;
+      height = Math.round((c.portraitForm * W) / aspectCard);
+      if (height <= room) top = c.portraitTop + (room - height) / 2;
+      else if (room >= c.portraitFormMin) {
+        height = Math.floor(room);
+        top = c.portraitTop;
+      } else {
+        height = Math.min(height, Math.floor(Math.max(c.portraitFormMin, H - margin - c.portraitHead)));
+        top = H - margin - height;
+      }
+    }
     const f = this.form;
-    f.width = width;
     f.height = height;
-    f.left = Math.round(cx - width / 2);
-    f.top = Math.round(cy - height / 2);
+    f.width = Math.round(height * aspectCard);
+    f.left = Math.round(cx - f.width / 2);
+    f.top = Math.round(top);
   }
 
   /** Carte du formulaire face à nous, à la distance où sa hauteur couvre son cadre ; départ sous l'écran. */

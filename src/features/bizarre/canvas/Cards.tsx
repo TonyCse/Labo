@@ -12,6 +12,7 @@ import { createCardGeometry, createCardInstances, createShadowGeometry } from '.
 import { CardRig, type CardPose } from '../cards/motion';
 import { CARD_FS, CARD_SHADOW_FS, CARD_SHADOW_VS, CARD_VS, CASTLE_FLOOR_FS, CASTLE_FLOOR_VS, CASTLE_TENTS, LETTERS } from '../cards/shaders';
 import { castleRuntime } from '../castle';
+import { composeHeight } from '../scroll';
 import { BZ_QUALITY, WORD, type BizarreTuning } from '../config';
 import { backgroundUniforms } from './backgroundGlsl';
 import { Job, runIdle } from '../jobs';
@@ -505,7 +506,7 @@ export function Cards() {
     while (levels > 1 && castleCards(levels) > rig.count) levels--;
     const S = castleCards(levels);
     const typing = t.form !== null && document.activeElement !== null && t.form.contains(document.activeElement);
-    castle.frame(rig, levels, k.build, W, H, cs, CARD_THICKNESS * w, typing);
+    castle.frame(rig, levels, k.build, W, H, cs, CARD_THICKNESS * w, typing, composeHeight(H));
     const snap = still || k.snap;
     const flight = Math.max(cs.flight, 0.1);
     const settle = Math.max(cs.settle, 0.03);
@@ -745,7 +746,7 @@ export function Cards() {
     // La carte du formulaire reste nette pendant son arrivée (demandé) ; envoyée, elle rejoint le flou du château
     blur[F] *= smoothstep(0, 0.3, uSend);
     writeForm(t, fp, rest, uSend, t.formT >= FORM_MAX && t.sendT <= 0, k.sent && t.sendT >= sendFlight, shakePx, camera, w, h, W, H);
-    writeCastle(t, castle, camera, W, H, w, smoothstep(0.7, 1, k.build));
+    writeCastle(t, castle, camera, W, H, w, smoothstep(0.7, 1, k.build), castleRuntime.shown > 0);
     // Survol du château : il frémit (sans tomber) ; seulement un pointeur qui bouge
     if (!still && !falling && !s.blocked && !(s.touch && !s.press) && builtSum > 0.3 * S) {
       const speed = Math.hypot(s.x - t.px, s.y - t.py) / Math.max(dt, 1e-3);
@@ -1056,6 +1057,7 @@ function hideForm(t: Tower) {
   put(t, t.form, 'f', 'visibility', 'hidden');
   put(t, t.form, 'f', 'pointer-events', 'none');
   attr(t, t.root, 'data-crowned', false);
+  attr(t, t.root, 'data-bz-cover', false);
 }
 
 const num = (v: number) => (Number.isFinite(v) ? String(+v.toPrecision(7)) : '0');
@@ -1125,9 +1127,11 @@ function homography(q: number[], w: number, h: number) {
 
 /**
  * Château à l'écran : centre et sommet (px), pour la phrase « Construisons ensemble » ; sous elle, les amas
- * de la trame s'effacent (cadre de la phrase : même règle que son `translate` dans bizarre.css).
+ * de la trame s'effacent (cadre de la phrase : même règle que son `translate` dans bizarre.css). Carte du
+ * formulaire devant (`front`) et sur la phrase (téléphone court) : phrase cachée (`data-bz-cover`), sinon elle
+ * transparaît au travers du formulaire, qui n'a pas de fond.
  */
-function writeCastle(t: Tower, castle: CastleRig, camera: THREE.Camera, W: number, H: number, w: number, shown: number) {
+function writeCastle(t: Tower, castle: CastleRig, camera: THREE.Camera, W: number, H: number, w: number, shown: number, front: boolean) {
   const cx = (castle.toWorld(tv.d, 0, castle.height / 2, 0).project(camera).x * 0.5 + 0.5) * W;
   let top = Infinity;
   for (const z of [-w / 2, w / 2]) {
@@ -1152,6 +1156,8 @@ function writeCastle(t: Tower, castle: CastleRig, camera: THREE.Camera, W: numbe
     size.h = t.phrase.offsetHeight;
   }
   const gap = Math.max(20, 40 * Math.min(W / 1670, H / 942));
+  const f = castle.form;
+  attr(t, t.root, 'data-bz-cover', front && size.h > 0 && f.top < y - gap - 2 && f.top + f.height > y - gap - size.h);
   const pad = 0.25 * size.h;
   (backgroundUniforms.uHushBox.value as THREE.Vector4).set(x - size.w / 2 - pad, y - gap - size.h - pad, x + size.w / 2 + pad, y - gap + pad);
   backgroundUniforms.uHushK.value = size.w > 0 ? shown : 0;

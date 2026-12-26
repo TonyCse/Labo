@@ -698,6 +698,11 @@ html[data-bz-freeze] *::after {
   visibility: hidden;
 }
 
+/* Téléphone court : la carte du formulaire passe sur la phrase, qui transparaîtrait au travers du formulaire */
+.bz-contact[data-bz-cover] .bz-contact__phrase {
+  visibility: hidden !important;
+}
+
 .bz-cardform {
   --pad-x: calc(var(--bz-form-w, 30rem) * 0.09);
   --pad-y: calc(var(--bz-form-h, 46rem) * 0.105);
@@ -714,7 +719,8 @@ html[data-bz-freeze] *::after {
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.0235));
   line-height: 1.25;
-  container-type: inline-size;
+  /* Taille connue (posée par le canvas) : requêtes de conteneur sur la largeur et la hauteur */
+  container-type: size;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -804,6 +810,28 @@ html[data-bz-freeze] *::after {
   .bz-cardform__pair--duo .bz-field label {
     display: block;
     white-space: normal;
+  }
+}
+
+/* Carte basse (téléphone court, hauteur de la carte sous 465 px environ) : sans la phrase d'accroche ; plus basse
+   encore (sous 418 px), écarts resserrés : le formulaire tient jusqu'à 400 px (`castle.portraitFormMin`) */
+@container (max-height: 25rem) {
+  .bz-cardform__lead {
+    display: none;
+  }
+}
+
+@container (max-height: 22.5rem) {
+  .bz-cardform__form {
+    gap: 0.4em;
+  }
+
+  .bz-cardform__pair {
+    row-gap: 0.4em;
+  }
+
+  .bz-field {
+    gap: 0.2em;
   }
 }
 
