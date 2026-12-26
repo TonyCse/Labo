@@ -7,8 +7,9 @@ import { themeRuntime, toggleTheme } from '../theme';
 /**
  * Interrupteur clair / sombre (variante A de la maquette, « Éclipse », choisie le 2026-12-26) : un seul astre à
  * droite de CONTACT (téléphone : flottant en bas à droite). Bouton à bascule (`aria-pressed` : mode sombre) ;
- * l'astre est dessiné dans le canvas sous lui (`canvas/Astre.tsx`), un repli CSS le remplace tant que le canvas
- * n'est pas là (sans WebGL : pour de bon). Clic, Entrée, Espace : bascule (`theme.ts`).
+ * l'astre est dessiné dans le canvas sous lui (`canvas/Astre.tsx`) et n'y paraît qu'une fois prêt, en tombant à
+ * sa place ; repli CSS seulement sans WebGL (ou textures introuvables). Clic, Entrée, Espace : bascule
+ * (`theme.ts`).
  */
 export function ThemeToggle() {
   const button = useRef<HTMLButtonElement>(null);
@@ -61,9 +62,8 @@ export function ThemeToggle() {
 
   return (
     <button ref={button} type="button" className="bz-astre" aria-label="Mode sombre" aria-pressed={dark} onClick={toggleTheme}>
-      {/* Repli CSS (avant le canvas, sans WebGL) : soleil, ou lune sur son ciel de nuit */}
+      {/* Repli CSS (sans WebGL) : soleil, ou lune tombée devant lui */}
       <span className="bz-astre__css" aria-hidden="true">
-        <span className="bz-astre__sky" />
         <span className="bz-astre__sun" />
         <span className="bz-astre__moon" />
       </span>

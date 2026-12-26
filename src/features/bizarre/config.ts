@@ -345,20 +345,38 @@ export const BZ_TUNING = {
   },
   astre: {
     /**
-     * Interrupteur clair / sombre (`dom/ThemeToggle.tsx`, `canvas/Astre.tsx`) : durée de la bascule (s ; l'éclipse
-     * puis les phases de la lune, le retour à rebours).
+     * Interrupteur clair / sombre (`dom/ThemeToggle.tsx`, `canvas/Astre.tsx`). Arrivée (2026-12-27, demandé : il
+     * ne paraît qu'une fois dessiné, en tombant à sa place) : `arriveDelay` s après `ready` (fondu du canvas), il
+     * tombe d'au-dessus de l'écran (`arriveGravity` px / s², moindre si la chute durait moins de `arriveTime` s :
+     * l'en-tête est tout près du haut) sur un appui mou (pulsation `arriveFloor` rad/s, restitution
+     * `arriveBounce`, moindre si le rebond dépassait `arriveHop` de sa taille : téléphone, longue chute).
      */
-    duration: 2.6,
+    arriveDelay: 0.5,
+    arriveGravity: 1500,
+    arriveTime: 0.45,
+    arriveFloor: 90,
+    arriveBounce: 0.25,
+    arriveHop: 0.4,
+    /**
+     * Bascule (2026-12-27, demandé : la lune tombe du haut de l'écran devant le soleil) : `moonLead` s, puis la
+     * lune tombe d'au-dessus de l'écran (`moonGravity` px / s²), se pose devant le soleil en s'enfonçant au plus
+     * de `moonGive` de son rayon (amortissement critique, pulsation au moins `moonCatch` rad/s) ; puis `night` s
+     * jusqu'à la nuit (couronne, soleil éteint, phases de la lune). Le retour à rebours.
+     */
+    moonLead: 0.06,
+    moonGravity: 2600,
+    moonGive: 0.2,
+    moonCatch: 20,
+    night: 1.5,
     /** Rotation du soleil (× celle du modèle : cœur et coquille, `ASTRES.sun`). */
     spin: 0.35,
     /** Part de la coquille du soleil (bouillonnement), cœur chauffé à blanc. */
     shell: 0.55,
     hot: 0.45,
-    /** Éblouissement du soleil (jour), couronne de l'éclipse, lumière de la lune, étoiles du ciel de nuit. */
+    /** Éblouissement du soleil (jour), couronne dorée de l'éclipse, lumière de la lune. */
     glare: 1,
     corona: 1,
     moonLight: 1.6,
-    stars: 1,
     /** Survol : grossissement ; appui : réduction. */
     hoverScale: 0.07,
     pressScale: 0.06,
