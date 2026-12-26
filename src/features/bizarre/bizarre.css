@@ -1,0 +1,2125 @@
+@import "tailwindcss" source(none);
+/* Utilitaires générés depuis /bizarre seulement (pas depuis le Labo) */
+@source "./";
+
+/* Bizarre Studio (/bizarre), univers 1. Mise en page de la maquette docs/da-v3 (1670 × 942, référence :
+   bleu = lilas), au pixel près à cette taille, proportionnelle ailleurs.
+   Unités : --sx / --sy = 1 px de maquette en largeur / hauteur d'écran ; --s = le plus petit des deux
+   (tailles). La fiole est dessinée dans le canvas (layout.ts).
+   Portrait : voir la requête en fin de fichier (mêmes règles que layout.ts, côté canvas).
+   Megrim : capitales = 0,7 em ; avec line-height 1, le haut des capitales est à 0,14 em du haut de la
+   ligne (--cap). Aucun texte sous 16 px. */
+
+:root {
+  --bz-bg: #fefefe;
+  --bz-ink: #050505;
+  --bz-accent: #b9fd0f;
+  --sx: calc(100vw / 1670);
+  --sy: calc(100svh / 942);
+  --s: min(var(--sx), var(--sy));
+  /* Ligne de base du mot */
+  --yb: calc(664 * var(--sy));
+  --cap: 0.14em;
+  --megrim: "Megrim", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Fond sur <html> : le canvas fixe passe dessous sinon. La page défile (manifeste) au-dessus d'un
+   espaceur ; tout ce qui se voit est fixe et suit le défilement lissé (scroll.ts). Barre de défilement
+   masquée : la composition garde toute la largeur de l'écran. */
+html {
+  background: var(--bz-bg);
+  color: var(--bz-ink);
+  scrollbar-width: none;
+  overscroll-behavior: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+/* Megrim n'a qu'une graisse (fine) : navigation, accroche, bouton, légendes du manifeste et pastilles
+   épaissis par un contour de la couleur du texte (le contour ne change ni l'avance ni la mise en page) */
+.bz-nav,
+.bz-tagline,
+.bz-explore,
+.bz-word__line,
+.bz-pill {
+  -webkit-text-stroke: 0.05em currentColor;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Arrivée : l'affiche (`dom/ArrivalPoster.tsx` : trame du fond et BIZARRE au repos, tracés en 2D dès
+   l'hydratation) est là d'emblée, sous le canvas ; le canvas, caché jusqu'à ce que l'accueil soit prêt
+   (fiole chargée, ses shaders compilés : SceneReady), paraît par-dessus en fondu court (`--bz-arrive`,
+   `ARRIVE_MS`) : seuls la fiole et le verre du bouton s'y voient apparaître. Haut de 100lvh : sur
+   téléphone, la barre d'adresse repliée découvre encore le canvas (composition en 100svh, en haut) */
+html {
+  --bz-arrive: 0.35s;
+}
+
+.bz-poster {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100lvh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.bz-poster[hidden] {
+  display: none;
+}
+
+.bz-poster__dots,
+.bz-poster__word {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bz-poster__word canvas {
+  position: absolute;
+}
+
+/* Pas encore placé (Ratfern pas chargée) : sinon sa boîte par défaut (300 × 150, en haut à gauche) sautait à
+   la place du mot au premier tracé (décalage de mise en page, CLS de Lighthouse) */
+.bz-poster__word canvas:not([style]) {
+  display: none;
+}
+
+.bz-poster__svh {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 100svh;
+  visibility: hidden;
+}
+
+/* Sans WebGL : le mot est le repli CSS (la trame reste) */
+html[data-bz-nogl] .bz-poster__word {
+  display: none;
+}
+
+.bz-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100lvh;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity var(--bz-arrive) ease;
+  /* Glissé vertical : la page défile ; horizontal : le doigt trace la traînée */
+  touch-action: pan-y;
+}
+
+/* Espaceur : la longueur du défilement (écrans, posée par la page puis par scroll.ts) */
+.bz-scroll {
+  height: calc(100svh * var(--bz-screens, 1));
+}
+
+/* Sonde de la hauteur du canvas (100lvh), mesurée par scroll.ts */
+.bz-lvh {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 100lvh;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html[data-bz-ready] .bz-canvas {
+  opacity: 1;
+}
+
+.bz-page {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100svh;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.bz-page a,
+.bz-page button {
+  pointer-events: auto;
+}
+
+/* Accueil : BIZARRE (repli sans WebGL) emporté par le défilement ; repère, accroche et bouton effacés
+   sur place (transform, opacité écrites par scroll.ts) */
+.bz-hero-word,
+.bz-hero {
+  position: absolute;
+  inset: 0;
+}
+
+.bz-page :focus-visible {
+  outline: 2px solid var(--bz-ink);
+  outline-offset: 4px;
+}
+
+/* Logo provisoire (« Bizarre » en grotesque grasse, « Labs » en script) : remplacé par le fichier de
+   la cliente. Maquette : capitales de « Bizarre » de y 26 à 50, logo de x 87 à 243. */
+.bz-logo {
+  position: absolute;
+  left: calc(87 * var(--sx));
+  top: calc(26 * var(--sy) - 0.2em);
+  display: flex;
+  align-items: baseline;
+  color: var(--bz-ink);
+  text-decoration: none;
+  font-size: max(18px, calc(33.5 * var(--s)));
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.bz-logo__bold {
+  display: inline-block;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  transform: scaleX(0.86);
+  transform-origin: left;
+  margin-right: -0.32em;
+}
+
+.bz-logo__script {
+  font-family: "Yellowtail", cursive;
+  font-size: 1.08em;
+  margin-left: 0.06em;
+}
+
+/* Navigation : capitales de y 25 à 44, CONTACT finit à x 1609, 59 px entre les mots */
+.bz-nav {
+  position: absolute;
+  right: calc(60 * var(--sx));
+  top: calc(25 * var(--sy) - var(--cap));
+  display: flex;
+  align-items: center;
+  gap: calc(58 * var(--sx));
+  font-family: var(--megrim);
+  font-size: max(16px, calc(27.9 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.bz-nav__link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--bz-ink);
+  text-decoration: none;
+}
+
+.bz-nav__link:last-child {
+  margin-right: -0.05em;
+}
+
+.bz-nav__dot {
+  width: max(10px, calc(22 * var(--s)));
+  height: max(10px, calc(22 * var(--s)));
+  margin-right: calc(6 * var(--s));
+  border-radius: 50%;
+  background: var(--bz-accent);
+}
+
+/* Repère vertical : la timeline du manifeste (dom/Hero ; `--step` écrite par scroll.ts, `--last` : dernière
+   étape). Étape 0, maquette : + (y 324), EXPE. (capitales 355), 001 (375), + (407), + (435), filet
+   (466 → 583). Croix i à 28 px de la précédente, 55 de plus sous celle dont le nom est déroulé ; croix
+   visibles jusqu'à deux après l'étape en cours (les suivantes sortent du haut du filet) ; nom de l'étape
+   sous sa croix, rétracté vers elle quand on passe à la suivante. Le repère monte d'un cran (28 px) par
+   étape : la croix en cours et son nom restent à la place d'EXPE. 001 (au-dessus des mots du manifeste),
+   les croix passées s'empilent au-dessus, le filet raccourcit. Dernière étape : la formule (Mélangez) ;
+   au-delà (pression, éclatement), il s'efface. Transitions seulement une fois en place (`.is-live`).
+   Noms épaissis par un contour de leur couleur (demandé : plus gras que la maquette ; 0,06 em à ce
+   corps ≈ l'épaisseur de la navigation). */
+.bz-mark {
+  --at: min(var(--step), var(--last));
+  --ease-mark: cubic-bezier(0.65, 0, 0.3, 1);
+  position: absolute;
+  left: calc(50 * var(--sx));
+  top: calc((324 - 28 * var(--at)) * var(--sy));
+  font-family: var(--megrim);
+  font-size: max(16px, calc(24.3 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.06em currentColor;
+  opacity: calc(1 - clamp(0, var(--step) - var(--last), 1));
+}
+
+.bz-mark__label {
+  /* Déroulé (1) sur son étape, rétracté (0) ailleurs */
+  --d: calc(var(--step) - var(--i));
+  --open: calc(1 - min(1, var(--d) * var(--d)));
+  position: absolute;
+  left: 0;
+  /* Une ligne : centrée dans la place des deux lignes d'EXPE. 001 */
+  top: calc((28 * var(--i) + 41) * var(--sy) - var(--cap));
+  margin: 0;
+  white-space: nowrap;
+  /* Rogné par le bas (marges pour les accents, la largeur jamais) */
+  clip-path: inset(-0.4em -100vw calc((1 - var(--open)) * (100% + 0.8em) - 0.4em) -0.5em);
+  transform: translateY(calc((var(--open) - 1) * 0.35em));
+}
+
+.bz-mark__label--expe {
+  top: calc(31 * var(--sy) - var(--cap));
+  height: calc(20 * var(--sy) + 1em);
+}
+
+.bz-mark__label--expe > span[aria-hidden] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+}
+
+.bz-mark__label--expe > span[aria-hidden]:nth-of-type(3) {
+  top: calc(20 * var(--sy));
+}
+
+.bz-cross {
+  position: absolute;
+  left: 0;
+  width: max(9px, calc(15 * var(--s)));
+  height: max(9px, calc(15 * var(--s)));
+}
+
+.bz-cross::before,
+.bz-cross::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--bz-ink);
+}
+
+.bz-cross::before {
+  height: max(1.5px, calc(2.6 * var(--s)));
+}
+
+.bz-cross::after {
+  width: max(1.5px, calc(2.6 * var(--s)));
+}
+
+.bz-mark__cross {
+  /* Visible jusqu'à deux étapes après celle en cours ; sinon dans le filet, à plat */
+  --show: clamp(0, var(--at) + 3 - var(--i), 1);
+  top: calc((28 * var(--i) + 55 * clamp(0, var(--i) - var(--at), 1)) * var(--sy));
+  transform: scale(var(--show)) rotate(calc((1 - var(--show)) * -90deg));
+}
+
+.bz-mark__rule {
+  --shown: min(var(--at) + 2, var(--last));
+  position: absolute;
+  left: calc(7 * var(--s));
+  top: calc((28 * var(--shown) + 86) * var(--sy));
+  width: max(1px, calc(1.6 * var(--s)));
+  height: calc((173 - 28 * var(--shown)) * var(--sy));
+  background: var(--bz-ink);
+}
+
+.bz-mark.is-live {
+  transition:
+    top 0.75s var(--ease-mark),
+    opacity 0.6s ease;
+}
+
+/* Le nom qui part se rétracte vite (avant que la croix suivante ne monte sur lui) ; celui qui arrive
+   attend un peu puis se déroule plus lentement (durée et délai lus après le changement : `--open` 1) */
+.bz-mark.is-live .bz-mark__label {
+  transition-property: clip-path, transform;
+  transition-duration: calc(0.38s + var(--open) * 0.34s);
+  transition-delay: calc(var(--open) * 0.22s);
+  transition-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+.bz-mark.is-live .bz-mark__cross {
+  transition:
+    top 0.75s var(--ease-mark),
+    transform 0.6s var(--ease-mark) calc(var(--show) * 0.2s);
+}
+
+.bz-mark.is-live .bz-mark__rule {
+  transition:
+    top 0.75s var(--ease-mark),
+    height 0.75s var(--ease-mark);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-mark.is-live,
+  .bz-mark.is-live * {
+    transition: none;
+  }
+}
+
+/* Titre : le mot visible est dans la scène WebGL ; sans WebGL, repli en CSS au même endroit */
+.bz-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+html[data-bz-nogl] .bz-title {
+  left: calc(187 * var(--sx));
+  /* Milieu des capitales (235 px de maquette de haut, à l'échelle de la largeur) */
+  top: calc(var(--yb) - 117.5 * var(--sx));
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+  /* Ratfern : boîte de ligne plus haute que les capitales (+0,101 em), approche gauche 0,024 em */
+  transform: translate(-0.024em, calc(-50% + 0.101em));
+  font-family: "Ratfern", "Unbounded Variable", sans-serif;
+  font-weight: 850;
+  letter-spacing: -0.009em;
+  font-size: calc(1373 * var(--sx) / 4.091);
+  line-height: 1;
+  text-transform: uppercase;
+  color: transparent;
+  background: linear-gradient(#000 30%, rgb(0 0 0 / 0.64) 64%, rgb(0 0 0 / 0.02) 100%);
+  background-clip: text;
+}
+
+/* Accroche : centrée sur x 828,5, capitales de y 760 à 778, interlettrage large */
+.bz-tagline {
+  position: absolute;
+  left: calc(828.5 * var(--sx));
+  top: calc(760 * var(--sy) - var(--cap));
+  margin: 0;
+  padding-left: 0.25em;
+  transform: translateX(-50%);
+  font-family: var(--megrim);
+  font-size: max(16px, calc(26.4 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Bouton : pilule de x 612 à 1050, y 812 à 882 ; texte de x 668 à 940, flèche de 979 à 1014.
+   Corps en verre provisoire (pointillés) : le Liquid Glass arrive à l'étape 4. */
+.bz-explore {
+  position: absolute;
+  left: calc(831 * var(--sx));
+  top: calc(847 * var(--sy));
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  height: max(48px, calc(70 * var(--s)));
+  padding: 0 max(18px, calc(36 * var(--s))) 0 max(26px, calc(56 * var(--s)));
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: var(--megrim);
+  font-size: max(16px, calc(25.7 * var(--s)));
+  line-height: 1;
+  letter-spacing: 0.19em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Texte et flèche : soulevés et écrasés avec le verre (transform écrite par le canvas) */
+.bz-explore__content {
+  display: flex;
+  align-items: center;
+  gap: max(14px, calc(34 * var(--s)));
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.bz-explore__arrow {
+  width: max(22px, calc(36 * var(--s)));
+  height: auto;
+  flex: none;
+}
+
+.bz-explore:focus-visible {
+  outline: 2px solid var(--bz-ink);
+  outline-offset: 5px;
+}
+
+/* Verre WebGL en place (et canvas paru) : l'anneau de focus est dessiné par le canvas */
+html[data-bz-glass][data-bz-ready] .bz-explore:focus-visible {
+  outline: none;
+}
+
+/* Sans le verre (pas de WebGL, ou canvas pas encore prêt) : pilule en CSS du même esprit, sous le
+   contenu (le transform du bouton en fait un contexte d'empilement) ; elle s'efface pendant le fondu
+   du canvas */
+/* Repli (avant le canvas, sans WebGL) : le verre de la maquette en CSS, comme la pastille du curseur
+   (reflets de fenêtre et éclats, bande claire sous le haut, filet blanc, bande saturée sous le bas, halo) ;
+   anneau intérieur des bouts : ::after */
+.bz-explore::before,
+.bz-explore::after {
+  content: "";
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity var(--bz-arrive) ease;
+}
+
+.bz-explore::before {
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 20px 12px at 20px 30%, rgb(255 255 255 / 0.9), transparent 75%),
+    radial-gradient(ellipse 16px 10px at calc(100% - 18px) 72%, rgb(255 255 255 / 0.85), transparent 75%),
+    radial-gradient(circle at 12% 88%, #fff 0 1.2px, transparent 3px),
+    radial-gradient(circle at 86% 90%, #fff 0 1.2px, transparent 3px),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--bz-accent) 14%, white) 0%,
+      #fff 6%,
+      color-mix(in oklab, var(--bz-accent) 9%, white) 24%,
+      color-mix(in oklab, var(--bz-accent) 15%, white) 62%,
+      color-mix(in oklab, var(--bz-accent) 11%, white) 82%,
+      #fff 95%,
+      color-mix(in oklab, var(--bz-accent) 30%, white) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.95),
+    inset 0 0 0 3px color-mix(in oklab, var(--bz-accent) 14%, rgb(5 5 5 / 0.04)),
+    0 -0.5px 0 0 color-mix(in oklab, var(--bz-accent) 35%, transparent),
+    0 2px 0 0 color-mix(in oklab, var(--bz-accent) 55%, #fff),
+    0 5px 0 0 var(--bz-accent),
+    0 9px 12px -3px color-mix(in oklab, var(--bz-accent) 65%, transparent),
+    0 0 22px 6px rgb(255 255 255 / 0.6),
+    0 3px 40px 10px color-mix(in oklab, var(--bz-accent) 18%, transparent);
+}
+
+.bz-explore::after {
+  inset: 6px;
+  z-index: -1;
+  border: 1.5px solid rgb(255 255 255 / 0.85);
+  -webkit-mask-image: linear-gradient(90deg, #000 0 22px, transparent 36px calc(100% - 36px), #000 calc(100% - 22px));
+  mask-image: linear-gradient(90deg, #000 0 22px, transparent 36px calc(100% - 36px), #000 calc(100% - 22px));
+}
+
+/* Effacée puis retirée du rendu (sinon sa couche, même transparente, change le lissage du texte) */
+html[data-bz-glass][data-bz-ready] .bz-explore::after,
+html[data-bz-glass][data-bz-ready] .bz-explore::before {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--bz-arrive) ease,
+    visibility 0s var(--bz-arrive);
+}
+
+/* Focus (?focus=) : seuls les éléments demandés restent visibles ; `pastilles` seule (banc d'essai des
+   pastilles) : tout l'accueil derrière elles */
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="typo"]) [data-bz-part="typo"],
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="bouton"]) [data-bz-part="bouton"],
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="fiole"]) [data-bz-part="fiole"],
+html[data-bz-focus]:not([data-bz-focus~="pastilles"]) [data-bz-part="pastilles"],
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="fond"]) .bz-poster__dots,
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="typo"]) .bz-poster__word {
+  visibility: hidden;
+}
+
+/* Gel (?freeze=1) : animations et transitions CSS arrêtées */
+html[data-bz-freeze] *,
+html[data-bz-freeze] *::before,
+html[data-bz-freeze] *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
+/* Overlay de la maquette (?overlay=1) */
+.bz-overlay {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100svh;
+  z-index: 900;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+
+.bz-overlay img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+/* Outils de la planche (barre de l'overlay, panneau ?debug) */
+.bz-tool {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  border: 1px solid rgb(0 0 0 / 0.14);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.12);
+  color: #111;
+  font: 16px/1.2 ui-sans-serif, system-ui, sans-serif;
+}
+
+.bz-overlay-bar {
+  left: 12px;
+  bottom: 12px;
+}
+
+.bz-panel {
+  right: 12px;
+  bottom: 12px;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.bz-tool__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.bz-tool__title {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.bz-tool__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.bz-tool__field output {
+  min-width: 3.2em;
+  font-variant-numeric: tabular-nums;
+}
+
+.bz-tool__button,
+.bz-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid rgb(0 0 0 / 0.2);
+  border-radius: 999px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bz-chip[aria-pressed="true"] {
+  border-color: #111;
+  background: #111;
+  color: #fff;
+}
+
+.bz-chip__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
+}
+
+/* Manifeste : le mot visible est dans la scène WebGL (titre pour les lecteurs d'écran) ; légende à la
+   place de l'accroche, pastille du coloris du mot, fondue au défilement (opacité et transform écrites par
+   scroll.ts) */
+.bz-manifesto {
+  position: absolute;
+  inset: 0;
+}
+
+/* CONTACT : le mot visible est fait de cartes dans la scène WebGL ; titre pour les lecteurs d'écran */
+.bz-contact__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Château de cartes (dom/Contact.tsx) : phrase au-dessus du château (position écrite par le canvas :
+   --bz-castle-x|top ; opacité et montée par scroll.ts) ; formulaire posé sur la carte vierge de la scène
+   (cadre --bz-form-*, transform, opacité et pointeur écrits par le canvas : il la suit en perspective pendant
+   son vol), encre sur le bristol, sans fond (le bristol est dans la scène) ; confirmation à sa place une fois
+   la carte au sommet du château. Caché tant que le canvas ne l'a pas posé */
+.bz-contact {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bz-contact__phrase {
+  position: absolute;
+  left: var(--bz-castle-x, 50%);
+  top: var(--bz-castle-top, 24svh);
+  width: max-content;
+  max-width: min(90vw, 44rem);
+  margin: 0;
+  translate: -50% calc(-100% - max(20px, calc(40 * var(--s))));
+  font-family: var(--megrim);
+  /* Une ligne : sur téléphone, le corps suit la largeur (≈ 15,8 em de long), 20 px au moins à 360 px */
+  font-size: min(max(26px, calc(46 * var(--s))), calc((100vw - 32px) / 15.8));
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.06em currentColor;
+  /* Halo de papier : les amas de la trame ne passent pas sous les lettres */
+  text-shadow: 0 0 0.1em var(--bz-bg), 0 0 0.22em var(--bz-bg), 0 0 0.4em var(--bz-bg), 0 0 0.6em var(--bz-bg);
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Téléphone court : la carte du formulaire passe sur la phrase, qui transparaîtrait au travers du formulaire */
+.bz-contact[data-bz-cover] .bz-contact__phrase {
+  visibility: hidden !important;
+}
+
+.bz-cardform {
+  --pad-x: calc(var(--bz-form-w, 30rem) * 0.09);
+  --pad-y: calc(var(--bz-form-h, 46rem) * 0.105);
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: var(--bz-form-w, 30rem);
+  height: var(--bz-form-h, 46rem);
+  padding: var(--pad-y) var(--pad-x);
+  border-radius: var(--bz-form-r, 12px);
+  transform-origin: 0 0;
+  color: var(--bz-ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.0235));
+  line-height: 1.25;
+  /* Taille connue (posée par le canvas) : requêtes de conteneur sur la largeur et la hauteur */
+  container-type: size;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Index des coins (B de Bizarre, cœur), comme une carte à jouer */
+.bz-cardform__index {
+  position: absolute;
+  left: calc(var(--bz-form-w, 30rem) * 0.045);
+  top: calc(var(--bz-form-h, 46rem) * 0.025);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.12em;
+  font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.03));
+  line-height: 1;
+}
+
+.bz-cardform__index--end {
+  left: auto;
+  top: auto;
+  right: calc(var(--bz-form-w, 30rem) * 0.045);
+  bottom: calc(var(--bz-form-h, 46rem) * 0.025);
+  rotate: 180deg;
+}
+
+.bz-cardform__rank {
+  font-family: "Ratfern", "Unbounded Variable", sans-serif;
+  font-weight: 850;
+}
+
+.bz-cardform__suit {
+  width: 0.72em;
+  height: 0.66em;
+  fill: #d42a3c;
+}
+
+.bz-cardform__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85em;
+  height: 100%;
+  margin: 0;
+}
+
+.bz-cardform__lead {
+  margin: 0 0 0.2em;
+  font-size: 1.05em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.bz-cardform__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85em;
+}
+
+@container (min-width: 24rem) {
+  .bz-cardform__pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1em;
+  }
+}
+
+/* Carte étroite (téléphone) : écarts resserrés ; société et motif toujours côte à côte (libellés sur deux
+   lignes au besoin, champs alignés en bas) */
+@container (max-width: 24rem) {
+  .bz-cardform__form {
+    gap: 0.6em;
+  }
+
+  .bz-cardform__lead {
+    margin: 0;
+  }
+
+  .bz-cardform__pair {
+    gap: 0.6em;
+  }
+
+  .bz-cardform__pair--duo {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 0.8em;
+  }
+
+  .bz-cardform__pair--duo .bz-field label {
+    display: block;
+    white-space: normal;
+  }
+}
+
+/* Carte basse (téléphone court, hauteur de la carte sous 465 px environ) : sans la phrase d'accroche ; plus basse
+   encore (sous 418 px), écarts resserrés : le formulaire tient jusqu'à 400 px (`castle.portraitFormMin`) */
+@container (max-height: 25rem) {
+  .bz-cardform__lead {
+    display: none;
+  }
+}
+
+@container (max-height: 22.5rem) {
+  .bz-cardform__form {
+    gap: 0.4em;
+  }
+
+  .bz-cardform__pair {
+    row-gap: 0.4em;
+  }
+
+  .bz-field {
+    gap: 0.2em;
+  }
+}
+
+/* Portrait : marges de la carte resserrées (le formulaire tient sans défiler) */
+@media (max-aspect-ratio: 6 / 5) {
+  .bz-cardform {
+    --pad-x: calc(var(--bz-form-w, 30rem) * 0.1);
+    --pad-y: calc(var(--bz-form-h, 46rem) * 0.07);
+  }
+}
+
+.bz-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.bz-field--grow {
+  flex: 1;
+  min-height: 0;
+}
+
+.bz-field label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  font-family: var(--megrim);
+  font-size: 1em;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.05em currentColor;
+}
+
+.bz-field__req {
+  -webkit-text-stroke: 0;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.bz-field__error {
+  margin-left: auto;
+  font-style: normal;
+  color: #c4162f;
+  -webkit-text-stroke: 0.05em currentColor;
+}
+
+.bz-field input,
+.bz-field select,
+.bz-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.3em 0;
+  border: 0;
+  border-bottom: 1.5px solid rgb(5 5 5 / 0.32);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.bz-field select {
+  appearance: none;
+  padding-right: 1.4em;
+  background: no-repeat right 0.1em center / 0.8em url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23050505' stroke-width='1.6'/%3E%3C/svg%3E");
+  cursor: pointer;
+}
+
+.bz-field textarea {
+  flex: 1;
+  min-height: 3.2em;
+  padding: 0.45em 0.6em;
+  border: 1.5px solid rgb(5 5 5 / 0.32);
+  border-radius: 0.6em;
+  resize: none;
+}
+
+.bz-field input:focus-visible,
+.bz-field select:focus-visible,
+.bz-field textarea:focus-visible {
+  border-color: var(--bz-ink);
+  box-shadow: 0 1.5px 0 var(--bz-accent);
+}
+
+.bz-field textarea:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--bz-accent);
+}
+
+.bz-field [aria-invalid] {
+  border-color: #c4162f;
+}
+
+.bz-cardform__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.bz-cardform__status {
+  margin: 0;
+  min-width: 0;
+  font-size: 1em;
+}
+
+.bz-cardform__send,
+.bz-contact__again {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7em;
+  height: 2.7em;
+  padding: 0 1.3em 0 1.6em;
+  border: 1.5px solid var(--bz-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: var(--megrim);
+  font-size: 1em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-text-stroke: 0.05em currentColor;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.bz-cardform__send svg {
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bz-cardform__send:hover,
+.bz-cardform__send:focus-visible,
+.bz-contact__again:hover,
+.bz-contact__again:focus-visible {
+  background: var(--bz-ink);
+  color: var(--bz-bg);
+  outline: none;
+}
+
+.bz-cardform__send:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* Confirmation : à la place de la carte, une fois au sommet du château */
+.bz-contact__done {
+  position: absolute;
+  left: var(--bz-form-l, 50%);
+  top: var(--bz-form-t, 50%);
+  width: var(--bz-form-w, 30rem);
+  height: var(--bz-form-h, 30rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2em;
+  text-align: center;
+  font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.0235));
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.5s, visibility 0s 0.5s;
+}
+
+.bz-contact[data-state="sent"][data-crowned] .bz-contact__done {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.6s 0.15s, visibility 0s;
+}
+
+/* Portrait : la carte était posée devant le château (centré, entier), la confirmation passe donc sur lui :
+   halo de papier sous le texte (comme la phrase), bouton sur le papier (2026-12-26) */
+.bz-contact__done > p {
+  text-shadow: 0 0 0.1em var(--bz-bg), 0 0 0.22em var(--bz-bg), 0 0 0.4em var(--bz-bg), 0 0 0.6em var(--bz-bg);
+}
+
+.bz-contact__done .bz-contact__again {
+  background: var(--bz-bg);
+}
+
+.bz-contact__done .bz-contact__again:hover,
+.bz-contact__done .bz-contact__again:focus-visible {
+  background: var(--bz-ink);
+}
+
+.bz-contact__done-title {
+  margin: 0;
+  font-family: var(--megrim);
+  font-size: max(22px, calc(40 * var(--s)));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.06em currentColor;
+}
+
+.bz-contact__done-line {
+  margin: 0;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-contact__done,
+  .bz-contact[data-state="sent"][data-crowned] .bz-contact__done {
+    transition: none;
+  }
+}
+
+/* Sans WebGL : le formulaire seul sur le papier (bristol en CSS), centré ; la confirmation à sa place */
+html[data-bz-nogl] .bz-contact__phrase {
+  top: max(92px, 14svh);
+  translate: -50% 0;
+}
+
+html[data-bz-nogl] .bz-cardform {
+  --bz-form-w: min(92vw, 30rem);
+  --bz-form-h: min(calc(min(92vw, 30rem) / 0.6404), calc(100svh - max(92px, 14svh) - 96px));
+  left: 50%;
+  top: auto;
+  bottom: 16px;
+  translate: -50% 0;
+  background: #f7f6f1;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 12px 32px rgb(0 0 0 / 0.12);
+}
+
+html[data-bz-nogl] .bz-contact[data-state="sent"] .bz-cardform {
+  visibility: hidden !important;
+}
+
+html[data-bz-nogl] .bz-contact[data-state="sent"] .bz-contact__done {
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(92vw, 30rem);
+  height: auto;
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Cibles du focus du bouton « Explorer le lab » et de la navigation, pas des contrôles : pas d'anneau */
+.bz-word:focus,
+.bz-tunnel:focus,
+.bz-contact:focus {
+  outline: none;
+}
+
+.bz-word__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Sans WebGL : le mot en CSS à la place de BIZARRE, déplacé par scroll.ts */
+html[data-bz-nogl] .bz-word__title {
+  left: calc(873.5 * var(--sx));
+  top: calc(var(--yb) - 117.5 * var(--sx));
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  translate: -50% calc(-50% + 0.101em);
+  font-family: "Ratfern", "Unbounded Variable", sans-serif;
+  font-weight: 850;
+  letter-spacing: -0.009em;
+  font-size: calc(1373 * var(--sx) / 4.091 * min(1, 7.4 / var(--len)));
+  line-height: 1;
+  text-transform: uppercase;
+  color: transparent;
+  background: linear-gradient(#000 30%, rgb(0 0 0 / 0.64) 64%, rgb(0 0 0 / 0.02) 100%);
+  background-clip: text;
+}
+
+.bz-word__line {
+  position: absolute;
+  left: calc(828.5 * var(--sx));
+  top: calc(760 * var(--sy) - var(--cap));
+  width: min(92vw, calc(780 * var(--sx)));
+  margin: 0;
+  translate: -50% 0;
+  font-family: var(--megrim);
+  font-size: max(16px, calc(21 * var(--s)));
+  line-height: 1.4;
+  letter-spacing: 0.16em;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bz-word__dot {
+  display: inline-block;
+  width: 0.66em;
+  height: 0.66em;
+  margin-right: 0.75em;
+  border-radius: 50%;
+  background: var(--bz-accent);
+  vertical-align: -0.02em;
+}
+
+/* Fin : alerte de la pression à la place des légendes, puis le mot formé par le liquide (dans la scène ;
+   titre pour les lecteurs d'écran, repli sans WebGL à la place de BIZARRE) et sa légende ; caché avant
+   l'éclatement (scroll.ts le montre) */
+.bz-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bz-final__title {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* Tunnel de la fin (après le zoom dans le trou du R, `portal.ts`) : grands mots placés et condensés par le
+   canvas (tunnel/words.ts), comme ceux du tunnel de l'accueil, aux capitales de /bizarre ; leur liste
+   pour les lecteurs d'écran, montrée en mouvement réduit et sans WebGL (fondue par scroll.ts) */
+.bz-tunnel {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bz-tunnel__list {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  list-style: none;
+}
+
+.bz-tunnel__words {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  perspective: 1100px;
+}
+
+.bz-tunnel__word {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.75rem, 1.6vw, 1.4rem);
+  width: max-content;
+  max-width: 92vw;
+  color: #f4f6ff;
+  text-align: center;
+  visibility: hidden;
+  opacity: 0;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity, filter;
+}
+
+.bz-tunnel__text,
+.bz-tunnel__name {
+  font-family: "Unbounded Variable", "Unbounded", sans-serif;
+  font-variation-settings: "wght" 900;
+  line-height: 0.95;
+  letter-spacing: -0.035em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.bz-tunnel__text {
+  font-size: clamp(2.4rem, 6.4vw, 6.75rem);
+  /* Lueur de nébuleuse : le mot reste lisible sur la Voie lactée et la lumière du bout */
+  text-shadow:
+    0 0 0.45em rgb(120 150 255 / 0.32),
+    0 0 0.08em rgb(10 16 34 / 0.6);
+}
+
+/* Rechargée loin du haut (params.ts, `DEEP_FROM`) : rien de l'accueil avant le premier pas du défilement */
+html[data-bz-deep] :is(.bz-hero, .bz-hero-word, .bz-mark, .bz-poster__word) {
+  visibility: hidden;
+}
+
+/* Chauffe au chargement (tunnel/words.ts) : couleurs du papier, lueurs comprises (invisibles même superposées) */
+.bz-tunnel__words.is-warm .bz-tunnel__word {
+  color: var(--bz-bg);
+}
+
+.bz-tunnel__words.is-warm .bz-tunnel__text {
+  text-shadow:
+    0 0 0.45em color-mix(in srgb, var(--bz-bg) 32%, transparent),
+    0 0 0.08em color-mix(in srgb, var(--bz-bg) 60%, transparent);
+}
+
+.bz-tunnel__words.is-warm .bz-tunnel__note {
+  text-shadow: 0 0 12px color-mix(in srgb, var(--bz-bg) 85%, transparent);
+}
+
+.bz-tunnel__part {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Lignes figées sur l'état condensé (tunnel/words.ts) : la vapeur, plus espacée, ne change pas de ligne */
+.bz-tunnel__text.is-line {
+  white-space: nowrap;
+}
+
+.bz-tunnel__text.is-stacked .bz-tunnel__part {
+  display: block;
+}
+
+.bz-tunnel__char {
+  display: inline-block;
+  will-change: font-variation-settings, filter, opacity;
+}
+
+.bz-tunnel__note {
+  max-width: 16em;
+  font-family: var(--megrim);
+  font-size: max(16px, calc(22 * var(--s)));
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #d6ddf5;
+  -webkit-text-stroke: 0.05em currentColor;
+  text-shadow: 0 0 12px rgb(5 8 20 / 0.85);
+}
+
+/* Liste montrée (mouvement réduit sur le tunnel immobile, sans WebGL sur le papier) */
+html[data-bz-nogl] .bz-tunnel__list {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.9rem, 2.2svh, 1.6rem);
+  width: auto;
+  height: auto;
+  clip-path: none;
+  white-space: normal;
+  color: var(--bz-ink);
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+}
+
+html[data-bz-nogl] .bz-tunnel__words {
+  display: none;
+}
+
+.bz-tunnel__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bz-tunnel__name {
+  font-size: clamp(1.6rem, 3.6vw, 3.2rem);
+}
+
+html[data-bz-nogl] .bz-tunnel__list .bz-tunnel__note {
+  color: var(--bz-ink);
+  text-shadow: none;
+}
+
+/* Dans le tunnel (nuit) : en-tête et curseur au repos en clair */
+.bz-logo,
+.bz-nav__link {
+  transition: color 0.5s ease;
+}
+
+html[data-bz-night] .bz-header {
+  --bz-ink: #f4f6ff;
+}
+
+/* Formule : consigne à la place des légendes (même style), pastilles posées par pills.ts (translate
+   depuis le coin, taille et corps du texte en variables) ; leur verre est dans le canvas */
+.bz-recipe {
+  position: absolute;
+  inset: 0;
+}
+
+.bz-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: var(--bz-pill-size, 96px);
+  height: var(--bz-pill-size, 96px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: var(--megrim);
+  font-size: var(--bz-pill-font, 22px);
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: grab;
+  opacity: 0;
+  visibility: hidden;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Interlettrage compensé à droite : le mot reste centré. Il prend une part de la gelée de la goutte
+   (transform écrit par pills.ts). */
+.bz-pill__label {
+  padding-left: 0.1em;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.bz-pill[data-state="drag"] {
+  z-index: 2;
+  cursor: grabbing;
+}
+
+.bz-pill[data-state="absorb"],
+.bz-pill[data-state="out"] {
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Dans la fiole : cachée (visibility écrite par pills.ts), sa place reste vide */
+.bz-pill[data-state="in"] {
+  pointer-events: none;
+}
+
+/* Sans le verre (pas de WebGL, ou canvas pas encore prêt) : pastille en CSS, comme le bouton */
+.bz-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.95) 0%,
+    color-mix(in oklab, var(--pill-accent) 18%, white) 55%,
+    rgb(255 255 255 / 0.96) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 3px rgb(255 255 255 / 0.9),
+    0 1.5px 0 -0.5px color-mix(in oklab, var(--pill-accent) 80%, white),
+    0 0 18px color-mix(in oklab, var(--pill-accent) 14%, transparent),
+    0 26px 18px -14px color-mix(in oklab, var(--pill-accent) 55%, transparent),
+    0 8px 16px -10px rgb(0 0 0 / 0.1);
+}
+
+html[data-bz-ready]:not([data-bz-nogl]) .bz-pill::before {
+  visibility: hidden;
+}
+
+/* Verre WebGL : l'anneau de focus est dessiné par le canvas */
+html[data-bz-ready]:not([data-bz-nogl]) .bz-pill:focus-visible {
+  outline: none;
+}
+
+/* Portrait (largeur / hauteur ≤ 1,2) : mot sur 82 % de la largeur, ballon de rayon --r (27 % de la
+   largeur, borné par la hauteur), haut des capitales du mot 0,05 rayon sous le centre du ballon ;
+   accroche 0,4 rayon sous le ballon, bouton 76 px plus bas (centre, demi-hauteur 24 px) ; groupe de
+   la lèvre (1,94 rayon au-dessus du centre) au bas du bouton centré entre l'en-tête (80 px) et la
+   marge basse (24 px). Même calcul dans layout.ts (PORTRAIT). */
+@media (max-aspect-ratio: 6/5) {
+  :root {
+    --r: min(27vw, calc((100svh - 204px) / 3.34));
+    --ball-y: calc(50svh - 22px + 0.27 * var(--r));
+    --yb: calc(var(--ball-y) + 0.05 * var(--r) + 235 * var(--sx));
+  }
+
+  .bz-tagline {
+    top: calc(var(--ball-y) + 1.4 * var(--r) - var(--cap));
+  }
+
+  .bz-explore {
+    top: calc(var(--ball-y) + 1.4 * var(--r) + 76px);
+  }
+
+  .bz-word__line {
+    top: calc(var(--ball-y) + 1.4 * var(--r) - var(--cap));
+    width: min(88vw, 34rem);
+  }
+}
+
+/* Petits écrans : le repère vertical gênerait le mot */
+@media (max-width: 40rem) {
+  .bz-mark {
+    display: none;
+  }
+
+  .bz-nav {
+    gap: 18px;
+  }
+}
+
+/* Fiole au clavier (dom/FlaskKey) : bouton transparent, posé sur le ballon tant qu'il a le focus ;
+   le pointeur le traverse */
+.bz-flask-key {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  pointer-events: none !important;
+  opacity: 0;
+}
+
+.bz-page .bz-flask-key:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--bz-ink);
+  outline-offset: 6px;
+  box-shadow: 0 0 0 10px color-mix(in oklab, var(--bz-accent) 22%, transparent);
+}
+
+html[data-bz-nogl] .bz-flask-key {
+  display: none;
+}
+
+/* Toucher (dom/BizarreGhost) : pastille fantôme « Secouer » près de la fiole, une fois, puis effacée */
+.bz-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.9;
+  transition:
+    opacity 0.45s cubic-bezier(0.2, 0.9, 0.3, 1),
+    scale 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.bz-ghost[data-on="true"] {
+  opacity: 1;
+  scale: 1;
+}
+
+.bz-ghost__pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  color: var(--bz-ink);
+  white-space: nowrap;
+}
+
+/* Pastille du curseur (verbe) et fantôme du toucher : le verre du bouton « Explorer le lab » de la
+   maquette, en CSS. Corps presque transparent (fond flouté et éclairci, voile de l'accent au milieu,
+   bande claire sous le haut, bas blanchi), reflets de fenêtre dans les bouts arrondis et éclats au bas,
+   filet blanc du bord sur un anneau teinté, filet coloré en haut ; dessous : ton clair, bande saturée
+   de l'accent qui s'estompe, halo. Une seule paroi : le filet blanc (l'anneau intérieur des bouts, l'anneau
+   teinté et les reflets internes du bord faisaient une double paroi, retirés le 2026-12-26). */
+.lab-cursor:not([data-shape="idle"], [data-shape="link"], [data-shape="text"]) .lab-cursor__pill,
+.bz-ghost__pill {
+  border-color: transparent;
+  background:
+    radial-gradient(ellipse 13px 8px at 13px 32%, rgb(255 255 255 / 0.9), transparent 75%),
+    radial-gradient(ellipse 11px 7px at calc(100% - 12px) 70%, rgb(255 255 255 / 0.85), transparent 75%),
+    radial-gradient(circle at 16% 86%, #fff 0 1px, transparent 2.5px),
+    radial-gradient(circle at 82% 88%, #fff 0 1px, transparent 2.5px),
+    radial-gradient(circle at 63% 90%, rgb(255 255 255 / 0.9) 0 0.8px, transparent 2px),
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.5) 0%,
+      rgb(255 255 255 / 0.92) 8%,
+      color-mix(in oklab, var(--bz-accent) 10%, rgb(255 255 255 / 0.55)) 26%,
+      color-mix(in oklab, var(--bz-accent) 17%, rgb(255 255 255 / 0.48)) 60%,
+      color-mix(in oklab, var(--bz-accent) 9%, rgb(255 255 255 / 0.62)) 80%,
+      rgb(255 255 255 / 0.96) 93%,
+      rgb(255 255 255 / 0.75) 100%
+    );
+  backdrop-filter: blur(9px) saturate(1.5) brightness(1.12);
+  -webkit-backdrop-filter: blur(9px) saturate(1.5) brightness(1.12);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.95),
+    0 -0.5px 0 0 color-mix(in oklab, var(--bz-accent) 30%, transparent),
+    0 1.5px 0 0 color-mix(in oklab, var(--bz-accent) 55%, #fff),
+    0 3.5px 0 0 var(--bz-accent),
+    0 6px 8px -2px color-mix(in oklab, var(--bz-accent) 65%, transparent),
+    0 0 16px 4px rgb(255 255 255 / 0.65),
+    0 2px 28px 6px color-mix(in oklab, var(--bz-accent) 16%, transparent);
+}
+
+.bz-ghost__verb {
+  font-family: var(--megrim);
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: 0.19em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.075em currentColor;
+}
+
+/* Appui qui pulse */
+.bz-ghost__tap {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1.5px solid var(--bz-ink);
+  opacity: 0.7;
+  animation: bz-ghost-tap 1.3s ease-out infinite;
+}
+
+@keyframes bz-ghost-tap {
+  0% {
+    scale: 0.6;
+    opacity: 0.8;
+  }
+  70%,
+  100% {
+    scale: 1.5;
+    opacity: 0;
+  }
+}
+
+/* Curseur contextuel (components/ui/ContextCursor, dom/BizarreCursor) : point net dans une lentille de
+   verre au repos, pastille de verre avec verbe (Megrim, épaissi, sans icône) sur la fiole, la pastille
+   elle-même animée (« Secouer » se secoue, « Retourner » bascule), lentille agrandie sur les liens et
+   boutons. Mêmes règles que le Labo (globals.css), aux couleurs de /bizarre.
+   Première apparition de la lentille, puis de la pastille : le GPU compile les shaders de leurs
+   backdrop-filter (50 à 110 ms d'image) ; fait pendant le chargement par deux copies de chauffe. */
+.lab-cursor {
+  display: none;
+}
+
+.lab-cursor__progress,
+.lab-cursor__note {
+  display: none;
+}
+
+/* Copies de chauffe du curseur (dom/BizarreCursor) : invisibles, mais dessinées */
+.lab-cursor.bz-cursor-warm {
+  opacity: 0.004;
+  transition: none;
+}
+
+.bz-cursor-warm .lab-cursor__ring {
+  transform: translate(48px, 48px);
+}
+
+/* Verbes sans icône (demandé) : la pastille se mesure sur le texte seul (ContextCursor) */
+.lab-cursor__icon {
+  display: none;
+}
+
+/* Pastille de la formule tenue (`CURSOR_GRAB_HAND`, html[data-bz-grab="hand"]) : main fermée à la place
+   du verbe, dans une lentille ronde qui se resserre en la saisissant. Les verbes animés « Glisser » puis
+   « Verser » (plus bas) restent : sans l'attribut, ils reviennent. */
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__pill {
+  width: 46px !important;
+  height: 46px !important;
+  animation: bz-hand-grip 0.34s cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__verb {
+  display: none;
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__icon {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  color: var(--bz-ink);
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__icon svg {
+  display: none;
+  grid-area: 1 / 1;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  stroke-width: 2;
+}
+
+html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"]:is([data-shape="glisser"], [data-shape="verser"]) .lab-cursor__icon svg[data-icon="saisir"] {
+  display: block;
+}
+
+@keyframes bz-hand-grip {
+  0% {
+    transform: scale(1.12);
+  }
+  55% {
+    transform: scale(0.9);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-bz-grab="hand"] .lab-cursor[data-grip="closed"] .lab-cursor__pill {
+    animation: none;
+  }
+}
+
+/* « Secouer » : la pastille entière se secoue (comme l'ancienne icône en vague), puis un temps de repos */
+.lab-cursor[data-shape="secouer"] .lab-cursor__pill,
+.bz-ghost[data-shape="secouer"] .bz-ghost__pill {
+  animation: bz-pill-shake 1.1s ease-in-out infinite;
+}
+
+@keyframes bz-pill-shake {
+  0%,
+  52%,
+  100% {
+    transform: none;
+  }
+  6% {
+    transform: translateX(-3px) rotate(-7deg);
+  }
+  13% {
+    transform: translateX(3px) rotate(6deg);
+  }
+  20% {
+    transform: translateX(-2px) rotate(-4.5deg);
+  }
+  27% {
+    transform: translateX(2px) rotate(3deg);
+  }
+  34% {
+    transform: translateX(-1px) rotate(-1.5deg);
+  }
+  42% {
+    transform: rotate(0.6deg);
+  }
+}
+
+/* « Retourner » (fiole qu'on vide) : la pastille bascule bout droit en bas comme une bouteille qu'on
+   veut vider, secouée par à-coups le long de son axe, puis se redresse avec un petit rebond */
+.lab-cursor[data-shape="retourner"] .lab-cursor__pill {
+  animation: bz-pill-pour 1.9s ease-in-out infinite;
+}
+
+@keyframes bz-pill-pour {
+  0%,
+  86%,
+  100% {
+    transform: none;
+  }
+  16% {
+    transform: rotate(31deg);
+  }
+  21% {
+    transform: rotate(27deg) translateX(5px);
+  }
+  26% {
+    transform: rotate(30deg) translateX(-2px);
+  }
+  31% {
+    transform: rotate(27deg) translateX(5px);
+  }
+  36% {
+    transform: rotate(30deg) translateX(-2px);
+  }
+  41% {
+    transform: rotate(27deg) translateX(5px);
+  }
+  47% {
+    transform: rotate(29deg);
+  }
+  66% {
+    transform: rotate(-4deg);
+  }
+  76% {
+    transform: rotate(1.5deg);
+  }
+}
+
+/* Lettres de « Retourner » (découpées par dom/BizarreCursor) : quand la pastille bascule, elles tombent
+   au fond, contre le bout droit, en tas (--dx, --dy, --r : place dans le tas, px et ° dans le repère de la
+   pastille), sont soulevées à chaque à-coup (en retard sur la pastille) et retombent contre le bout, puis
+   reprennent vite leur place avec un petit rebond quand elle se redresse. Même durée que bz-pill-pour. */
+.bz-letter {
+  display: inline-block;
+}
+
+.lab-cursor[data-shape="retourner"] .bz-letter {
+  animation: bz-letter-fall 1.9s infinite;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+
+@keyframes bz-letter-fall {
+  0%,
+  5% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.95, 0.55);
+  }
+  18% {
+    transform: translate(calc(var(--dx) * 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: ease-out;
+  }
+  21% {
+    transform: translate(calc(var(--dx) * 1px - 6px), calc(var(--dy) * 1px - 3px)) rotate(calc(var(--r) * 1.25deg));
+    animation-timing-function: ease-in;
+  }
+  26% {
+    transform: translate(calc(var(--dx) * 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: ease-out;
+  }
+  31% {
+    transform: translate(calc(var(--dx) * 1px - 6px), calc(var(--dy) * 1px - 3px)) rotate(calc(var(--r) * 0.8deg));
+    animation-timing-function: ease-in;
+  }
+  36% {
+    transform: translate(calc(var(--dx) * 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: ease-out;
+  }
+  41% {
+    transform: translate(calc(var(--dx) * 1px - 4px), calc(var(--dy) * 1px - 2px)) rotate(calc(var(--r) * 1.15deg));
+    animation-timing-function: ease-in;
+  }
+  46%,
+  50% {
+    transform: translate(calc(var(--dx) * 1px), calc(var(--dy) * 1px)) rotate(calc(var(--r) * 1deg));
+    animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  58% {
+    transform: translate(0, -2px) rotate(calc(var(--r) * -0.1deg));
+    animation-timing-function: ease-in-out;
+  }
+  62%,
+  100% {
+    transform: none;
+  }
+}
+
+/* « Défiler » : les lettres défilent une à une comme sur une molette (sortent par le bas de la pastille,
+   qui les rogne, et reviennent par le haut avec un léger rebond) ; la pastille s'enfonce un peu. */
+.lab-cursor[data-shape="defiler"] .lab-cursor__pill {
+  overflow: hidden;
+  animation: bz-pill-nudge 1.6s ease-in-out infinite;
+}
+
+.lab-cursor[data-shape="defiler"] .bz-letter {
+  animation: bz-letter-scroll 1.6s infinite;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+@keyframes bz-pill-nudge {
+  0%,
+  30%,
+  72%,
+  100% {
+    transform: none;
+  }
+  44% {
+    transform: translateY(3px);
+  }
+  60% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes bz-letter-scroll {
+  0%,
+  30% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45);
+  }
+  44% {
+    transform: translateY(28px);
+  }
+  44.1% {
+    transform: translateY(-28px);
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.35, 1.3);
+  }
+  62%,
+  100% {
+    transform: none;
+  }
+}
+
+/* « Glisser » : la pastille glisse d'un côté puis de l'autre en se penchant vers l'avant, ses lettres
+   traînent derrière (d'autant plus loin du bout qui mène, en accordéon) puis la rattrapent. */
+.lab-cursor[data-shape="glisser"] .lab-cursor__pill {
+  animation: bz-pill-slide 1.5s ease-in-out infinite;
+}
+
+.lab-cursor[data-shape="glisser"] .bz-letter {
+  animation: bz-letter-drag 1.5s ease-in-out infinite;
+}
+
+@keyframes bz-pill-slide {
+  0%,
+  42%,
+  50%,
+  92%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateX(14px) skewX(-10deg);
+  }
+  32% {
+    transform: translateX(11px) skewX(3deg);
+  }
+  70% {
+    transform: translateX(-14px) skewX(10deg);
+  }
+  82% {
+    transform: translateX(-11px) skewX(-3deg);
+  }
+}
+
+@keyframes bz-letter-drag {
+  0%,
+  42%,
+  50%,
+  92%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateX(calc(var(--lag-left) * -11px));
+  }
+  32% {
+    transform: translateX(calc(var(--lag-left) * 3.5px));
+  }
+  70% {
+    transform: translateX(calc(var(--lag-right) * 11px));
+  }
+  82% {
+    transform: translateX(calc(var(--lag-right) * -3.5px));
+  }
+}
+
+/* « Verser » (pastille tenue au-dessus de la fiole) : la pastille s'incline comme un flacon qu'on verse,
+   ses lettres glissent jusqu'au bout bas (--sx) et s'en écoulent une à une, la plus proche d'abord (--d) :
+   elles tombent hors de la pastille en rapetissant comme des gouttes, puis reparaissent à leur place quand
+   elle se redresse (transform seulement : pas d'opacité sous le verre). */
+.lab-cursor[data-shape="verser"] .lab-cursor__pill {
+  animation: bz-pill-tip 2.4s ease-in-out infinite;
+}
+
+.lab-cursor[data-shape="verser"] .bz-letter {
+  animation: bz-letter-pour 2.4s infinite;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+
+@keyframes bz-pill-tip {
+  0%,
+  92%,
+  100% {
+    transform: none;
+  }
+  10% {
+    transform: rotate(25deg);
+  }
+  15% {
+    transform: rotate(21deg);
+  }
+  20%,
+  46% {
+    transform: rotate(23deg);
+  }
+  56% {
+    transform: rotate(-3deg);
+  }
+  64% {
+    transform: rotate(1deg);
+  }
+  72% {
+    transform: none;
+  }
+}
+
+@keyframes bz-letter-pour {
+  0%,
+  9% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  17% {
+    transform: translateX(calc(var(--sx) * 1px));
+    animation-timing-function: cubic-bezier(0.45, 0, 1, 0.7);
+  }
+  27% {
+    transform: translate(calc(var(--sx) * 1px + 19px), 34px) rotate(calc(var(--r) * 1.6deg)) scale(0);
+  }
+  27.1%,
+  54% {
+    transform: scale(0);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.35, 1.2);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  65%,
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-tunnel__list {
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(0.9rem, 2.2svh, 1.6rem);
+    width: auto;
+    height: auto;
+    clip-path: none;
+    white-space: normal;
+    color: #f4f6ff;
+    text-align: center;
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .bz-tunnel__words {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-cursor__pill,
+  .bz-ghost__pill,
+  .bz-letter {
+    animation: none !important;
+  }
+}
+
+html[data-bz-freeze] :is(.lab-cursor__pill, .bz-ghost__pill, .bz-letter) {
+  animation: none !important;
+}
+
+@media (pointer: fine) {
+  html[data-cursor="on"],
+  html[data-cursor="on"] * {
+    cursor: none !important;
+  }
+
+  html[data-cursor="on"] :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+    cursor: text !important;
+  }
+
+  .lab-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10000;
+    display: block;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+
+  .lab-cursor.is-hidden,
+  .lab-cursor[data-shape="text"] {
+    opacity: 0;
+  }
+
+  .lab-cursor__ring,
+  .lab-cursor__dot {
+    position: fixed;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+
+  /* Lentille (repos, liens) ou pastille (verbe) : largeur et hauteur posées par le curseur */
+  .lab-cursor__pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 36px;
+    height: 36px;
+    translate: -50% -50%;
+    border-radius: 999px;
+    border: 1px solid rgb(5 5 5 / 0.12);
+    background: rgb(255 255 255 / 0.06);
+    backdrop-filter: blur(1.5px) saturate(1.8);
+    -webkit-backdrop-filter: blur(1.5px) saturate(1.8);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.9),
+      inset 0 0 0 1px rgb(255 255 255 / 0.35),
+      0 8px 20px -10px rgb(5 5 5 / 0.4);
+    transition:
+      width 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15),
+      height 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15),
+      background-color 0.3s ease,
+      scale 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  }
+
+  /* Pastille (verbe) : le verre du bouton, plus haut (règle commune avec le fantôme du toucher) */
+
+  .lab-cursor.is-down .lab-cursor__pill {
+    scale: 0.92;
+  }
+
+  .lab-cursor__content {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: max-content;
+    translate: -50% -50%;
+    white-space: nowrap;
+    color: var(--bz-ink);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.18s ease,
+      visibility 0s 0.18s;
+  }
+
+  .lab-cursor__verb {
+    font-family: var(--megrim);
+    font-size: 16px;
+    line-height: 1;
+    letter-spacing: 0.19em;
+    text-transform: uppercase;
+    color: var(--bz-ink);
+    -webkit-text-stroke: 0.075em currentColor;
+  }
+
+  .lab-cursor:not([data-shape="idle"], [data-shape="link"], [data-shape="text"]) .lab-cursor__content {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.3s ease 0.12s;
+  }
+
+  .lab-cursor__dot {
+    transition: opacity 0.2s ease;
+  }
+
+  .lab-cursor:not([data-shape="idle"], [data-shape="link"]) .lab-cursor__dot {
+    opacity: 0;
+  }
+
+  .lab-cursor__dot::before {
+    content: "";
+    position: absolute;
+    left: -3px;
+    top: -3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bz-ink);
+    transition: background-color 0.5s ease;
+  }
+
+  /* Tunnel (nuit) : point et lentille au repos en clair */
+  html[data-bz-night] .lab-cursor__dot::before {
+    background: #f4f6ff;
+  }
+
+  html[data-bz-night] .lab-cursor:is([data-shape="idle"], [data-shape="link"]) .lab-cursor__pill {
+    border-color: rgb(244 246 255 / 0.35);
+  }
+}

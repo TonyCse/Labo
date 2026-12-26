@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
       "src/components/{canvas,flask,background,words,tunnel,universe}/**/*.{ts,tsx}",
       // Fin du parcours : voile commun et scènes des variantes du contact
       "src/components/contact/{ExitVeil.tsx,variants/**/*.{ts,tsx}}",
+      // Bizarre Studio (/bizarre) : scène et fiole
+      "src/features/bizarre/{canvas,flask}/**/*.{ts,tsx}",
     ],
     rules: { "react-hooks/immutability": "off" },
   },

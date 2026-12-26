@@ -9,7 +9,7 @@ import { Header } from '@/components/ui/Header';
 import { Providers } from '@/components/ui/Providers';
 import { ScrollGauge } from '@/components/ui/ScrollGauge';
 import { SmoothScroll } from '@/components/ui/SmoothScroll';
-import './globals.css';
+import '../globals.css';
 
 export const metadata: Metadata = {
   title: 'Labo — laboratoire de communication',
