@@ -19,6 +19,7 @@ import { attachTunnelWords, hideTunnelWords, placeTunnelWords } from '../tunnel/
 import { backgroundUniforms, FULLSCREEN_VS } from './backgroundGlsl';
 import { finalWord } from './finalWord';
 import { PORTAL_FS } from './portalShader';
+import { sceneStage } from './SceneReady';
 import { srgb } from './srgb';
 
 // Fin de /bizarre, après le mot liquide : la caméra plonge dans le trou du R (`portal.ts`). Le zoom est
@@ -133,6 +134,15 @@ function renderBloom(gl: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, {
   blur.render(gl, bright, null);
   gl.setRenderTarget(previous);
 }
+
+/** Ce que MipmapBlurPass ne déclare pas : ses deux matériaux, sa scène et sa caméra plein écran. */
+type BlurInternals = {
+  scene: THREE.Scene;
+  camera: THREE.Camera;
+  fullscreenMaterial: THREE.Material | null;
+  downsamplingMaterial: THREE.Material;
+  upsamplingMaterial: THREE.Material;
+};
 
 /** Pointeur en -1 → 1 (regard de la caméra du tunnel), relevé sur window (le DOM passe par-dessus). */
 const pointer = { x: 0, y: 0 };
@@ -295,18 +305,31 @@ export function Portal() {
     bloom.brightPass.material.smoothing = t.bloomSmoothing;
     bloom.blur.radius = t.bloomRadius;
 
-    // Programmes du tunnel compilés pour la cible linéaire (sinon refaits au premier rendu), dès l'arrivée ;
-    // puis un rendu à vide (tampons envoyés, programmes liés) : la première image du zoom ne saute pas
-    if (prepared.current === 'no') {
+    // Programmes du tunnel compilés pour la cible linéaire (sinon refaits au premier rendu), une fois
+    // l'accueil arrivé et le reste de la scène compilé (avant, ils retardaient l'arrivée) ; puis un rendu à
+    // vide (tampons envoyés, programmes liés) : la première image du zoom ne saute pas
+    if (prepared.current === 'no' && sceneStage.later) {
       prepared.current = 'compiling';
       const previous = gl.getRenderTarget();
       gl.setRenderTarget(target);
-      gl.compileAsync(world.scene, world.camera)
-        .catch(() => undefined)
-        .then(() => {
-          if (prepared.current === 'compiling') prepared.current = 'warm';
-        });
+      const jobs = [gl.compileAsync(world.scene, world.camera)];
+      // Passes de l'image (parties vives, flou en mips, étalonnage dans `graded`) : cibles linéaires, mêmes
+      // programmes pour toutes ; sinon compilées au rendu à vide, sur le fil principal (80 ms à la première
+      // visite, sur l'accueil déjà paru)
+      gl.setRenderTarget(parts.graded);
+      jobs.push(gl.compileAsync(parts.grade.scene, parts.grade.camera));
+      jobs.push(gl.compileAsync(bloom.brightPass.scene, bloom.brightPass.camera));
+      const pass = bloom.blur as unknown as BlurInternals;
+      const keep = pass.fullscreenMaterial;
+      for (const m of [pass.downsamplingMaterial, pass.upsamplingMaterial]) {
+        pass.fullscreenMaterial = m;
+        jobs.push(gl.compileAsync(pass.scene, pass.camera));
+      }
+      if (keep) pass.fullscreenMaterial = keep;
       gl.setRenderTarget(previous);
+      Promise.all(jobs.map((job) => job.catch(() => undefined))).then(() => {
+        if (prepared.current === 'compiling') prepared.current = 'warm';
+      });
     } else if (prepared.current === 'warm') {
       prepared.current = 'done';
       world.warm(gl, target);

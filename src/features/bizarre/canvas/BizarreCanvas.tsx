@@ -18,7 +18,7 @@ import { DotField } from './DotField';
 import { GlassButton } from './GlassButton';
 import { GlassLayer } from './glassLayer/GlassLayer';
 import { Portal } from './Portal';
-import { ReadyStage, SceneReady } from './SceneReady';
+import { LaterStage, ReadyStage, SceneReady } from './SceneReady';
 
 // Canvas unique de /bizarre (fixe, sous le DOM). `flat` : pas de tone mapping, le blanc #FEFEFE et
 // le noir du mot sortent exacts. Le rendu passe par GlassLayer (priorité 1) : la scène droit à l'écran,
@@ -54,10 +54,13 @@ export default function BizarreCanvas() {
           <GlassButton />
           <BizarreWords />
           <FlaskGround />
-          <BurstScene />
-          <Portal />
-          <Balloon />
-          <Cards />
+          {/* Reste de la page : compilé après l'arrivée de l'accueil (même ordre de montage qu'avant) */}
+          <LaterStage>
+            <BurstScene />
+            <Portal />
+            <Balloon />
+            <Cards />
+          </LaterStage>
           <Suspense fallback={null}>
             <BizarreFlask />
             <FlaskBubbles />

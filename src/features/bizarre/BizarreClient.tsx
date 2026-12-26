@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { detectQualityTier, prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
 import { showColor } from './colors';
 import { ControlPanel } from './debug/ControlPanel';
@@ -17,16 +17,27 @@ import { useBizarreTuning } from './tuning';
 // monte le canvas (sans SSR), le curseur contextuel (fantôme au toucher), l'overlay et le panneau ?debug.
 // Teinte montrée : le mélange de la formule, le coloris du mot du manifeste, sinon celui de l'accueil.
 
-const BizarreCanvas = dynamic(() => import('./canvas/BizarreCanvas'), { ssr: false });
+const loadCanvas = () => import('./canvas/BizarreCanvas');
+const BizarreCanvas = dynamic(loadCanvas, { ssr: false });
 // Panneau Leva des réglages : chargé seulement avec ?debug
 const TuningPanel = dynamic(() => import('./debug/TuningPanel'), { ssr: false });
 
 let webglSupport: boolean | null = null;
 const getWebGLSupport = () => (webglSupport ??= supportsWebGL2());
-const noopSubscribe = () => () => {};
 
 export function BizarreClient() {
-  const webgl = useSyncExternalStore(noopSubscribe, getWebGLSupport, () => null);
+  // Sonde WebGL après la première image de l'hydratation (2026-12-26) : créer un contexte peut bloquer le
+  // fil principal (860 ms à froid), l'affiche de l'arrivée (fond, BIZARRE) attendait derrière elle. Le code
+  // du canvas est demandé une image plus tôt.
+  const [webgl, setWebgl] = useState<boolean | null>(webglSupport);
+  useEffect(() => {
+    if (webglSupport !== null) return;
+    let frame = requestAnimationFrame(() => {
+      loadCanvas().catch(() => undefined);
+      frame = requestAnimationFrame(() => setWebgl(getWebGLSupport()));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const overlay = useBizarre((s) => s.overlay);
   const debug = useBizarre((s) => s.debug);
 

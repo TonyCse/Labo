@@ -28,9 +28,9 @@ export const PORTRAIT = {
 } as const;
 
 /** Ballon de la maquette : centre à 0,909 rayon au-dessus de la ligne de base du mot. */
-const BALL_ABOVE_BASELINE = (WORD.box.baseline - FLASK_BALL.y) / FLASK_BALL.radius;
+export const BALL_ABOVE_BASELINE = (WORD.box.baseline - FLASK_BALL.y) / FLASK_BALL.radius;
 /** Du centre du ballon au haut de la lèvre (col incliné), en rayons. */
-const LIP_ABOVE_BALL = 1.94;
+export const LIP_ABOVE_BALL = 1.94;
 
 export interface HeroLayout {
   portrait: boolean;

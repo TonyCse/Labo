@@ -53,9 +53,55 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Canvas caché jusqu'à ce que la scène soit prête (fiole chargée, shaders compilés : SceneReady), puis
-   fondu : le fond, le mot, le verre du bouton et la fiole paraissent ensemble. Haut de 100lvh : sur
+/* Arrivée : l'affiche (`dom/ArrivalPoster.tsx` : trame du fond et BIZARRE au repos, tracés en 2D dès
+   l'hydratation) est là d'emblée, sous le canvas ; le canvas, caché jusqu'à ce que l'accueil soit prêt
+   (fiole chargée, ses shaders compilés : SceneReady), paraît par-dessus en fondu court (`--bz-arrive`,
+   `ARRIVE_MS`) : seuls la fiole et le verre du bouton s'y voient apparaître. Haut de 100lvh : sur
    téléphone, la barre d'adresse repliée découvre encore le canvas (composition en 100svh, en haut) */
+html {
+  --bz-arrive: 0.35s;
+}
+
+.bz-poster {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100lvh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.bz-poster[hidden] {
+  display: none;
+}
+
+.bz-poster__dots,
+.bz-poster__word {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.bz-poster__word canvas {
+  position: absolute;
+}
+
+.bz-poster__svh {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 100svh;
+  visibility: hidden;
+}
+
+/* Sans WebGL : le mot est le repli CSS (la trame reste) */
+html[data-bz-nogl] .bz-poster__word {
+  display: none;
+}
+
 .bz-canvas {
   position: fixed;
   left: 0;
@@ -64,7 +110,7 @@ body {
   height: 100lvh;
   z-index: 0;
   opacity: 0;
-  transition: opacity 0.7s ease;
+  transition: opacity var(--bz-arrive) ease;
   /* Glissé vertical : la page défile ; horizontal : le doigt trace la traînée */
   touch-action: pan-y;
 }
@@ -424,7 +470,7 @@ html[data-bz-glass][data-bz-ready] .bz-explore:focus-visible {
   position: absolute;
   border-radius: inherit;
   pointer-events: none;
-  transition: opacity 0.7s ease;
+  transition: opacity var(--bz-arrive) ease;
 }
 
 .bz-explore::before {
@@ -470,8 +516,8 @@ html[data-bz-glass][data-bz-ready] .bz-explore::before {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.7s ease,
-    visibility 0s 0.7s;
+    opacity var(--bz-arrive) ease,
+    visibility 0s var(--bz-arrive);
 }
 
 /* Focus (?focus=) : seuls les éléments demandés restent visibles ; `pastilles` seule (banc d'essai des
@@ -479,7 +525,9 @@ html[data-bz-glass][data-bz-ready] .bz-explore::before {
 html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="typo"]) [data-bz-part="typo"],
 html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="bouton"]) [data-bz-part="bouton"],
 html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="fiole"]) [data-bz-part="fiole"],
-html[data-bz-focus]:not([data-bz-focus~="pastilles"]) [data-bz-part="pastilles"] {
+html[data-bz-focus]:not([data-bz-focus~="pastilles"]) [data-bz-part="pastilles"],
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="fond"]) .bz-poster__dots,
+html[data-bz-focus]:not([data-bz-focus="pastilles"]):not([data-bz-focus~="typo"]) .bz-poster__word {
   visibility: hidden;
 }
 

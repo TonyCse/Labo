@@ -20,6 +20,7 @@ import { dropAt, EMIT, H_MAX, LiquidSim, type LiquidTuning } from './burstLiquid
 import { DROPS_FS, DROPS_VS, LIQUID_FS, LIQUID_VS, SHARD_FS, SHARD_SHADOW_FS, SHARD_SHADOW_VS, SHARD_VS } from './burstShaders';
 import { finalWord } from './finalWord';
 import { findCounter } from './holes';
+import { sceneStage } from './SceneReady';
 import { blurField, maskToSdf } from './sdf';
 import { srgb } from './srgb';
 import { screenToWorld } from './viewMap';
@@ -535,7 +536,7 @@ export function BurstScene() {
 
     // Passe des gouttes : compilée à la première image (hors scène), pour une cible flottante
     if (drops.width !== width || drops.height !== height) drops.setSize(width, height);
-    if (!compiled.current) {
+    if (!compiled.current && sceneStage.later) {
       compiled.current = true;
       const previous = gl.getRenderTarget();
       gl.setRenderTarget(drops);
@@ -572,7 +573,8 @@ export function BurstScene() {
     }
     if (!show) {
       const w = warmed.current;
-      if (!pending && ss.track && (w.liquid !== ls || w.track !== ss.track)) {
+      // (une fois le reste de la scène compilé et montré : caché, rien n'y serait lié)
+      if (sceneStage.later && !pending && ss.track && (w.liquid !== ls || w.track !== ss.track)) {
         warmed.current = { liquid: ls, track: ss.track };
         warmUp(ls, ss, lm, sm, hm);
       }

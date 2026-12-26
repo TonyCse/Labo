@@ -34,6 +34,16 @@ export default function BizarreLayout({ children }: LayoutProps<'/bizarre'>) {
             mise en ligne. Une seule graisse (850). */}
         <link rel="preconnect" href="https://fonts.cdnfonts.com" crossOrigin="anonymous" />
         <link rel="stylesheet" href="https://fonts.cdnfonts.com/css/ratfern" precedence="default" />
+        {/* Son fichier, demandé dès le HTML (sinon découvert au premier tracé de BIZARRE) : l'affiche de
+            l'arrivée et l'atlas du mot l'attendent. Adresse de la feuille de cdnfonts, à suivre jusqu'à
+            l'auto-hébergement. */}
+        <link
+          rel="preload"
+          href="https://fonts.cdnfonts.com/s/105597/RatfernHeavy-0Wwez.woff"
+          as="font"
+          type="font/woff"
+          crossOrigin="anonymous"
+        />
       </head>
       <body>{children}</body>
     </html>

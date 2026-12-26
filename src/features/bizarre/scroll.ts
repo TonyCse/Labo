@@ -71,6 +71,8 @@ interface Dom {
   hero: HTMLElement | null;
   mark: HTMLElement | null;
   heroWord: HTMLElement | null;
+  /** BIZARRE de l'affiche de l'arrivée (sous le canvas, `dom/ArrivalPoster.tsx`) : même décalage. */
+  posterWord: HTMLElement | null;
   spacer: HTMLElement | null;
   page: HTMLElement | null;
   probe: HTMLElement | null;
@@ -249,6 +251,7 @@ export function stepScroll(timestamp: number) {
   write(dom.hero, 'opacity', r.heroFade >= 1 ? '' : r.heroFade.toFixed(3));
   write(dom.hero, 'visibility', r.heroFade <= 0 ? 'hidden' : '');
   write(dom.heroWord, 'transform', first.shift === 0 ? '' : `translate3d(0, ${first.shift.toFixed(2)}px, 0)`);
+  write(dom.posterWord, 'transform', first.shift === 0 ? '' : `translate3d(0, ${first.shift.toFixed(2)}px, 0)`);
   for (let i = 1; i < WORD_COUNT; i++) {
     const w = r.words[i];
     // Légende : monte en paraissant, immobile tant qu'elle est pleine, monte encore en partant
@@ -339,6 +342,7 @@ export function attachScroll() {
     hero: document.querySelector<HTMLElement>('.bz-hero'),
     mark: document.querySelector<HTMLElement>('.bz-mark'),
     heroWord: document.querySelector<HTMLElement>('.bz-hero-word'),
+    posterWord: document.querySelector<HTMLElement>('.bz-poster__word'),
     spacer: document.querySelector<HTMLElement>('.bz-scroll'),
     page: document.querySelector<HTMLElement>('.bz-page'),
     probe: document.querySelector<HTMLElement>('.bz-lvh'),

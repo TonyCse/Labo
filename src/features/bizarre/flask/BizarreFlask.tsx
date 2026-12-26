@@ -1,11 +1,12 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFlaskMesh } from '@/components/flask/FlaskModel';
 import { burstRuntime } from '../burst';
 import { backgroundUniforms } from '../canvas/backgroundGlsl';
+import { compileAfterArrival } from '../canvas/SceneReady';
 import { srgb } from '../canvas/srgb';
 import { screenToWorld } from '../canvas/viewMap';
 import { wordRuntime } from '../canvas/wordRuntime';
@@ -73,7 +74,7 @@ export function BizarreFlask() {
   );
   useEffect(() => () => geometry.dispose(), [geometry]);
 
-  const { body, shell } = useMemo(() => {
+  const { body, shell, arrival } = useMemo(() => {
     const body = new THREE.ShaderMaterial({
       vertexShader: FLASK_VS,
       fragmentShader: FLASK_BODY_FS,
@@ -170,15 +171,37 @@ export function BizarreFlask() {
       depthTest: true,
       depthFunc: THREE.LessEqualDepth,
     });
-    return { body, shell };
+    // Arrivée : même shader sans les gouttes de la formule (compilé deux fois plus vite, mêmes uniforms) ;
+    // le corps complet, compilé après l'arrivée, prend sa place
+    const arrival = new THREE.ShaderMaterial({
+      vertexShader: FLASK_VS,
+      fragmentShader: FLASK_BODY_FS,
+      uniforms: body.uniforms,
+      defines: { BZ_ARRIVAL: '' },
+      transparent: true,
+      blending: THREE.NoBlending,
+      depthWrite: true,
+      depthTest: true,
+    });
+    return { body, shell, arrival };
   }, []);
   useEffect(
     () => () => {
       body.dispose();
       shell.dispose();
+      arrival.dispose();
     },
-    [body, shell],
+    [body, shell, arrival],
   );
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (full) return;
+    return compileAfterArrival(new THREE.Mesh(geometry, body), () => setFull(true));
+  }, [full, geometry, body]);
+  // Corps complet en place : la variante de l'arrivée n'a plus d'usage
+  useEffect(() => {
+    if (full) arrival.dispose();
+  }, [full, arrival]);
 
   const group = useRef<THREE.Group>(null);
 
@@ -424,7 +447,7 @@ export function BizarreFlask() {
 
   return (
     <group ref={group} visible={visible}>
-      <mesh geometry={geometry} material={body} renderOrder={1} frustumCulled={false} />
+      <mesh geometry={geometry} material={full ? body : arrival} renderOrder={1} frustumCulled={false} />
       <mesh geometry={geometry} material={shell} renderOrder={3} frustumCulled={false} />
     </group>
   );

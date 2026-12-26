@@ -7,6 +7,8 @@ import { ExploreButton } from './dom/ExploreButton';
 import { FlaskKey } from './dom/FlaskKey';
 import { Header } from './dom/Header';
 import { ExpeMark, Tagline } from './dom/Hero';
+import { ArrivalPoster } from './dom/ArrivalPoster';
+import { arrivalScript, arrivalSpec } from './dom/arrivalPaint';
 import { Manifesto } from './dom/Manifesto';
 import { Recipe } from './dom/Recipe';
 import { Tunnel } from './dom/Tunnel';
@@ -24,6 +26,10 @@ export function BizarrePage() {
   const screens = 1 + pageScreens(BZ_TUNING);
   return (
     <>
+      {/* Fond et BIZARRE dès le premier rendu, sous le canvas (qui paraît par-dessus une fois prêt) */}
+      <ArrivalPoster />
+      {/* Tracée pendant l'analyse du HTML (synchrone : elle est là au premier rendu) */}
+      <script id="bz-poster" dangerouslySetInnerHTML={{ __html: arrivalScript(arrivalSpec(BZ_TUNING)) }} />
       <BizarreClient />
       <div className="bz-page">
         <Header />

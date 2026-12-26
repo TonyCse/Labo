@@ -146,6 +146,13 @@ uniform float uLensBlur;
 // aspect (teinte, liquide devant, largeur du lisere, fusion), F0, saturation, luminosite, volutes
 #define DROPS 5
 uniform float uDropCount;
+// Variante de l'arrivee (BZ_ARRIVAL) : sans les gouttes de la formule (jamais dans la fiole a l'accueil),
+// compilee deux fois plus vite ; la complete est compilee ensuite et prend sa place (meme image sans goutte)
+#ifdef BZ_ARRIVAL
+#define DROPS_LIVE false
+#else
+#define DROPS_LIVE (uDropCount > 0.5)
+#endif
 uniform vec4 uDropA[DROPS];
 uniform vec4 uDropB[DROPS];
 uniform vec4 uDropC[DROPS];
@@ -238,11 +245,13 @@ vec3 airView(vec2 q, float aa, float blur) {
   // (test sur l'uniform : un branchement variable autour des boucles de lecture du mot fait douter le
   // compilateur des derivees)
   if (uDispersion <= 0.0) return backdrop(airMap(q, s), aa * sa, blur);
-  return vec3(
-    backdrop(airMap(q, s * (1.0 - disp)), aa * sa, blur).r,
-    backdrop(airMap(q, s), aa * sa, blur).g,
-    backdrop(airMap(q, s * (1.0 + disp)), aa * sa, blur).b
-  );
+  // Un canal par tour (une seule copie de la lecture du fond : compilation bien plus courte)
+  vec3 col = vec3(0.0);
+  for (int c = 0; c < 3; c++) {
+    vec3 b = backdrop(airMap(q, s * (1.0 + (float(c) - 1.0) * disp)), aa * sa, blur);
+    col[c] = b[c];
+  }
+  return col;
 }
 
 float luma(vec3 c) {
@@ -399,7 +408,7 @@ void main() {
   float dropAlpha = 0.0;
   float dropMelt = 0.0;
   vec4 ink = vec4(0.0);
-  if (uDropCount > 0.5) {
+  if (DROPS_LIVE) {
     vec3 f = vec3(1e5, 0.0, -1.0);
     float k = max(uDropLook.w, 1e-3);
     float dist[DROPS];
@@ -534,7 +543,7 @@ void main() {
   // Gouttes : leur surface sur ce qu'on voit au travers ; volutes de celles qui se dissolvent (dans le
   // liquide seulement) ; bord adouci en se dissolvant
   float dropCover = 0.0;
-  if (uDropCount > 0.5) {
+  if (DROPS_LIVE) {
     float soft = aa + dropMelt * 0.3 * max(uDropA[0].z, 1.0);
     dropCover = (1.0 - smoothstep(-soft, aa, dropD)) * dropAlpha;
     if (dropCover > 0.0) {
