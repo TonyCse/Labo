@@ -2,11 +2,13 @@
 
 import type { MouseEvent } from 'react';
 import { glideToSection, type NavTarget } from '../scroll';
+import { ThemeToggle } from './ThemeToggle';
 
 // En-tête : logo (provisoire, en attendant le fichier de la cliente) et navigation en Megrim.
 // Le « A » de Megrim est déjà un Δ sans barre : AGENCE s'écrit tel quel (ΔGENCE à l'écran).
 // Navigation (2026-12-26, demandé) : défilement doux jusqu'au haut du manifeste (WORK), au début du tunnel
-// (AGENCE), aux cartes qui forment CONTACT (CONTACT) ; le focus passe à la partie atteinte.
+// (AGENCE), aux cartes qui forment CONTACT (CONTACT) ; le focus passe à la partie atteinte. À droite de CONTACT :
+// l'interrupteur clair / sombre (`ThemeToggle`).
 
 const FOCUS: Record<NavTarget, string> = {
   work: '[data-bz-word="1"]',
@@ -44,6 +46,7 @@ export function Header() {
           Contact
         </a>
       </nav>
+      <ThemeToggle />
     </header>
   );
 }

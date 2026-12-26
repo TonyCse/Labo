@@ -42,6 +42,16 @@ export type FocusPart = (typeof FOCUS_PARTS)[number];
 /** Fond de page (maquette : #FEFEFE). */
 export const PAGE_BG = '#FEFEFE';
 
+/** Mode clair / sombre choisi à l'interrupteur de l'en-tête (`theme.ts`), gardé entre les visites. */
+export const THEME_KEY = 'bz-theme';
+
+/**
+ * Interrupteur flottant (écrans de 40rem de large au plus : l'en-tête n'a plus de place) : côté du bouton,
+ * écart aux bords droit et bas de la hauteur vue (px ; `bizarre.css` les reprend). Les pastilles de la formule
+ * s'en écartent (`pillLayout`).
+ */
+export const ASTRE_FLOAT = { maxWidth: 640, size: 56, right: 16, bottom: 24 } as const;
+
 /**
  * Curseur pendant qu'on tient une pastille de la formule : main fermée (demandé le 2026-12-25) ; faux :
  * les verbes animés « Glisser » puis « Verser » au-dessus de la fiole (code gardé, `bizarre.css`).
@@ -332,6 +342,28 @@ export const BZ_TUNING = {
     /** Anneau de focus clavier : écart au bord et épaisseur (px). */
     focusGap: 5,
     focusWidth: 2,
+  },
+  astre: {
+    /**
+     * Interrupteur clair / sombre (`dom/ThemeToggle.tsx`, `canvas/Astre.tsx`) : durée de la bascule (s ; l'éclipse
+     * puis les phases de la lune, le retour à rebours).
+     */
+    duration: 2.6,
+    /** Rotation du soleil (× celle du modèle : cœur et coquille, `ASTRES.sun`). */
+    spin: 0.35,
+    /** Part de la coquille du soleil (bouillonnement), cœur chauffé à blanc. */
+    shell: 0.55,
+    hot: 0.45,
+    /** Éblouissement du soleil (jour), couronne de l'éclipse, lumière de la lune, étoiles du ciel de nuit. */
+    glare: 1,
+    corona: 1,
+    moonLight: 1.6,
+    stars: 1,
+    /** Survol : grossissement ; appui : réduction. */
+    hoverScale: 0.07,
+    pressScale: 0.06,
+    /** Netteté des textures (décalage du niveau de mip, négatif : plus net). */
+    lodBias: -0.25,
   },
   flask: {
     /**
