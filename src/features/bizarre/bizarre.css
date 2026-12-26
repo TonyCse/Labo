@@ -1030,8 +1030,10 @@ html[data-bz-nogl] .bz-contact[data-state="sent"] .bz-contact__done {
   opacity: 1;
 }
 
-/* Cible du focus du bouton « Explorer le lab », pas un contrôle : pas d'anneau */
-.bz-word:focus {
+/* Cibles du focus du bouton « Explorer le lab » et de la navigation, pas des contrôles : pas d'anneau */
+.bz-word:focus,
+.bz-tunnel:focus,
+.bz-contact:focus {
   outline: none;
 }
 
@@ -1114,6 +1116,29 @@ html[data-bz-nogl] .bz-word__title {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+/* Crédit du croiseur du demi-tour (licence CC BY-NC-SA 4.0) : en bas à gauche tant qu'il est à l'écran, en
+   clair sur la galaxie (opacité et visibilité écrites par scroll.ts) */
+.bz-tunnel__credit {
+  position: absolute;
+  left: max(16px, calc(44 * var(--sx)));
+  bottom: max(14px, calc(22 * var(--sy)));
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  font: 400 16px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  /* Sans ombre portée : son flou, tracé pour la première fois au demi-tour, figeait une image de 80 ms */
+  color: #e9e6f2;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.bz-tunnel__credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  pointer-events: auto;
 }
 
 .bz-tunnel__list {

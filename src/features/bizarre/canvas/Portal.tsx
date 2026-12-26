@@ -337,6 +337,9 @@ export function Portal() {
       world.warm(gl, target);
       renderBloom(gl, target, bloom);
       renderGraded(true);
+    } else if (prepared.current === 'done') {
+      // Croiseur du demi-tour : chargé après le reste du tunnel, préparé image par image
+      world.prepareShip(gl, target, true);
     }
 
     const counter = finalWord.counter;

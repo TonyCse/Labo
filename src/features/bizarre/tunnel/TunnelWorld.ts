@@ -496,11 +496,81 @@ export class TunnelWorld {
     for (const object of [...objects, ...points]) object.geometry.setDrawRange(0, Infinity);
   }
 
+  /**
+   * Croiseur du demi-tour (GLB) : chargé une fois `start` (après l'arrivée), puis, une étape par image :
+   * compilé pour la cible du tunnel (même clé de programme que le rendu), textures envoyées une à une, chaque
+   * pièce rendue à vide seule, une fois la file du GPU vidée (`drained` : premier usage de son programme,
+   * géométrie envoyée), puis montré. Rien ne se compile ni ne s'envoie au premier rendu où il paraît.
+   */
+  prepareShip(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, start: boolean) {
+    const space = this.space;
+    if (start) space.loadShip(renderer.capabilities.getMaxAnisotropy());
+    if (space.shipState === 'loaded' && space.shipModel) {
+      space.shipState = 'compiling';
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      renderer
+        .compileAsync(space.shipModel, this.camera, this.scene)
+        .catch(() => undefined)
+        .then(() => {
+          if (space.shipState === 'compiling') space.shipState = 'compiled';
+        });
+      renderer.setRenderTarget(previous);
+    } else if (space.shipState === 'compiled') {
+      const texture = space.shipTextures.find((item) => !this.sent.has(item));
+      if (texture) {
+        renderer.initTexture(texture);
+        this.sent.add(texture);
+      } else {
+        const mesh = space.shipMeshes.find((item) => !this.bound.has(item));
+        if (mesh && !this.drained(renderer)) return;
+        if (mesh) {
+          this.bound.add(mesh);
+          const previous = renderer.getRenderTarget();
+          const clear = renderer.autoClear;
+          renderer.autoClear = false;
+          mesh.geometry.setDrawRange(0, 0);
+          renderer.setRenderTarget(target);
+          renderer.render(mesh, this.camera);
+          renderer.setRenderTarget(previous);
+          mesh.geometry.setDrawRange(0, Infinity);
+          renderer.autoClear = clear;
+        } else space.showShip();
+      }
+    }
+  }
+  private readonly sent = new WeakSet<THREE.Texture>();
+  private readonly bound = new WeakSet<THREE.Mesh>();
+  private fence: { gl: WebGL2RenderingContext; sync: WebGLSync } | null = null;
+
+  /**
+   * File du GPU vidée : barrière posée, puis attendue image après image sans bloquer. Le premier usage d'un
+   * programme interroge le GPU de façon synchrone (uniforms, journal) : s'il compile encore autre chose (reste
+   * de la page, éclatement), l'image attendait jusqu'à 80 ms sur téléphone CPU / 4.
+   */
+  private drained(renderer: THREE.WebGLRenderer) {
+    const gl = renderer.getContext();
+    if (!(gl instanceof WebGL2RenderingContext)) return true;
+    if (!this.fence) {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) return true;
+      this.fence = { gl, sync };
+      gl.flush();
+      return false;
+    }
+    if (gl.getSyncParameter(this.fence.sync, gl.SYNC_STATUS) !== gl.SIGNALED) return false;
+    gl.deleteSync(this.fence.sync);
+    this.fence = null;
+    return true;
+  }
+
   dispose() {
     for (const object of [this.sky, this.far, this.near, this.rings, this.dust, this.light]) {
       object.geometry.dispose();
       object.material.dispose();
     }
     this.space.dispose();
+    if (this.fence) this.fence.gl.deleteSync(this.fence.sync);
+    this.fence = null;
   }
 }

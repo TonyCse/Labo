@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { seededRandom } from '@/lib/math';
 import type { BizarreTuning } from '../config';
+import { LETTER_CARDS } from './deck';
 import type { CardRig } from './motion';
 
 // Château de cartes (`canvas/Cards.tsx`, chronologie `castle.ts`) : étages de tipis (deux cartes penchées
@@ -8,7 +10,8 @@ import type { CardRig } from './motion';
 // z vers la caméra ; origine au sol, au milieu), dans l'ordre de construction (de bas en haut, de gauche à
 // droite). Le château est posé dans le repère de la caméra du ballon : plongée, lacet (il tourne un peu pendant
 // qu'il se monte), centre et hauteur à l'écran. Carte du formulaire : face à nous, à une distance telle que sa
-// hauteur à l'écran soit celle voulue (px entiers : le formulaire HTML s'y pose au pixel près).
+// hauteur à l'écran soit celle voulue (px entiers : le formulaire HTML s'y pose au pixel près). Tas de
+// l'effondrement (clic sur le château) : une pose par place (et la couronne), tirée une fois par disposition.
 
 type Castle = BizarreTuning['castle'];
 
@@ -34,6 +37,11 @@ export interface CastleSlot {
   quat: THREE.Quaternion;
   kind: number;
   level: number;
+}
+
+interface Pose {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
 }
 
 const basis = new THREE.Matrix4();
@@ -67,6 +75,15 @@ export class CastleRig {
   halfWidth = 1;
   /** Pieds au sol (x du repère du château) : ombre de contact. */
   readonly feet: number[] = [];
+  /**
+   * Tas de l'effondrement (monde) : une pose par place, puis la couronne (dernière) ; cartes en vrac au sol,
+   * face ou dos, tournées au hasard, penchées les unes sur les autres (on les lit malgré la plongée faible),
+   * étalées autour du pied et vers l'objectif. Demi-étendues (repère du château) : ombre au sol.
+   */
+  readonly heap: Pose[] = [];
+  heapHalfX = 1;
+  heapHalfZ = 1;
+  private heapLocal: Pose[] = [];
   private local: LocalSlot[] = [];
   /** Hauteur du faîte du sommet (repère du château). */
   private apex = 0;
@@ -124,6 +141,51 @@ export class CastleRig {
     this.halfWidth = ((levels - 1) * spacing) / 2 + h * s + t;
     while (this.slots.length < local.length) this.slots.push({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), kind: 0, level: 0 });
     this.slots.length = local.length;
+    this.layoutHeap(levels, w, h, t);
+  }
+
+  /** Poses du tas (repère du château), tirées une fois pour cette disposition. */
+  private layoutHeap(levels: number, w: number, h: number, t: number) {
+    const random = seededRandom(levels * 131 + 7);
+    const heap: Pose[] = [];
+    const deg = THREE.MathUtils.degToRad;
+    const corner = new THREE.Vector3();
+    const tilt = new THREE.Quaternion();
+    const axis = new THREE.Vector3();
+    let halfX = 0;
+    let halfZ = 0;
+    for (let j = 0; j <= this.local.length; j++) {
+      const crown = j === this.local.length;
+      const from = crown ? 0 : this.local[j].pos.x;
+      const level = crown ? levels : this.local[j].level;
+      // Étalé autour du pied (un peu plus large que lui), surtout en arrière : vers l'objectif, le tas
+      // sortirait du cadre ; les cartes du haut tombent plus près du milieu
+      const x = from * 1.05 + (random() - 0.5) * 0.5 * h * (1 - (0.4 * level) / Math.max(levels, 1));
+      const z = (random() * 0.8 - 0.5) * h;
+      const quat = new THREE.Quaternion();
+      // Lettres du mot (les premières places) : face en l'air, à peu près droites (CONTACT se relit dans le
+      // tas) ; les autres au hasard, face ou dos
+      const letter = j < LETTER_CARDS.length && !crown;
+      if (letter || random() < 0.55) quatFrom(quat, X, ay.copy(Z).negate(), Y);
+      else quatFrom(quat, X, Z, az.copy(Y).negate());
+      quat.premultiply(this.q1.setFromAxisAngle(Y, letter ? (random() - 0.5) * deg(60) : random() * Math.PI * 2));
+      // Penchée vers l'objectif (appuyée sur une voisine), autour d'un axe presque horizontal le long de x :
+      // la plongée de la caméra (11°) écraserait une carte à plat
+      axis.set(1, 0, 0).applyAxisAngle(Y, (random() - 0.5) * deg(70));
+      quat.premultiply(tilt.setFromAxisAngle(axis, deg((letter ? 22 : 12) + random() * 26)));
+      // Coin le plus bas au sol, plus haut pour celles qui tombent d'en haut (elles finissent dessus)
+      let low = Infinity;
+      for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) low = Math.min(low, corner.set((cx * w) / 2, (cy * h) / 2, 0).applyQuaternion(quat).y);
+      const y = -low + t / 2 + level * 0.035 * h * random();
+      heap.push({ pos: new THREE.Vector3(x, y, z), quat });
+      halfX = Math.max(halfX, Math.abs(x) + h / 2);
+      halfZ = Math.max(halfZ, Math.abs(z) + h / 2);
+    }
+    this.heapLocal = heap;
+    this.heapHalfX = halfX;
+    this.heapHalfZ = halfZ;
+    while (this.heap.length < heap.length) this.heap.push({ pos: new THREE.Vector3(), quat: new THREE.Quaternion() });
+    this.heap.length = heap.length;
   }
 
   /**
@@ -177,6 +239,10 @@ export class CastleRig {
       slot.quat.copy(this.quat).multiply(l.quat);
       slot.kind = l.kind;
       slot.level = l.level;
+    }
+    for (let i = 0; i < this.heapLocal.length; i++) {
+      this.heap[i].pos.copy(this.heapLocal[i].pos).applyQuaternion(this.quat).add(this.origin);
+      this.heap[i].quat.copy(this.quat).multiply(this.heapLocal[i].quat);
     }
     // Couronne : debout en équilibre sur le faîte (bord bas sur l'arête), un peu penchée, tournée vers l'objectif
     // dans le plan du sol (le lacet du château défait) : on voit le dos (médaillon B), la carte s'est retournée

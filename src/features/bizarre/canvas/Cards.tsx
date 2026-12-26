@@ -12,7 +12,7 @@ import { createCardGeometry, createCardInstances, createShadowGeometry } from '.
 import { CardRig, type CardPose } from '../cards/motion';
 import { CARD_FS, CARD_SHADOW_FS, CARD_SHADOW_VS, CARD_VS, CASTLE_FLOOR_FS, CASTLE_FLOOR_VS, CASTLE_TENTS, LETTERS } from '../cards/shaders';
 import { castleRuntime } from '../castle';
-import { BZ_QUALITY, WORD } from '../config';
+import { BZ_QUALITY, WORD, type BizarreTuning } from '../config';
 import { backgroundUniforms } from './backgroundGlsl';
 import { Job, runIdle } from '../jobs';
 import { isPartVisible } from '../params';
@@ -65,9 +65,12 @@ const FORM_SHADOW_GAP = 0.16;
 const FORM_SHADOW = 1.5;
 /** Carte du formulaire arrivée : biais qui se résorbe (s), puis repos exact (formulaire au pixel près). */
 const FORM_SETTLE = 1.1;
+/** Effondrement : places suivies (château de 5 étages : 40, plus la couronne), durée d'un rebond (s). */
+const FALL_SLOTS = 48;
+const FALL_BOUNCE = 0.24;
 
 // Temporaires du château
-const tv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), up: new THREE.Vector3(), cam: new THREE.Vector3() };
+const tv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), up: new THREE.Vector3(), cam: new THREE.Vector3(), fall: new THREE.Vector3() };
 const tq = { a: new THREE.Quaternion(), b: new THREE.Quaternion() };
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
@@ -236,6 +239,21 @@ export function Cards() {
     phraseSize: { key: '', w: 0, h: 0 },
     cache: new Map<string, string>(),
     quad: [0, 0, 0, 0, 0, 0, 0, 0],
+    /**
+     * Effondrement : phase (0 rien, 1 chute, 2 pause, 3 rembobinage), temps de la chute (s, rejoué à rebours),
+     * pause écoulée, fin de la chute ; par place (et la couronne, dernière) : retard, durée, rebond (hauteur),
+     * culbute (rad) ; part tombée de l'image (sol). Tirage différent à chaque clic (`fallSeed`).
+     */
+    fallPhase: 0,
+    fallT: 0,
+    fallHold: 0,
+    fallEnd: 0,
+    fallSeed: 0,
+    fallDelay: new Float32Array(FALL_SLOTS),
+    fallDur: new Float32Array(FALL_SLOTS),
+    fallBounce: new Float32Array(FALL_SLOTS),
+    fallSpin: new Float32Array(FALL_SLOTS),
+    fallK: new Float32Array(FALL_SLOTS),
   });
 
   // Survol, tour au clic (cartes du mot posées) ; pointeur lu sur `window`
@@ -268,6 +286,13 @@ export function Cards() {
     axisX: new THREE.Vector3(1, 0, 0),
     axisY: new THREE.Vector3(0, 1, 0),
     shown: false,
+    /**
+     * Clic (ou tap) hors des cartes du mot et du DOM interactif : peut-être sur le château ; sa position (au
+     * toucher, `pointerleave` suit le `pointerup` et efface `x` / `y` avant l'image).
+     */
+    clicked: false,
+    clickX: 0,
+    clickY: 0,
   });
 
   useEffect(
@@ -384,6 +409,11 @@ export function Cards() {
       if (Math.hypot(s.x - press.x, s.y - press.y) > CLICK_SLOP || event.timeStamp - press.t > CLICK_TIME) return;
       const hit = hitCard(s.quads, s.landed, s.stack, s.x, s.y);
       if (hit >= 0 && s.flip[hit] < 0 && s.shown) s.flip[hit] = 0;
+      else if (hit < 0 && !s.blocked && s.shown) {
+        s.clicked = true;
+        s.clickX = s.x;
+        s.clickY = s.y;
+      }
     };
     const onLeave = () => {
       s.x = -1e5;
@@ -432,6 +462,9 @@ export function Cards() {
       t.formT = 0;
       t.sendT = 0;
       t.energy = 0;
+      t.fallPhase = 0;
+      t.fallT = 0;
+      s.clicked = false;
       ground.visible = false;
       hideForm(t);
       backgroundUniforms.uHushK.value = 0;
@@ -497,6 +530,42 @@ export function Cards() {
     const uForm = Math.min(1, t.formT / formFlight);
     const uSend = Math.min(1, t.sendT / sendFlight);
     weight[F] = smoothstep(0.75, 1, uSend);
+
+    // Effondrement : un clic sur le château bâti (toutes ses cartes posées) le fait tomber, puis il se
+    // rembobine ; remonter la page pendant ce temps le rembobine vite, le gel le remet d'un coup
+    let built = S > 0;
+    for (let j = 0; j < S && built; j++) built = timers[castleOrder[j]] >= TMAX - 1e-3;
+    if (s.clicked) {
+      s.clicked = false;
+      if (!still && built && t.fallPhase === 0 && S + 1 <= FALL_SLOTS && overCastle(castle, s.clickX, s.clickY, camera, W, H)) {
+        startCollapse(t, castle, S, h, cs, camera, s.clickX, s.clickY, W, H, uSend >= 1 && k.sent);
+      }
+    }
+    if (t.fallPhase !== 0 && still) {
+      t.fallPhase = 0;
+      t.fallT = 0;
+    } else if (t.fallPhase === 1) {
+      t.fallT = Math.min(t.fallEnd, t.fallT + dt);
+      if (t.fallT >= t.fallEnd) {
+        t.fallPhase = built ? 2 : 3;
+        t.fallHold = 0;
+      }
+    } else if (t.fallPhase === 2) {
+      t.fallHold += dt;
+      if (t.fallHold >= cs.fallPause || !built) t.fallPhase = 3;
+    }
+    if (t.fallPhase === 3) {
+      t.fallT -= dt * Math.max(cs.fallRewind, 0.2) * (built ? 1 : 3);
+      if (t.fallT <= 0) {
+        t.fallT = 0;
+        t.fallPhase = 0;
+        // Reposé : le château frémit
+        t.energy = Math.min(1.4, t.energy + 1.1);
+      }
+    }
+    const falling = t.fallPhase !== 0;
+    const fallUp = tv.fall.set(0, 1, 0).applyQuaternion(castle.quat);
+    let fallen = 0;
 
     const toward = rig.forward;
     for (let i = 0; i < rig.count; i++) {
@@ -585,6 +654,11 @@ export function Cards() {
         if (slot.kind === KIND_FLAT) pivotPose(pose, AXIS_X, (wob + shake) * 0.4, 0);
         else pivotPose(pose, AXIS_X, wob + shake, -h / 2);
       }
+      t.fallK[j] = 0;
+      if (falling) {
+        t.fallK[j] = fallPose(pose, slot, castle.heap[j], t, j, fallUp, w);
+        fallen += t.fallK[j];
+      }
     }
     if (!still) t.energy *= Math.exp(-dt / 0.45);
     else t.energy = 0;
@@ -613,6 +687,12 @@ export function Cards() {
         const shake = shiver * Math.sin(tf * 2 * Math.PI * 6.5 + 4.1) * (1 + 0.5 * levels) * smoothstep(0.85, 1, uSend);
         // Debout sur le faîte : elle se balance dans son plan autour de son bord bas
         pivotPose(fp, AXIS_Z, (wob + shake) * 0.6, -h / 2);
+      }
+      // Effondrement : la couronne tombe avec le château (seulement posée : partie en vol, elle n'y était pas)
+      if (falling && t.fallDur[S] > 0) {
+        tv.a.copy(castle.crown.pos);
+        tq.a.copy(castle.crown.quat);
+        fallPose(fp, { pos: tv.a, quat: tq.a }, castle.heap[S], t, S, fallUp, w);
       }
     } else if (t.formT > 0) {
       const ease = 1 - Math.pow(1 - uForm, 3);
@@ -659,7 +739,7 @@ export function Cards() {
     writeForm(t, fp, rest, uForm, uSend, t.formT >= FORM_MAX && t.sendT <= 0, k.sent && t.sendT >= sendFlight, shakePx, camera, w, h, W, H);
     writeCastle(t, castle, camera, W, H, w, smoothstep(0.7, 1, k.build));
     // Survol du château : il frémit (sans tomber) ; seulement un pointeur qui bouge
-    if (!still && !s.blocked && !(s.touch && !s.press) && builtSum > 0.3 * S) {
+    if (!still && !falling && !s.blocked && !(s.touch && !s.press) && builtSum > 0.3 * S) {
       const speed = Math.hypot(s.x - t.px, s.y - t.py) / Math.max(dt, 1e-3);
       if (overCastle(castle, s.x, s.y, camera, W, H)) t.energy = Math.max(t.energy, Math.min(0.8, speed / 1800));
     }
@@ -719,7 +799,7 @@ export function Cards() {
       data[4 * n + 2] = pose.shown ? 1 : 0;
       data[4 * n + 3] = seed.letter;
       more[4 * n] = weight[i];
-      more[4 * n + 1] = isForm ? 2 : slotOf[i] >= 0 ? castle.slots[slotOf[i]].kind : 0;
+      more[4 * n + 1] = isForm ? 2 : slotOf[i] >= 0 ? (t.fallK[slotOf[i]] > 0.5 ? KIND_FLAT : castle.slots[slotOf[i]].kind) : 0;
       more[4 * n + 2] = isForm ? rest.depth + FORM_SHADOW_GAP * h : 0;
       // Envoyée, la carte quitte le plan de son ombre (posée devant le papier) : ombre effacée en route
       more[4 * n + 3] = isForm ? FORM_SHADOW * (1 - smoothstep(0, 0.3, uSend)) : 1;
@@ -757,24 +837,31 @@ export function Cards() {
     const offX = (-light.x / light.y) * castle.height;
     const offZ = (-light.z / light.y) * castle.height;
     const margin = 0.3 * h;
+    // Effondrement : l'ombre passe de la pyramide au tas (plus bas, plus large, plus profond)
+    const heapShare = falling && S > 0 ? fallen / S : 0;
+    const halfX = THREE.MathUtils.lerp(castle.halfWidth, 0.8 * castle.heapHalfX, heapShare);
+    const halfZ = THREE.MathUtils.lerp(w / 2, 0.8 * castle.heapHalfZ, heapShare);
+    const reachX = Math.max(castle.halfWidth, falling ? castle.heapHalfX : 0);
+    const reachZ = Math.max(w / 2, falling ? castle.heapHalfZ : 0);
     (fl.uRect.value as THREE.Vector4).set(
-      -castle.halfWidth - margin + Math.min(0, offX),
-      castle.halfWidth + margin + Math.max(0, offX),
-      -w / 2 - margin + Math.min(0, offZ),
-      w / 2 + margin + Math.max(0, offZ),
+      -reachX - margin + Math.min(0, offX),
+      reachX + margin + Math.max(0, offX),
+      -reachZ - margin + Math.min(0, offZ),
+      reachZ + margin + Math.max(0, offZ),
     );
     (fl.uCastle.value as THREE.Matrix4).compose(castle.origin, castle.quat, s.one);
-    fl.uHeight.value = castle.height;
-    fl.uHalfX.value = castle.halfWidth;
-    fl.uHalfZ.value = w / 2;
+    fl.uHeight.value = THREE.MathUtils.lerp(castle.height, 0.2 * h, heapShare);
+    fl.uHalfX.value = halfX;
+    fl.uHalfZ.value = halfZ;
     fl.uCardH.value = h;
     const tents = fl.uTents.value as THREE.Vector3[];
     for (let i = 0; i < CASTLE_TENTS; i++) {
       const has = 2 * i + 1 < castle.feet.length && 2 * i + 1 < S;
-      const on = has ? Math.min(smoothstep(0.85, 1, timers[castleOrder[2 * i]] / flight), smoothstep(0.85, 1, timers[castleOrder[2 * i + 1]] / flight)) : 0;
+      const on = has ? Math.min(smoothstep(0.85, 1, timers[castleOrder[2 * i]] / flight), smoothstep(0.85, 1, timers[castleOrder[2 * i + 1]] / flight)) * (1 - Math.max(t.fallK[2 * i], t.fallK[2 * i + 1])) : 0;
       tents[i].set(has ? castle.feet[2 * i] : 0, has ? castle.feet[2 * i + 1] : 0, on);
     }
-    fl.uBuilt.value = builtSum / S;
+    // Le tas, bas et ajouré, ombre moins le sol que la pyramide
+    fl.uBuilt.value = (builtSum / S) * (1 - 0.5 * heapShare);
     fl.uFloor.value = cs.floor;
     (fl.uTint.value as THREE.Color).set(c.shadowTint).convertLinearToSRGB().multiplyScalar(0.62);
     ground.visible = builtSum > 0.02;
@@ -928,6 +1015,16 @@ type Tower = {
   phraseSize: { key: string; w: number; h: number };
   cache: Map<string, string>;
   quad: number[];
+  fallPhase: number;
+  fallT: number;
+  fallHold: number;
+  fallEnd: number;
+  fallSeed: number;
+  fallDelay: Float32Array;
+  fallDur: Float32Array;
+  fallBounce: Float32Array;
+  fallSpin: Float32Array;
+  fallK: Float32Array;
 };
 
 /** Écrit une propriété de style (ou une variable CSS) seulement si elle change. */
@@ -1046,6 +1143,82 @@ function writeCastle(t: Tower, castle: CastleRig, camera: THREE.Camera, W: numbe
   const pad = 0.25 * size.h;
   (backgroundUniforms.uHushBox.value as THREE.Vector4).set(x - size.w / 2 - pad, y - gap - size.h - pad, x + size.w / 2 + pad, y - gap + pad);
   backgroundUniforms.uHushK.value = size.w > 0 ? shown : 0;
+}
+
+/**
+ * Départ de l'effondrement : la carte touchée (la plus proche du clic à l'écran) glisse la première, les autres
+ * suivent selon leur écart à elle (les plus hautes un peu plus tôt : elles perdent leur appui), tombent du
+ * temps de leur hauteur ; une sur trois rebondit. Couronne (dernière place) : avec le sommet, si elle y est.
+ */
+function startCollapse(t: Tower, castle: CastleRig, S: number, h: number, cs: BizarreTuning['castle'], camera: THREE.Camera, x: number, y: number, W: number, H: number, crowned: boolean) {
+  let j0 = 0;
+  let best = Infinity;
+  for (let j = 0; j < S; j++) {
+    const p = tv.d.copy(castle.slots[j].pos).project(camera);
+    const d = Math.hypot((p.x * 0.5 + 0.5) * W - x, (0.5 - p.y * 0.5) * H - y);
+    if (d < best) {
+      best = d;
+      j0 = j;
+    }
+  }
+  t.fallSeed += 1;
+  const from = castle.slots[j0];
+  const up = tv.cam.set(0, 1, 0).applyQuaternion(castle.quat);
+  let end = 0;
+  for (let j = 0; j <= S; j++) {
+    const crown = j === S;
+    if (crown && !crowned) {
+      t.fallDur[j] = 0;
+      continue;
+    }
+    const pos = crown ? castle.crown.pos : castle.slots[j].pos;
+    const level = crown ? castle.levels : castle.slots[j].level;
+    const r1 = hash(j * 12.9898 + t.fallSeed * 78.233);
+    const r2 = hash(j * 39.346 + t.fallSeed * 11.135);
+    const r3 = hash(j * 73.156 + t.fallSeed * 52.235);
+    const apart = tv.c.copy(pos).sub(from.pos).length() / h;
+    t.fallDelay[j] = j === j0 ? 0 : Math.max(0.04, cs.fallStep * (0.6 + apart) + 0.06 * r1 - 0.03 * (level - from.level));
+    const height = Math.max(0, tv.c.copy(pos).sub(castle.origin).dot(up)) / h;
+    t.fallDur[j] = Math.max(0.15, cs.fallTime + cs.fallHeight * Math.sqrt(height));
+    t.fallBounce[j] = r2 < 0.38 ? (0.05 + 0.09 * r3) * h : 0;
+    t.fallSpin[j] = (r3 - 0.5) * 1.4;
+    end = Math.max(end, t.fallDelay[j] + t.fallDur[j] + (t.fallBounce[j] > 0 ? FALL_BOUNCE : 0));
+  }
+  t.fallEnd = end;
+  t.fallT = 0;
+  t.fallPhase = 1;
+}
+
+/**
+ * Pose d'une carte qui tombe de `from` (sa place) au tas `to` au temps `t.fallT` (réversible : le
+ * rembobinage rejoue la même chute) : horizontalement d'abord vite, verticalement en accélérant (pesanteur),
+ * culbute qui se défait, carton qui fléchit dans l'air, rebond éventuel ; rend la part tombée (0 → 1).
+ */
+function fallPose(pose: CardPose, from: { pos: THREE.Vector3; quat: THREE.Quaternion }, to: { pos: THREE.Vector3; quat: THREE.Quaternion }, t: Tower, j: number, up: THREE.Vector3, w: number) {
+  const dur = t.fallDur[j];
+  if (dur <= 0) return 0;
+  const f = Math.min(1, Math.max(0, (t.fallT - t.fallDelay[j]) / dur));
+  if (f <= 0) return 0;
+  const b = t.fallBounce[j] > 0 ? Math.min(1, Math.max(0, (t.fallT - t.fallDelay[j] - dur) / FALL_BOUNCE)) : 0;
+  const d = tv.b.copy(to.pos).sub(from.pos);
+  const dv = d.dot(up);
+  d.addScaledVector(up, -dv);
+  const fh = 1 - (1 - f) * (1 - f);
+  pose.pos
+    .copy(from.pos)
+    .addScaledVector(d, fh)
+    .addScaledVector(up, dv * f * f + t.fallBounce[j] * 4 * b * (1 - b));
+  const e = f * f * (3 - 2 * f);
+  pose.quat.copy(from.quat).slerp(to.quat, e);
+  pose.quat.multiply(tq.b.setFromAxisAngle(AXIS_X, t.fallSpin[j] * Math.sin(Math.PI * f) + 0.12 * Math.sign(t.fallSpin[j]) * Math.sin(Math.PI * b)));
+  pose.bendX = (0.06 / w) * Math.sin(Math.PI * f);
+  pose.bendY = pose.bendX * 0.25;
+  return f;
+}
+
+function hash(x: number) {
+  const s = Math.sin(x) * 43758.5453;
+  return s - Math.floor(s);
 }
 
 /** Pointeur sur le château (pyramide à l'écran : base projetée, sommet). */

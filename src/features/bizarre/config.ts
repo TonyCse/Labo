@@ -618,6 +618,13 @@ export const BZ_TUNING = {
     /** Bouton « Explorer le lab » : durée du défilement doux jusqu'au premier mot posé (s). */
     glide: 1.7,
     /**
+     * Navigation (WORK, AGENCE, CONTACT de l'en-tête) : défilement doux de `navBase` s plus `navPerScreen` s
+     * par écran parcouru, au plus `navMax` s.
+     */
+    navBase: 0.9,
+    navPerScreen: 0.09,
+    navMax: 3.2,
+    /**
      * Légende : avance de son apparition sur la pose (part du demi-trajet ; elle part avec les lettres
      * du mot, quand elles passent le haut de l'écran), montée en paraissant et en partant (px).
      */
@@ -1244,6 +1251,14 @@ export const BZ_TUNING = {
      * l'écran, en bas ; arrive en `formFlight` s (retournée en route) ; à l'envoi, elle se retourne et va se
      * tenir debout sur le faîte (dos vers nous) en `sendFlight` s. Mise au point : part `focus` du chemin du
      * château à la carte du formulaire (le château se floute un peu derrière).
+     *
+     * Effondrement (2026-12-26, demandé : idée 1, « il s'effondre puis se reconstruit ») : un clic (ou un tap)
+     * sur le château bâti fait glisser la carte touchée, qui entraîne les autres en cascade (retard `fallStep` s
+     * par hauteur de carte d'écart ; chute de `fallTime` + `fallHeight` × √(hauteur en cartes) s : celles du haut
+     * tombent de plus loin), certaines rebondissent ; tas en vrac (faces, dos, penchées les
+     * unes sur les autres) ; pause `fallPause` s, puis tout se rembobine comme une vidéo `fallRewind` fois plus
+     * vite et le château frémit en se reposant. Le formulaire reste devant ; envoyée, la carte de la couronne
+     * tombe avec le reste. Gel, mouvement réduit : rien.
      */
     span: 2.4,
     buildTo: 0.72,
@@ -1274,6 +1289,11 @@ export const BZ_TUNING = {
     formFlight: 1.15,
     sendFlight: 1.2,
     focus: 0.12,
+    fallStep: 0.1,
+    fallTime: 0.38,
+    fallHeight: 0.18,
+    fallPause: 0.6,
+    fallRewind: 1.5,
   },
 };
 export type BizarreTuning = typeof BZ_TUNING;

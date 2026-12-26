@@ -192,7 +192,7 @@ export function Contact() {
     ) : null;
 
   return (
-    <section ref={section} className="bz-contact" aria-label="Contact" data-state={status}>
+    <section ref={section} className="bz-contact" aria-label="Contact" data-state={status} tabIndex={-1}>
       <h2 className="bz-contact__title">Contact</h2>
       <p className="bz-contact__phrase">Construisons ensemble</p>
       <div ref={card} className="bz-cardform" data-bz-ui="">

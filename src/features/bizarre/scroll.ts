@@ -22,7 +22,7 @@ import { isPillBench } from './params';
 import { pillRuntime, stepPills } from './pills';
 import { popDuration, popRuntime, stepPop } from './balloon/pop';
 import { castleRuntime, stepCastle } from './castle';
-import { BALLOON_WALK, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
+import { BALLOON_WALK, exitShape, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -85,6 +85,8 @@ interface Dom {
   finalTitle: HTMLElement | null;
   finalLine: HTMLElement | null;
   tunnelList: HTMLElement | null;
+  /** Crédit du croiseur du demi-tour (licence CC BY-NC-SA : affiché avec lui). */
+  shipCredit: HTMLElement | null;
   /** Château de cartes : phrase « Construisons ensemble », carte du formulaire (repli sans WebGL). */
   castlePhrase: HTMLElement | null;
   formCard: HTMLElement | null;
@@ -106,8 +108,11 @@ let lastKick = Number.NEGATIVE_INFINITY;
 let night = false;
 /** Étape écrite sur le repère (timeline du manifeste). */
 let markStep = -1;
-/** Défilement doux en cours (bouton « Explorer le lab ») : départ, arrivée (px), début (ms), durée. */
-let glide: { from: number; to: number; start: number; duration: number } | null = null;
+/**
+ * Défilement doux en cours (bouton « Explorer le lab », navigation) : départ, arrivée (px), début (ms), durée ;
+ * `nav` : trajet de la navigation (en route, l'éclatement et le zoom ne retiennent rien).
+ */
+let glide: { from: number; to: number; start: number; duration: number; nav: boolean } | null = null;
 function measure() {
   const r = scrollRuntime;
   r.width = window.innerWidth;
@@ -132,7 +137,9 @@ export function stepScroll(timestamp: number) {
   const compose = Math.max(r.compose, 1);
 
   // Défilement doux : la page défile pour de vrai (sinueuse, lente au départ et à l'arrivée), puis le
-  // lissage habituel ; le moindre geste l'interrompt
+  // lissage habituel ; le moindre geste l'interrompt. Trajet de la navigation : rien ne retient la page en
+  // route, l'éclatement et le zoom passent à leur état final (comme au premier pas), jusqu'à l'arrivée
+  const nav = glide !== null && glide.nav;
   if (glide) {
     if (glide.start < 0) glide.start = timestamp;
     const k = Math.min(1, (timestamp - glide.start) / glide.duration);
@@ -171,7 +178,7 @@ export function stepScroll(timestamp: number) {
   // (molette qu'on tourne encore, inertie du pavé tactile) plonge ensuite dans le R (sinon : bloqué tant
   // qu'il ne s'arrêtait pas)
   const settling = formed && timestamp - lastHold < Math.max(b.holdRelease, 0) * 1000 && timestamp - formedAt < Math.max(b.holdMax, 0) * 1000;
-  const bursting = !still && r.started && burstRuntime.past && (!formed || settling) && burstRuntime.hold < 0;
+  const bursting = !still && !nav && r.started && burstRuntime.past && (!formed || settling) && burstRuntime.hold < 0;
   if (bursting) {
     const down = Number.isNaN(lastRaw) ? 0 : Math.max(0, r.target - lastRaw) / compose;
     if (down > 0 && !formed) burstRuntime.boost = Math.min(Math.max(b.boostMax, 0), burstRuntime.boost + down * b.scrollBoost);
@@ -191,7 +198,7 @@ export function stepScroll(timestamp: number) {
   // la position tout de suite
   const instant = !r.started || still;
   const previous = r.y;
-  const viscous = inZone ? 1 - Math.min(Math.max(b.drag, 0), 0.95) * smoothstep(zoneStart, zoneEnd, r.target) : 1;
+  const viscous = inZone && !nav ? 1 - Math.min(Math.max(b.drag, 0), 0.95) * smoothstep(zoneStart, zoneEnd, r.target) : 1;
   const rate = (touch ? m.smoothTouch : m.smooth) * viscous;
   r.y = instant ? r.target : r.target + (r.y - r.target) * Math.exp(-rate * dt);
   if (Math.abs(r.y - r.target) < 0.05) r.y = r.target;
@@ -223,11 +230,11 @@ export function stepScroll(timestamp: number) {
   // Fin : pression, éclatement (avant `started` : au rechargement, déjà joué ou pas) ; chaque poussée
   // vers le bas dans la zone tend la fiole
   const pressure = pressureShare(r.screens, m);
-  stepBurst(dt, pressure, r.started);
-  if (inZone && r.y > previous) burstRuntime.strain = Math.min(1, burstRuntime.strain + ((r.y - previous) / compose) * b.strain);
+  stepBurst(dt, pressure, r.started && !nav);
+  if (inZone && !nav && r.y > previous) burstRuntime.strain = Math.min(1, burstRuntime.strain + ((r.y - previous) / compose) * b.strain);
   // Puis le zoom dans le trou du R et le tunnel, une fois le mot formé
   const portal = useBizarreTuning.getState().portal;
-  stepPortal(dt, r.screens, m, portal, b.duration, instant);
+  stepPortal(dt, r.screens, m, portal, b.duration, instant || nav);
   // Puis, le ballon gonflé au maximum, l'aiguille qui le crève
   const tuning = useBizarreTuning.getState();
   stepPop(dt, portalRuntime.exit >= inflatedAt(portal) - 1e-3, instant, tuning.balloon);
@@ -318,6 +325,10 @@ export function stepScroll(timestamp: number) {
   }
   write(dom.tunnelList, 'opacity', list.toFixed(3));
   write(dom.tunnelList, 'visibility', list <= 0 ? 'hidden' : 'visible');
+  // Crédit du croiseur : tant qu'il est en grand à l'écran (caméra retournée, avant le relais vers le ballon)
+  const turned = drawn && !portalRuntime.paper ? smoothstep(0.35, 0.65, exitShape(portalRuntime.exit, portal).pivot) * (1 - smoothstep(0, 0.45, handoff)) : 0;
+  write(dom.shipCredit, 'opacity', turned.toFixed(3));
+  write(dom.shipCredit, 'visibility', turned <= 0 ? 'hidden' : 'visible');
 
   // Château de cartes : la phrase paraît quand il est presque fini (en montant, comme les légendes) ; sans
   // WebGL, la carte du formulaire paraît d'elle-même (sinon le canvas la pose sur la carte 3D)
@@ -355,7 +366,36 @@ export function glideToWord(i: number) {
     window.scrollTo(0, to);
     return;
   }
-  glide = { from: window.scrollY, to, start: -1, duration: m.glide * 1000 };
+  glide = { from: window.scrollY, to, start: -1, duration: m.glide * 1000, nav: false };
+}
+
+export type NavTarget = 'work' | 'agence' | 'contact';
+
+/**
+ * Défilement doux d'un lien de la navigation : WORK, en haut du manifeste (CRÉATIF posé, comme « Explorer
+ * le lab ») ; AGENCE, au début du tunnel (zoom dans le R fini) ; CONTACT, au bas de la sortie du ballon
+ * (l'aiguille le crève à l'arrivée, les cartes forment CONTACT). La page défile pour de vrai : tout ce qui est
+ * entre les deux passe. Gel, mouvement réduit : saut direct.
+ */
+export function glideToSection(target: NavTarget) {
+  if (!dom) return;
+  const state = useBizarre.getState();
+  const tuning = useBizarreTuning.getState();
+  const m = tuning.manifesto;
+  const compose = Math.max(scrollRuntime.compose, 1);
+  const screens =
+    target === 'work' ? wordCenter(1, m) : target === 'agence' ? manifestoScreens(m) + Math.max(tuning.portal.zoomSpan, 0.05) : endScreens(tuning);
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const to = Math.max(0, Math.min(max, Math.round(screens * compose)));
+  if (state.freeze || state.reducedMotion) {
+    glide = null;
+    window.scrollTo(0, to);
+    return;
+  }
+  const distance = Math.abs(to - window.scrollY) / compose;
+  if (distance < 0.01) return;
+  const seconds = Math.min(Math.max(m.navMax, 0.3), Math.max(m.navBase, 0.1) + distance * Math.max(m.navPerScreen, 0));
+  glide = { from: window.scrollY, to, start: -1, duration: seconds * 1000, nav: true };
 }
 
 /** Hauteur de la composition (100svh) pour le canvas ; avant le branchement : celle du canvas. */
@@ -381,6 +421,7 @@ export function attachScroll() {
     finalTitle: document.querySelector<HTMLElement>('.bz-final__title'),
     finalLine: document.querySelector<HTMLElement>('.bz-final__line'),
     tunnelList: document.querySelector<HTMLElement>('.bz-tunnel__list'),
+    shipCredit: document.querySelector<HTMLElement>('.bz-tunnel__credit'),
     castlePhrase: document.querySelector<HTMLElement>('.bz-contact__phrase'),
     formCard: document.querySelector<HTMLElement>('.bz-cardform'),
   };

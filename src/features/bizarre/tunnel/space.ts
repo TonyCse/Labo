@@ -12,15 +12,18 @@ import {
   CRAFT_VS,
   PLANET_FS,
   PLANET_VS,
-  PLUME_FS,
-  PLUME_VS,
   RING_PLANET_FS,
   RING_PLANET_VS,
   ROCK_FS,
   ROCK_VS,
   SHELL_FS,
   SHELL_VS,
+  ENGINE_GLOW_FS,
+  ENGINE_GLOW_VS,
+  STARSHIP_FS,
+  STARSHIP_VS,
 } from './spaceShaders';
+import { STARSHIP_MODEL } from './starship.constants';
 
 // Objets de l'espace qui défilent autour de la caméra du tunnel de la fin (2026-12-25, demandé : « des
 // éléments de l'espace qui passent tout autour de nous au fur et à mesure du scroll ») : géante gazeuse à
@@ -118,22 +121,28 @@ const PLANETS: PlanetSpec[] = [
 const HOLE = { yaw: 0.925, yawPortrait: 0.985, pitch: 2, distance: 96, rs: 1.95, tilt: 10, roll: -17 };
 const GIANT = { yaw: 0.5, yawPortrait: 0.5, pitch: -8, distance: 44 };
 /**
- * Vaisseau du demi-tour (2026-12-26, demandé : « quelque chose à gauche, un vaisseau spatial, mais réel ») :
- * à gauche une fois retournée (lacet au-delà de π), un peu sous le centre ; nez vers la droite de la caméra
- * retournée et vers le fond (`heading`°), un peu relevé (`climb`°), roulis `roll`° (radiateurs vus de biais) ;
- * portrait : plus loin, plus bas, plus près de l'axe.
+ * Vaisseau du demi-tour (2026-12-26, demandé : « à la place du vaisseau à gauche du trou noir… lointain vers
+ * le trou noir mais pour remplir la gauche de l'écran » ; modèle fourni, `STARSHIP_MODEL`) : croiseur de
+ * `length` unités, loin (`distance`, le trou noir est à 96) à gauche une fois retournée (lacet au-delà de π),
+ * un peu sous le regard (on voit son pont) ; nez vers la droite de la caméra retournée et vers le fond
+ * (`heading`° : il file vers le trou noir), un peu relevé (`climb`°), roulis `roll`° (pont tourné vers nous) ;
+ * portrait : plus court (champ étroit), sous le trou noir.
  */
 const SHIP = {
-  yaw: 1.078,
-  yawPortrait: 1.02,
-  pitch: -8,
-  pitchPortrait: -11,
-  distance: 21,
-  distancePortrait: 32,
-  heading: 30,
-  climb: 4,
-  roll: -52,
+  yaw: 1.098,
+  yawPortrait: 1.022,
+  pitch: -7,
+  pitchPortrait: -8.5,
+  distance: 80,
+  distancePortrait: 80,
+  length: 34,
+  lengthPortrait: 16,
+  heading: 32,
+  climb: 3,
+  roll: 18,
 };
+/** Tuyères du croiseur (repère du modèle : 1 unité de long, nez vers +x) : centres (y, z), rayon, plan arrière. */
+const SHIP_ENGINES = { y: -0.052, z: 0.115, radius: 0.03, back: -0.4965, glow: 0.075 };
 /**
  * Lumière du vaisseau : le soleil est presque derrière la caméra retournée (éclairé de face, il paraissait
  * plat) ; la lumière principale vient du disque du trou noir, à droite, en hauteur et un peu derrière lui
@@ -190,12 +199,6 @@ const METAL = 2;
 const WHITE = 3;
 const LAMP = 4;
 const HABITAT = 5;
-const HULL = 6;
-const RADIATOR = 7;
-const ENGINE = 8;
-const DARK = 9;
-const SIGNAL = 10;
-const BLANKET = 11;
 
 function tag(geometry: THREE.BufferGeometry, part: number | ((index: number) => number)) {
   const count = geometry.getAttribute('position').count;
@@ -281,124 +284,6 @@ function createStation() {
     parts.push(at(rod(0.022, 0.8), -Math.cos(a) * 0.52, 0, Math.sin(a) * 0.52, 0, a, Math.PI / 2));
   }
   return merge(parts);
-}
-
-/** Barre (tube ouvert) de `a` à `b`. */
-const strutA = new THREE.Vector3();
-const strutB = new THREE.Vector3();
-const strutQ = new THREE.Quaternion();
-const ONE = new THREE.Vector3(1, 1, 1);
-function strut(ax: number, ay: number, az: number, bx: number, by: number, bz: number, radius: number, part = METAL) {
-  strutA.set(ax, ay, az);
-  strutB.set(bx, by, bz).sub(strutA);
-  const length = strutB.length();
-  const geometry = tag(new THREE.CylinderGeometry(radius, radius, length, 6, 1, true), part);
-  strutQ.setFromUnitVectors(UP, strutB.normalize());
-  return geometry.applyMatrix4(transform.compose(strutA.addScaledVector(strutB, length / 2), strutQ, ONE));
-}
-
-/** Pièce de révolution couchée le long de l'axe du vaisseau (+x : le nez), centrée en `x, y, z`. */
-const axial = (geometry: THREE.BufferGeometry, x: number, y = 0, z = 0) => at(geometry, x, y, z, 0, 0, -Math.PI / 2);
-
-/** Tuyères du vaisseau : trois, autour de l'axe. */
-const BELLS = [0, 1, 2].map((k) => {
-  const a = Math.PI / 2 + (k * 2 * Math.PI) / 3;
-  return [Math.cos(a) * 0.15, Math.sin(a) * 0.15] as const;
-});
-
-/**
- * Vaisseau : long-courrier à propulsion nucléaire, nez vers +x (6,4 unités de long). Module habité (coque
- * blanche en panneaux, hublots), cône du nez et port d'amarrage, nœud en couverture d'or, ailes solaires
- * inclinées, antenne, poutre en treillis, deux couronnes de réservoirs sphériques (peinture, couverture d'or),
- * radiateurs en trois panneaux de part et d'autre de la poutre, bouclier, réacteur, trois tuyères (lueur
- * dedans) ; feux de navigation au bout des ailes, éclats blancs au bout des radiateurs.
- */
-function createShip() {
-  const parts: THREE.BufferGeometry[] = [
-    axial(tag(new THREE.CylinderGeometry(0.34, 0.34, 1.0, 48, 1, true), HULL), 2.25),
-    axial(tag(new THREE.CylinderGeometry(0.17, 0.34, 0.4, 48, 1, true), WHITE), 2.95),
-    axial(tag(new THREE.CylinderGeometry(0.1, 0.17, 0.08, 32), METAL), 3.19),
-    at(tag(new THREE.TorusGeometry(0.11, 0.022, 10, 32), METAL), 3.25, 0, 0, 0, Math.PI / 2),
-    axial(tag(new THREE.CylinderGeometry(0.34, 0.27, 0.08, 48, 1, true), METAL), 1.71),
-    axial(tag(new THREE.CylinderGeometry(0.27, 0.27, 0.56, 40, 1, true), FOIL), 1.39),
-    axial(tag(new THREE.CylinderGeometry(0.27, 0.16, 0.1, 40), METAL), 1.06),
-    strut(1.2, 0.27, 0, 1.2, 0.62, 0, 0.012),
-    at(tag(new THREE.CylinderGeometry(0.26, 0.03, 0.07, 36, 1, true), WHITE), 1.2, 0.68, 0, 0, 0, 0.5),
-    axial(tag(new THREE.CylinderGeometry(0.36, 0.2, 0.12, 40), METAL), -2.38),
-    axial(tag(new THREE.CylinderGeometry(0.2, 0.2, 0.32, 32), DARK), -2.6),
-    axial(tag(new THREE.CylinderGeometry(0.2, 0.3, 0.1, 32), METAL), -2.81),
-  ];
-  for (const s of [-1, 1]) {
-    // Ailes solaires sur le nœud, inclinées vers le soleil ; feux au bout
-    parts.push(strut(1.39, 0, s * 0.27, 1.39, 0, s * 0.62, 0.014));
-    parts.push(at(panel(0.46, 1.55), 1.39, 0, s * 1.395, 0.45));
-    parts.push(at(tag(new THREE.BoxGeometry(0.03, 0.03, 0.03), SIGNAL), 1.39, 0, s * 2.19));
-    // Radiateurs : collecteur le long de la poutre, trois panneaux, éclat au bout
-    parts.push(strut(-1.88, s * 0.2, 0, -0.16, s * 0.2, 0, 0.018));
-    for (let k = 0; k < 3; k++) {
-      const x = -0.45 - k * 0.57;
-      parts.push(at(tag(new THREE.BoxGeometry(0.53, 1.08, 0.014), RADIATOR), x, s * 0.78, 0));
-      parts.push(strut(x, s * 0.13, 0, x, s * 0.24, 0, 0.012));
-    }
-    parts.push(at(tag(new THREE.BoxGeometry(0.03, 0.03, 0.03), SIGNAL), -1.02, s * 1.35, 0));
-  }
-  // Poutre en treillis : quatre longerons, cadres et diagonales alternées
-  const x0 = -2.3;
-  const x1 = 1.06;
-  const bays = 10;
-  const h = 0.13;
-  const corners = [
-    [h, h],
-    [-h, h],
-    [-h, -h],
-    [h, -h],
-  ] as const;
-  for (const [y, z] of corners) parts.push(strut(x0, y, z, x1, y, z, 0.016));
-  for (let k = 0; k <= bays; k++) {
-    const x = x0 + ((x1 - x0) * k) / bays;
-    const next = x0 + ((x1 - x0) * (k + 1)) / bays;
-    for (let c = 0; c < 4; c++) {
-      const [ya, za] = corners[c];
-      const [yb, zb] = corners[(c + 1) % 4];
-      parts.push(strut(x, ya, za, x, yb, zb, 0.011));
-      if (k < bays) parts.push(k % 2 ? strut(x, ya, za, next, yb, zb, 0.008) : strut(x, yb, zb, next, ya, za, 0.008));
-    }
-  }
-  // Réservoirs : une couronne peinte, une en couverture d'or
-  for (const x of [0.7, 0.16]) {
-    for (let k = 0; k < 4; k++) {
-      const a = Math.PI / 4 + (k * Math.PI) / 2;
-      parts.push(at(tag(new THREE.SphereGeometry(0.25, 32, 20), BLANKET), x, Math.cos(a) * 0.4, Math.sin(a) * 0.4));
-    }
-  }
-  // Boîtiers sur la poutre (électronique, couverture d'or, peints), propulseurs d'attitude autour du module
-  for (const [x, y, z, part] of [
-    [-1.95, 0.17, 0.05, DARK],
-    [-1.3, -0.17, -0.04, FOIL],
-    [-0.75, 0.0, 0.18, WHITE],
-    [-0.2, 0.0, -0.18, DARK],
-    [-1.6, 0.0, -0.18, WHITE],
-  ] as const) {
-    parts.push(at(tag(new THREE.BoxGeometry(0.16, 0.09, 0.09), part), x, y, z));
-  }
-  for (let k = 0; k < 4; k++) {
-    const a = (k * Math.PI) / 2 + Math.PI / 4;
-    parts.push(at(tag(new THREE.BoxGeometry(0.07, 0.05, 0.05), METAL), 2.62, Math.cos(a) * 0.37, Math.sin(a) * 0.37, a));
-  }
-  // Tuyères : extérieur en métal, paroi intérieure chauffée
-  for (const [y, z] of BELLS) {
-    parts.push(axial(tag(new THREE.CylinderGeometry(0.055, 0.14, 0.36, 28, 1, true), METAL), -3.04, y, z));
-    parts.push(axial(tag(new THREE.CylinderGeometry(0.05, 0.13, 0.34, 28, 1, true), ENGINE), -3.03, y, z));
-  }
-  return merge(parts);
-}
-
-/** Panache : un cône ouvert derrière chaque tuyère. */
-function createPlume() {
-  const parts = BELLS.map(([y, z]) => axial(new THREE.CylinderGeometry(0.13, 0.5, 2.8, 24, 1, true), -3.22 - 1.4, y, z));
-  const merged = mergeGeometries(parts) ?? parts[0];
-  for (const part of parts) if (part !== merged) part.dispose();
-  return merged;
 }
 
 /** Repère de la marche à la profondeur `s` : point, droite et haut de l'écran. */
@@ -516,8 +401,17 @@ export class SpaceObjects {
     uEndColor: { value: new THREE.Color() },
   };
   private readonly shipBase = new THREE.Quaternion();
-  private readonly shipGeometry = createShip();
-  private readonly plumeGeometry = createPlume();
+  /**
+   * Croiseur (GLB) : chargé après l'arrivée (`loadShip`), compilé pour la cible du tunnel, textures envoyées,
+   * puis montré (`TunnelWorld.prepareShip`). États : `idle` → `loading` → `loaded` → `compiling` → `compiled`
+   * → `ready` (ou `failed` : rien à la place).
+   */
+  shipState: 'idle' | 'loading' | 'loaded' | 'compiling' | 'compiled' | 'ready' | 'failed' = 'idle';
+  shipModel: THREE.Object3D | null = null;
+  readonly shipTextures: THREE.Texture[] = [];
+  /** Pièces du croiseur (coque, lueur des tuyères), rendues à vide une à une avant qu'il paraisse. */
+  readonly shipMeshes: THREE.Mesh[] = [];
+  private disposed = false;
   private readonly rocks: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly rockShape = rockGeometry();
   private readonly comet: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -648,15 +542,8 @@ export class SpaceObjects {
       this.meshes.push(mesh);
     }
 
-    // Vaisseau du demi-tour : même matériau que les engins (même programme), paraît pendant le pivot
-    const backFade = { value: new THREE.Vector2(1e4, 2e4) };
-    const hull = new THREE.Mesh(this.shipGeometry, shader(CRAFT_VS, CRAFT_FS, { ...s, ...this.shipLight, uReveal: this.backReveal, uFade: backFade }, { side: THREE.DoubleSide }));
-    hull.renderOrder = ORDER_SMALL;
-    const plume = new THREE.Mesh(this.plumeGeometry, shader(PLUME_VS, PLUME_FS, { ...s, uReveal: this.backReveal, uFade: backFade }, { ...additive, side: THREE.DoubleSide }));
-    plume.renderOrder = ORDER_COMET;
-    this.ship.add(hull, plume);
+    // Croiseur du demi-tour : son groupe reçoit le modèle une fois chargé
     this.group.add(this.ship);
-    this.meshes.push(hull, plume);
 
     this.rocks = new THREE.Mesh(new THREE.InstancedBufferGeometry(), shader(ROCK_VS, ROCK_FS, { ...s, uFade: this.smallFade }));
     this.rocks.renderOrder = ORDER_SMALL;
@@ -744,7 +631,8 @@ export class SpaceObjects {
       placed.push({ at: mesh.position, radius: spec.scale * ks * 1.2 });
     }
 
-    // Vaisseau : nez vers la droite de la caméra retournée et vers le fond, un peu relevé, roulé
+    // Croiseur : nez vers la droite de la caméra retournée et vers le fond, un peu relevé, roulé
+    const shipLength = THREE.MathUtils.lerp(SHIP.length, SHIP.lengthPortrait, portrait) * tuning.scale;
     {
       const ship = this.ship;
       this.backdrop(end, t, SHIP, portrait, ship.position);
@@ -761,7 +649,7 @@ export class SpaceObjects {
       basis.makeBasis(nose, top, side);
       this.shipBase.setFromRotationMatrix(basis).multiply(localQuat.setFromAxisAngle(X_AXIS, r(SHIP.roll)));
       ship.quaternion.copy(this.shipBase);
-      ship.scale.setScalar(ks);
+      ship.scale.setScalar(shipLength);
       this.shipLight.uSunDir.value
         .copy(right)
         .multiplyScalar(-SHIP_LIGHT.key[0])
@@ -770,14 +658,16 @@ export class SpaceObjects {
         .normalize();
       // Appoint du soleil : par le terme de contre-jour, depuis un point lointain dans sa direction
       this.shipLight.uEndPos.value.copy(ship.position).addScaledVector(this.shared.uSunDir.value, 1e3);
-      placed.push({ at: ship.position, radius: 5 * ks });
+      placed.push({ at: ship.position, radius: shipLength * 0.5 });
     }
 
-    // Pas d'astéroïde entre la caméra (au bout du tunnel puis au col, où elle recule) et le vaisseau
+    // Pas d'astéroïde devant le croiseur, vu de la caméra (au bout du tunnel puis au col, où elle recule) :
+    // cône du regard qui s'élargit jusqu'à sa demi-longueur
     const sight = [pathPoint(end, t, new THREE.Vector3()), pathPoint(t.lightAt - NECK_GAP, t, new THREE.Vector3())].map((from) => ({
       from,
       to: this.ship.position,
-      radius: 3.2 * ks,
+      radius: 0.3 * ks,
+      far: shipLength * 0.55,
     }));
     this.layoutRocks(t, rocks, kx, ky, ks, placed, sight);
 
@@ -850,7 +740,7 @@ export class SpaceObjects {
     ky: number,
     ks: number,
     placed: { at: THREE.Vector3; radius: number }[],
-    sight: { from: THREE.Vector3; to: THREE.Vector3; radius: number }[],
+    sight: { from: THREE.Vector3; to: THREE.Vector3; radius: number; far: number }[],
   ) {
     const segment = new THREE.Line3();
     const closest = new THREE.Vector3();
@@ -876,7 +766,13 @@ export class SpaceObjects {
         .addScaledVector(right, Math.cos(angle) * distance * kx)
         .addScaledVector(up, Math.sin(angle) * distance * ky);
       if (placed.some((p) => p.at.distanceTo(at) < p.radius + size + 0.4)) continue;
-      if (sight.some((v) => segment.set(v.from, v.to).closestPointToPoint(at, true, closest).distanceTo(at) < v.radius + size)) continue;
+      if (
+        sight.some((v) => {
+          const k = segment.set(v.from, v.to).closestPointToPointParameter(at, true);
+          return segment.at(k, closest).distanceTo(at) < v.radius + (v.far - v.radius) * k + size;
+        })
+      )
+        continue;
       a.set(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1).normalize();
       pos.set([at.x, at.y, at.z, size], n * 4);
       axis.set([a.x, a.y, a.z, (0.1 + random() * 0.5) * (random() < 0.5 ? -1 : 1)], n * 4);
@@ -949,8 +845,9 @@ export class SpaceObjects {
       .multiplyScalar(SHIP_LIGHT.disk * tuning.sun);
     this.shipLight.uAmbient.value.copy(s.uAmbient.value).multiplyScalar(SHIP_LIGHT.ambient);
     this.shipLight.uEndColor.value.copy(s.uSunColor.value).multiplyScalar(SHIP_LIGHT.fill);
-    // Vaisseau : tenu en attitude, il roule à peine (corrections), feux et jet sur l'horloge
-    this.ship.quaternion.copy(this.shipBase).multiply(localQuat.setFromAxisAngle(X_AXIS, Math.sin(clock * 0.05) * 0.035));
+    // Croiseur : tenu en attitude, il roule à peine (corrections) ; pas dessiné tant qu'il est invisible
+    this.ship.quaternion.copy(this.shipBase).multiply(localQuat.setFromAxisAngle(X_AXIS, Math.sin(clock * 0.05) * 0.02));
+    if (this.shipModel && this.shipState === 'ready') this.shipModel.visible = this.backReveal.value > 0.004;
 
     // Comète : traverse sa course, paraît puis s'efface, recommence (posée au tiers à l'arrêt)
     const phase = (((0.35 + (clock * COMET.speed) / COMET.travel) % 1) + 1) % 1;
@@ -960,17 +857,152 @@ export class SpaceObjects {
     (c.uResolution.value as THREE.Vector2).set(width, height);
   }
 
+  /** Charge le croiseur, une fois (après l'arrivée : 0,7 Mo) ; échec : rien à la place. */
+  loadShip(anisotropy: number) {
+    if (this.shipState !== 'idle') return;
+    this.shipState = 'loading';
+    void (async () => {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        import('three/examples/jsm/loaders/GLTFLoader.js'),
+        import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+      ]);
+      const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(STARSHIP_MODEL.url);
+      this.attachShip(gltf.scene, anisotropy);
+    })().catch(() => {
+      this.shipState = 'failed';
+    });
+  }
+
+  /** Matériaux du croiseur : facettes, textures du modèle, lumière du disque (`shipLight`) ; caché jusqu'à `showShip`. */
+  private attachShip(model: THREE.Object3D, anisotropy: number) {
+    const meshes: THREE.Mesh[] = [];
+    model.updateMatrixWorld(true);
+    model.traverse((object) => {
+      if (object instanceof THREE.Mesh) meshes.push(object);
+    });
+    const sources = new Set<THREE.Material>();
+    for (const mesh of meshes) {
+      floatAttributes(mesh.geometry);
+      const source = mesh.material as THREE.MeshPhysicalMaterial;
+      sources.add(source);
+      const map = source.map ?? null;
+      const spec = source.specularColorMap ?? null;
+      const glow = source.emissiveMap ?? null;
+      for (const texture of [map, spec, glow]) {
+        if (!texture || this.shipTextures.includes(texture)) continue;
+        texture.anisotropy = Math.min(anisotropy, 8);
+        this.shipTextures.push(texture);
+      }
+      const uv = STARSHIP_MODEL.uv[source.name] ?? [0, 0, 1, 1];
+      mesh.material = shader(
+        STARSHIP_VS,
+        STARSHIP_FS,
+        {
+          ...this.shared,
+          ...this.shipLight,
+          uReveal: this.backReveal,
+          uFade: { value: new THREE.Vector2(1e4, 2e4) },
+          // Repère du modèle (1 unité de long), quantification comprise
+          uLocal: { value: mesh.matrixWorld.clone() },
+          uUv: { value: new THREE.Vector4(...uv) },
+          uMap: { value: map },
+          uSpec: { value: spec },
+          uGlow: { value: glow },
+          uTextured: { value: map ? 1 : 0 },
+          uGloss: { value: 1 - source.roughness },
+          uEngine: { value: new THREE.Vector4(SHIP_ENGINES.y, SHIP_ENGINES.z, SHIP_ENGINES.radius, SHIP_ENGINES.back) },
+        },
+        { side: THREE.DoubleSide },
+      );
+      mesh.renderOrder = ORDER_SMALL;
+      mesh.frustumCulled = false;
+    }
+    for (const source of sources) source.dispose();
+    // Lueur des trois tuyères (additive, cachée par la coque devant elle)
+    const center: number[] = [];
+    const corner: number[] = [];
+    const index: number[] = [];
+    for (const z of [-SHIP_ENGINES.z, 0, SHIP_ENGINES.z]) {
+      const base = center.length / 3;
+      for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        center.push(SHIP_ENGINES.back - 0.004, SHIP_ENGINES.y, z);
+        corner.push(cx, cy);
+      }
+      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const glowGeometry = new THREE.BufferGeometry();
+    glowGeometry.setIndex(index);
+    glowGeometry.setAttribute('position', new THREE.Float32BufferAttribute(center, 3));
+    glowGeometry.setAttribute('aCenter', new THREE.Float32BufferAttribute(center, 3));
+    glowGeometry.setAttribute('aCorner', new THREE.Float32BufferAttribute(corner, 2));
+    const glow = new THREE.Mesh(
+      glowGeometry,
+      shader(
+        ENGINE_GLOW_VS,
+        ENGINE_GLOW_FS,
+        { ...this.shared, uReveal: this.backReveal, uFade: { value: new THREE.Vector2(1e4, 2e4) }, uSize: { value: SHIP_ENGINES.glow } },
+        { ...additive, side: THREE.DoubleSide },
+      ),
+    );
+    glow.renderOrder = ORDER_COMET;
+    glow.frustumCulled = false;
+    model.add(glow);
+    meshes.push(glow);
+    if (this.disposed) {
+      for (const mesh of meshes) {
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+      for (const texture of this.shipTextures) texture.dispose();
+      return;
+    }
+    model.visible = false;
+    this.ship.add(model);
+    this.shipModel = model;
+    this.meshes.push(...meshes);
+    this.shipMeshes.push(...meshes);
+    this.shipState = 'loaded';
+  }
+
+  /** Croiseur compilé et ses textures envoyées : il peut être dessiné. */
+  showShip() {
+    if (!this.shipModel) return;
+    this.shipModel.visible = true;
+    this.shipState = 'ready';
+  }
+
   dispose() {
+    this.disposed = true;
     this.sphere.dispose();
     this.rockShape.dispose();
     for (const geometry of Object.values(this.craftGeometries)) geometry.dispose();
-    this.shipGeometry.dispose();
-    this.plumeGeometry.dispose();
+    for (const texture of this.shipTextures) texture.dispose();
     const materials = new Set<THREE.Material>();
     for (const mesh of this.meshes) {
       materials.add(mesh.material as THREE.Material);
-      if (mesh.geometry !== this.sphere && mesh.geometry !== this.shipGeometry && mesh.geometry !== this.plumeGeometry && !Object.values(this.craftGeometries).includes(mesh.geometry)) mesh.geometry.dispose();
+      if (mesh.geometry !== this.sphere && !Object.values(this.craftGeometries).includes(mesh.geometry)) mesh.geometry.dispose();
     }
     for (const material of materials) material.dispose();
+  }
+}
+
+/**
+ * Attributs quantifiés du GLB (positions en entiers 16 bits normalisés sur trois composantes, UV en 16 bits)
+ * passés en flottants : D3D11 n'a pas de format 16 bits à trois composantes, ANGLE convertissait le tampon au
+ * premier vrai tracé (80 ms d'image figée quand le croiseur paraissait).
+ */
+function floatAttributes(geometry: THREE.BufferGeometry) {
+  for (const name of Object.keys(geometry.attributes)) {
+    const attribute = geometry.getAttribute(name);
+    if (attribute instanceof THREE.BufferAttribute && attribute.array instanceof Float32Array) continue;
+    const size = attribute.itemSize;
+    const out = new Float32Array(attribute.count * size);
+    for (let i = 0; i < attribute.count; i++) {
+      out[i * size] = attribute.getX(i);
+      if (size > 1) out[i * size + 1] = attribute.getY(i);
+      if (size > 2) out[i * size + 2] = attribute.getZ(i);
+      if (size > 3) out[i * size + 3] = attribute.getW(i);
+    }
+    geometry.setAttribute(name, new THREE.BufferAttribute(out, size));
   }
 }
