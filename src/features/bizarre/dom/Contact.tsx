@@ -48,8 +48,8 @@ function formula() {
 const CARD_ASPECT = 57 / 89;
 
 /**
- * Chauffe : le formulaire paraît une première fois pendant le chargement (sous l'affiche, canvas caché), à 1 %
- * d'opacité et inerte, en perspective puis à plat, à sa taille : sinon l'image où la carte arrive coûte 17 ms
+ * Chauffe : le formulaire paraît une première fois pendant le chargement (canvas caché), à 0,4 %
+ * d'opacité (encre à moins d'un niveau du papier) et inerte, en perspective puis à plat, à sa taille : sinon l'image où la carte arrive coûte 17 ms
  * de plus au GPU de Chrome (premier tracé de ses calques et de son texte contouré ; mesuré). Retirée à `ready`
  * (jamais commencée sans WebGL : la sonde le dit avant ; au plus 15 s).
  */
@@ -91,7 +91,7 @@ function useFormWarmup(root: RefObject<HTMLElement | null>, card: RefObject<HTML
         section.style.setProperty('--bz-form-w', `${Math.round(h * CARD_ASPECT)}px`);
         section.style.setProperty('--bz-form-h', `${h}px`);
         el.setAttribute('inert', '');
-        el.style.setProperty('opacity', '0.01');
+        el.style.setProperty('opacity', '0.004');
         el.style.setProperty('visibility', 'visible');
         el.style.setProperty('transform', `matrix3d(0.92, 0.06, 0, 0.00012, -0.08, 0.96, 0, 0.00004, 0, 0, 1, 0, ${x}, ${y}, 0, 1)`);
         on = true;

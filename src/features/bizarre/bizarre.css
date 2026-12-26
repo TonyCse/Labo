@@ -1118,29 +1118,6 @@ html[data-bz-nogl] .bz-word__title {
   pointer-events: none;
 }
 
-/* Crédit du croiseur du demi-tour (licence CC BY-NC-SA 4.0) : en bas à gauche tant qu'il est à l'écran, en
-   clair sur la galaxie (opacité et visibilité écrites par scroll.ts) */
-.bz-tunnel__credit {
-  position: absolute;
-  left: max(16px, calc(44 * var(--sx)));
-  bottom: max(14px, calc(22 * var(--sy)));
-  max-width: calc(100vw - 32px);
-  margin: 0;
-  font: 400 16px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif;
-  /* Sans ombre portée : son flou, tracé pour la première fois au demi-tour, figeait une image de 80 ms */
-  color: #e9e6f2;
-  opacity: 0;
-  visibility: hidden;
-}
-
-.bz-tunnel__credit a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
-  pointer-events: auto;
-}
-
 .bz-tunnel__list {
   position: absolute;
   width: 1px;
@@ -1196,6 +1173,26 @@ html[data-bz-nogl] .bz-word__title {
   text-shadow:
     0 0 0.45em rgb(120 150 255 / 0.32),
     0 0 0.08em rgb(10 16 34 / 0.6);
+}
+
+/* Rechargée loin du haut (params.ts, `DEEP_FROM`) : rien de l'accueil avant le premier pas du défilement */
+html[data-bz-deep] :is(.bz-hero, .bz-hero-word, .bz-mark, .bz-poster__word) {
+  visibility: hidden;
+}
+
+/* Chauffe au chargement (tunnel/words.ts) : couleurs du papier, lueurs comprises (invisibles même superposées) */
+.bz-tunnel__words.is-warm .bz-tunnel__word {
+  color: var(--bz-bg);
+}
+
+.bz-tunnel__words.is-warm .bz-tunnel__text {
+  text-shadow:
+    0 0 0.45em color-mix(in srgb, var(--bz-bg) 32%, transparent),
+    0 0 0.08em color-mix(in srgb, var(--bz-bg) 60%, transparent);
+}
+
+.bz-tunnel__words.is-warm .bz-tunnel__note {
+  text-shadow: 0 0 12px color-mix(in srgb, var(--bz-bg) 85%, transparent);
 }
 
 .bz-tunnel__part {
@@ -1473,7 +1470,8 @@ html[data-bz-nogl] .bz-flask-key {
    maquette, en CSS. Corps presque transparent (fond flouté et éclairci, voile de l'accent au milieu,
    bande claire sous le haut, bas blanchi), reflets de fenêtre dans les bouts arrondis et éclats au bas,
    filet blanc du bord sur un anneau teinté, filet coloré en haut ; dessous : ton clair, bande saturée
-   de l'accent qui s'estompe, halo. Anneau intérieur des bouts (verre épais) : ::before. */
+   de l'accent qui s'estompe, halo. Une seule paroi : le filet blanc (l'anneau intérieur des bouts, l'anneau
+   teinté et les reflets internes du bord faisaient une double paroi, retirés le 2026-12-26). */
 .lab-cursor:not([data-shape="idle"], [data-shape="link"], [data-shape="text"]) .lab-cursor__pill,
 .bz-ghost__pill {
   border-color: transparent;
@@ -1497,27 +1495,12 @@ html[data-bz-nogl] .bz-flask-key {
   -webkit-backdrop-filter: blur(9px) saturate(1.5) brightness(1.12);
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.95),
-    inset 0 0 0 2.5px color-mix(in oklab, var(--bz-accent) 12%, rgb(5 5 5 / 0.04)),
-    inset 0 -3px 2px -1px #fff,
-    inset 0 3px 2px -1px rgb(255 255 255 / 0.85),
     0 -0.5px 0 0 color-mix(in oklab, var(--bz-accent) 30%, transparent),
     0 1.5px 0 0 color-mix(in oklab, var(--bz-accent) 55%, #fff),
     0 3.5px 0 0 var(--bz-accent),
     0 6px 8px -2px color-mix(in oklab, var(--bz-accent) 65%, transparent),
     0 0 16px 4px rgb(255 255 255 / 0.65),
     0 2px 28px 6px color-mix(in oklab, var(--bz-accent) 16%, transparent);
-}
-
-.lab-cursor:not([data-shape="idle"], [data-shape="link"], [data-shape="text"]) .lab-cursor__pill::before,
-.bz-ghost__pill::before {
-  content: "";
-  position: absolute;
-  inset: 4px;
-  border-radius: inherit;
-  border: 1.5px solid rgb(255 255 255 / 0.85);
-  -webkit-mask-image: linear-gradient(90deg, #000 0 14px, transparent 24px calc(100% - 24px), #000 calc(100% - 14px));
-  mask-image: linear-gradient(90deg, #000 0 14px, transparent 24px calc(100% - 24px), #000 calc(100% - 14px));
-  pointer-events: none;
 }
 
 .bz-ghost__verb {
@@ -1568,7 +1551,7 @@ html[data-bz-nogl] .bz-flask-key {
 
 /* Copies de chauffe du curseur (dom/BizarreCursor) : invisibles, mais dessinées */
 .lab-cursor.bz-cursor-warm {
-  opacity: 0.01;
+  opacity: 0.004;
   transition: none;
 }
 

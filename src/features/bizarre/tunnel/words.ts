@@ -65,6 +65,7 @@ export function attachTunnelWords() {
       relock();
       if (warmFrame >= 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       warmFrame = 0;
+      words[0]?.el.parentElement?.classList.add('is-warm');
       warmRaf = requestAnimationFrame(warm);
     });
   return () => {
@@ -77,8 +78,9 @@ export function attachTunnelWords() {
 }
 
 /**
- * Une image de la chauffe : tous les mots au centre, à 1 % d'opacité (blanc sur le papier : invisibles),
- * dans les états qu'ils prendront (condensation, perspective, grandissement, flou).
+ * Une image de la chauffe : tous les mots au centre, à 0,4 % d'opacité et aux couleurs du papier (`is-warm`,
+ * lueurs comprises : à 1 % et dans leurs couleurs, les dix mots superposés se voyaient), dans les états qu'ils
+ * prendront (condensation, perspective, grandissement, flou). Mêmes tracés, mêmes pipelines.
  */
 function warm() {
   const k = warmFrame / (WARM_FRAMES - 1);
@@ -90,7 +92,7 @@ function warm() {
     w.shown = true;
     condense(w, half);
     write(w.el, 'visibility', 'visible');
-    write(w.el, 'opacity', '0.01');
+    write(w.el, 'opacity', '0.004');
     write(
       w.el,
       'transform',
@@ -108,6 +110,7 @@ function stopWarm() {
   if (warmFrame >= 0 && warmFrame < WARM_FRAMES + 1) {
     warmFrame = WARM_FRAMES + 1;
     for (const w of words) hide(w);
+    words[0]?.el.parentElement?.classList.remove('is-warm');
   }
 }
 

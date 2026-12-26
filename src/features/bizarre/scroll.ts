@@ -18,11 +18,11 @@ import {
   wordShift,
   wordTravel,
 } from './manifesto';
-import { isPillBench } from './params';
+import { isPillBench, SCROLL_KEY } from './params';
 import { pillRuntime, stepPills } from './pills';
 import { popDuration, popRuntime, stepPop } from './balloon/pop';
 import { castleRuntime, stepCastle } from './castle';
-import { BALLOON_WALK, exitShape, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
+import { BALLOON_WALK, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
 
@@ -86,7 +86,6 @@ interface Dom {
   finalLine: HTMLElement | null;
   tunnelList: HTMLElement | null;
   /** Crédit du croiseur du demi-tour (licence CC BY-NC-SA : affiché avec lui). */
-  shipCredit: HTMLElement | null;
   /** Château de cartes : phrase « Construisons ensemble », carte du formulaire (repli sans WebGL). */
   castlePhrase: HTMLElement | null;
   formCard: HTMLElement | null;
@@ -269,6 +268,9 @@ export function stepScroll(timestamp: number) {
   write(dom.hero, 'visibility', r.heroFade <= 0 ? 'hidden' : '');
   write(dom.heroWord, 'transform', first.shift === 0 ? '' : `translate3d(0, ${first.shift.toFixed(2)}px, 0)`);
   write(dom.posterWord, 'transform', first.shift === 0 ? '' : `translate3d(0, ${first.shift.toFixed(2)}px, 0)`);
+  // Sorti par le haut, il n'est plus dessiné par la scène : l'affiche non plus (sinon son bas, plus bas
+  // que la boîte du mot, restait en haut de l'écran jusqu'à l'arrivée)
+  write(dom.posterWord, 'visibility', first.visible ? '' : 'hidden');
   for (let i = 1; i < WORD_COUNT; i++) {
     const w = r.words[i];
     // Légende : monte en paraissant, immobile tant qu'elle est pleine, monte encore en partant
@@ -325,10 +327,6 @@ export function stepScroll(timestamp: number) {
   }
   write(dom.tunnelList, 'opacity', list.toFixed(3));
   write(dom.tunnelList, 'visibility', list <= 0 ? 'hidden' : 'visible');
-  // Crédit du croiseur : tant qu'il est en grand à l'écran (caméra retournée, avant le relais vers le ballon)
-  const turned = drawn && !portalRuntime.paper ? smoothstep(0.35, 0.65, exitShape(portalRuntime.exit, portal).pivot) * (1 - smoothstep(0, 0.45, handoff)) : 0;
-  write(dom.shipCredit, 'opacity', turned.toFixed(3));
-  write(dom.shipCredit, 'visibility', turned <= 0 ? 'hidden' : 'visible');
 
   // Château de cartes : la phrase paraît quand il est presque fini (en montant, comme les légendes) ; sans
   // WebGL, la carte du formulaire paraît d'elle-même (sinon le canvas la pose sur la carte 3D)
@@ -421,7 +419,6 @@ export function attachScroll() {
     finalTitle: document.querySelector<HTMLElement>('.bz-final__title'),
     finalLine: document.querySelector<HTMLElement>('.bz-final__line'),
     tunnelList: document.querySelector<HTMLElement>('.bz-tunnel__list'),
-    shipCredit: document.querySelector<HTMLElement>('.bz-tunnel__credit'),
     castlePhrase: document.querySelector<HTMLElement>('.bz-contact__phrase'),
     formCard: document.querySelector<HTMLElement>('.bz-cardform'),
   };
@@ -482,6 +479,15 @@ export function attachScroll() {
   // transitions du repère une fois cette étape dessinée (pas de déroulé au rechargement)
   markStep = -1;
   stepScroll(performance.now());
+  // Rechargée loin du haut : l'accueil, BIZARRE et le repère étaient cachés jusqu'à ce premier pas
+  // (`data-bz-deep`, script d'amorçage) ; position gardée pour le prochain rechargement
+  document.documentElement.removeAttribute('data-bz-deep');
+  const onHide = () => {
+    try {
+      sessionStorage.setItem(SCROLL_KEY, (window.scrollY / Math.max(r.compose, 1)).toFixed(3));
+    } catch {}
+  };
+  window.addEventListener('pagehide', onHide);
   let live = requestAnimationFrame(() => {
     live = requestAnimationFrame(() => dom?.mark?.classList.add('is-live'));
   });
@@ -498,6 +504,7 @@ export function attachScroll() {
     cancelAnimationFrame(live);
     dom?.mark?.classList.remove('is-live');
     unsubscribe();
+    window.removeEventListener('pagehide', onHide);
     window.removeEventListener('scroll', onScroll);
     window.removeEventListener('resize', measure);
     window.removeEventListener('pointerdown', onPointer);

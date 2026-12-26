@@ -117,6 +117,11 @@ function galaxyFrame(W: number, H: number, out: { x: number; y: number; k: numbe
   const r = balloonView.body.radius;
   const radiusPx = (r / Math.sqrt(Math.max(d * d - r * r, 1e-6)) / tan) * (H / 2);
   out.k = Math.min(1, Math.max(0.15, radiusPx / (GALAXY_FIT * H)));
+  // Ballon plus grand que l'écran (col franchi) : point de fuite au centre, comme dans le tunnel (le centre du
+  // ballon projeté en est à 5 px, la caméra du ballon étant à 0,7° de l'axe : la galaxie sautait d'autant)
+  const settled = 1 - smoothstep(out.k, 0.8, 1);
+  out.x = W / 2 + (out.x - W / 2) * settled;
+  out.y = H / 2 + (out.y - H / 2) * settled;
   return out;
 }
 const framing = { x: 0, y: 0, k: 1 };
@@ -463,8 +468,9 @@ export function Portal() {
     world.update(
       {
         goal: t.lightAt - NECK_GAP,
-        pointerX: 0,
-        pointerY: 0,
+        // Regard au pointeur gardé (même état amorti que dans le tunnel : pas de saut au col franchi)
+        pointerX: pointer.x,
+        pointerY: pointer.y,
         delta,
         still: bz.freeze,
         width: W,

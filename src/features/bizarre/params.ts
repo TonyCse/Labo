@@ -72,6 +72,15 @@ export function writeRootDataset(p: BizarreParams, color: ColorKey) {
   root.toggleAttribute('data-bz-overlay', p.overlay);
 }
 
+/**
+ * Position gardée au départ de la page (écrans, `sessionStorage`, écrite par `scroll.ts`) : rechargée (ou
+ * revenue par l'historique) au-delà de `DEEP_FROM` écran, l'accueil, BIZARRE et le repère restent cachés
+ * (`html[data-bz-deep]`) jusqu'au premier pas du défilement, qui les place (sinon l'état du haut de page
+ * paraissait le temps de l'hydratation). Chrome restaure le défilement avant le premier rendu.
+ */
+export const SCROLL_KEY = 'bz-scroll';
+export const DEEP_FROM = 0.05;
+
 const ACCENTS = Object.fromEntries(COLOR_ORDER.map((k) => [k, PALETTE[k].accent]));
 
 /** Script d'amorçage (ES5, sans dépendance), exécuté avant l'hydratation. */
@@ -85,4 +94,6 @@ var c=q.get('color');if(order.indexOf(c)<0)c=order[0];
 d.setAttribute('data-bz-color',c);d.style.setProperty('--bz-accent',accents[c]);
 if(q.get('freeze')==='1')d.setAttribute('data-bz-freeze','');
 if(q.get('overlay')==='1')d.setAttribute('data-bz-overlay','');
+var n=performance.getEntriesByType('navigation')[0];
+if(n&&(n.type==='reload'||n.type==='back_forward')&&parseFloat(sessionStorage.getItem('${SCROLL_KEY}'))>${DEEP_FROM}){d.setAttribute('data-bz-deep','');setTimeout(function(){d.removeAttribute('data-bz-deep');},5000);}
 }catch(e){}})();`;

@@ -131,7 +131,7 @@ const WARM_AFTER_READY = 600;
 /**
  * Chauffe : la première apparition de la lentille, puis de la pastille, coûtait une image de 50 à
  * 110 ms (le GPU compile les shaders de leurs `backdrop-filter`). Pendant le chargement (canvas encore
- * caché), deux copies inertes à 1 % d'opacité les font compiler ; retirées une fois la scène parue.
+ * caché), deux copies inertes à 0,4 % d'opacité les font compiler ; retirées une fois la scène parue.
  */
 function CursorWarmup() {
   const ready = useBizarre((s) => s.ready);

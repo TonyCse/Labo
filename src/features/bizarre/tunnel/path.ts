@@ -94,6 +94,9 @@ export const tunnelView = {
   forward: new THREE.Vector3(0, 0, -1),
   /** Faux tant que la caméra n'a pas été placée (première image : pas d'amorti). */
   primed: false,
+  /** Pose imposée au dernier placement, et son horodatage (ms ; -1 : jamais). */
+  posed: false,
+  stamp: -1,
 };
 
 const position = new THREE.Vector3();
@@ -105,6 +108,57 @@ const turnBack = new THREE.Quaternion();
 const walk = new THREE.Quaternion();
 const euler = new THREE.Euler();
 const turnEuler = new THREE.Euler();
+const IDENTITY = new THREE.Quaternion();
+const lastPosition = new THREE.Vector3();
+const lastQuaternion = new THREE.Quaternion();
+const bridgePosition = new THREE.Vector3();
+const bridgeQuaternion = new THREE.Quaternion();
+const inverse = new THREE.Quaternion();
+let bridging = false;
+
+function now() {
+  return performance.now();
+}
+
+/**
+ * Passage de la trajectoire à une pose imposée (col franchi) ou l'inverse : l'écart à la pose de l'image
+ * précédente est gardé puis résorbé comme l'inertie du tunnel (sinon le reste de l'inertie faisait sauter la
+ * galaxie). Puis rotation par rapport au départ (ciel) de la pose finale.
+ */
+function settle(camera: THREE.PerspectiveCamera, posed: boolean, still: boolean, t: TunnelTuning, dt: number) {
+  const v = tunnelView;
+  const time = now();
+  const continuous = v.stamp >= 0 && time - v.stamp < 250;
+  if (still || !continuous) bridging = false;
+  else if (posed !== v.posed) {
+    bridgePosition.copy(lastPosition).sub(camera.position);
+    bridgeQuaternion.copy(lastQuaternion).multiply(inverse.copy(camera.quaternion).invert());
+    bridging = true;
+  } else if (bridging) {
+    const k = Math.exp(-t.inertia * dt);
+    bridgePosition.multiplyScalar(k);
+    bridgeQuaternion.slerp(IDENTITY, 1 - k);
+    if (bridgePosition.lengthSq() < 1e-10 && Math.abs(bridgeQuaternion.w) > 1 - 1e-9) bridging = false;
+  }
+  if (bridging) {
+    camera.position.add(bridgePosition);
+    camera.quaternion.premultiply(bridgeQuaternion);
+  }
+  camera.updateMatrixWorld();
+  v.posed = posed;
+  v.stamp = time;
+  lastPosition.copy(camera.position);
+  lastQuaternion.copy(camera.quaternion);
+  v.rel.copy(v.start).invert().multiply(camera.quaternion);
+}
+
+/** Regard au pointeur amorti (radians), partagé par la trajectoire et la pose imposée. */
+function lookAt(pointerX: number, pointerY: number, still: boolean, t: TunnelTuning, dt: number) {
+  const v = tunnelView;
+  const k = still ? 0 : t.mouseLook;
+  v.yaw = still ? 0 : THREE.MathUtils.damp(v.yaw, -pointerX * k, 2.4, dt);
+  v.pitch = still ? 0 : THREE.MathUtils.damp(v.pitch, pointerY * k * 0.6, 2.4, dt);
+}
 
 function orientation(s: number, t: TunnelTuning, out: THREE.Quaternion) {
   pathPoint(s, t, position);
@@ -131,19 +185,21 @@ export function updateTunnelView(
   pose: TunnelPose | null = null,
 ) {
   const v = tunnelView;
-  // Pose imposée (sortie : caméra calée sur celle du ballon, la galaxie vue dans le ballon) : ni inertie ni
-  // traînées ; la profondeur reste celle du défilement (retour au tunnel sans saut)
+  const dt = Math.min(delta, 1 / 20);
+  // Pose imposée (sortie : caméra calée sur celle du ballon, la galaxie vue dans le ballon) : la profondeur
+  // reste celle du défilement (retour au tunnel sans saut) ; le regard au pointeur continue (2026-12-26,
+  // demandé : la galaxie se figeait et le trou noir sautait au col franchi), les traînées s'éteignent en douceur
   if (pose) {
+    lookAt(pointerX, pointerY, still, t, dt);
+    mouse.setFromEuler(euler.set(v.pitch, v.yaw, 0, 'YXZ'));
     camera.position.copy(pose.position);
-    camera.quaternion.copy(pose.quaternion);
-    camera.updateMatrixWorld();
+    camera.quaternion.copy(pose.quaternion).multiply(mouse);
     orientation(0, t, v.start);
-    v.rel.copy(v.start).invert().multiply(pose.quaternion);
     v.forward.set(0, 0, -1).applyQuaternion(pose.quaternion);
-    v.speed = 0;
+    v.speed = still ? 0 : THREE.MathUtils.damp(v.speed, 0, 3, dt);
+    settle(camera, true, still, t, dt);
     return;
   }
-  const dt = Math.min(delta, 1 / 20);
   const previous = v.s;
   if (!v.primed || Math.abs(goal - v.s) > 14 || still) v.s = goal;
   else v.s = THREE.MathUtils.damp(v.s, goal, t.inertia, dt);
@@ -151,9 +207,7 @@ export function updateTunnelView(
   const speed = dt > 0 ? (v.s - previous) / dt : 0;
   v.speed = still ? 0 : THREE.MathUtils.damp(v.speed, speed, 10, dt);
 
-  const k = still ? 0 : t.mouseLook;
-  v.yaw = still ? 0 : THREE.MathUtils.damp(v.yaw, -pointerX * k, 2.4, dt);
-  v.pitch = still ? 0 : THREE.MathUtils.damp(v.pitch, pointerY * k * 0.6, 2.4, dt);
+  lookAt(pointerX, pointerY, still, t, dt);
 
   orientation(0, t, v.start);
   orientation(v.s, t, quat);
@@ -164,8 +218,7 @@ export function updateTunnelView(
   quat.multiply(mouse);
   pathPoint(v.s, t, camera.position);
   camera.quaternion.copy(quat);
-  camera.updateMatrixWorld();
-  v.rel.copy(v.start).invert().multiply(quat);
+  settle(camera, false, still, t, dt);
 }
 
 export type TunnelPose = { position: THREE.Vector3; quaternion: THREE.Quaternion };

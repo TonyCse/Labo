@@ -734,8 +734,8 @@ export function Cards() {
       const coc = 0.5 * c.aperture * Math.abs(1 / focusD - 1 / Math.max(depth[i], 0.05)) * pxScale;
       blur[i] = Math.min(coc, c.maxBlur) * dpr;
     }
-    // La carte du formulaire est nette dès qu'elle arrive (le texte HTML l'est)
-    blur[F] *= Math.max(1 - smoothstep(0.6, 1, uForm), smoothstep(0, 0.3, uSend));
+    // La carte du formulaire reste nette pendant son arrivée (demandé) ; envoyée, elle rejoint le flou du château
+    blur[F] *= smoothstep(0, 0.3, uSend);
     writeForm(t, fp, rest, uForm, uSend, t.formT >= FORM_MAX && t.sendT <= 0, k.sent && t.sendT >= sendFlight, shakePx, camera, w, h, W, H);
     writeCastle(t, castle, camera, W, H, w, smoothstep(0.7, 1, k.build));
     // Survol du château : il frémit (sans tomber) ; seulement un pointeur qui bouge
