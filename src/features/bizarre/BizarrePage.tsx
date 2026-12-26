@@ -26,10 +26,9 @@ export function BizarrePage() {
   const screens = 1 + pageScreens(BZ_TUNING);
   return (
     <>
-      {/* Fond et BIZARRE dès le premier rendu, sous le canvas (qui paraît par-dessus une fois prêt) */}
+      {/* Fond et BIZARRE dès le premier rendu, sous le canvas (qui paraît par-dessus une fois prêt) ; tracée
+          par le script `bz-poster`, après l'accueil */}
       <ArrivalPoster />
-      {/* Tracée pendant l'analyse du HTML (synchrone : elle est là au premier rendu) */}
-      <script id="bz-poster" dangerouslySetInnerHTML={{ __html: arrivalScript(arrivalSpec(BZ_TUNING)) }} />
       <BizarreClient />
       <div className="bz-page">
         <Header />
@@ -46,6 +45,11 @@ export function BizarrePage() {
             <Tagline />
             <ExploreButton />
           </div>
+          {/* Affiche tracée pendant l'analyse du HTML (synchrone : elle est là au premier rendu). Posée après
+              l'accueil : le navigateur peint au premier script rencontré ; placée juste après l'affiche, la
+              première image n'avait que la trame et l'accroche attendait la fin des scripts de la page
+              (LCP de Lighthouse à 1,25 s sur bureau, 6 s sur téléphone) */}
+          <script id="bz-poster" dangerouslySetInnerHTML={{ __html: arrivalScript(arrivalSpec(BZ_TUNING)) }} />
           <Manifesto />
           <Recipe />
           <Burst />

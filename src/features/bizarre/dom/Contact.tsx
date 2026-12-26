@@ -93,8 +93,12 @@ function useFormWarmup(root: RefObject<HTMLElement | null>, card: RefObject<HTML
         el.setAttribute('inert', '');
         el.style.setProperty('opacity', '0.004');
         el.style.setProperty('visibility', 'visible');
-        el.style.setProperty('transform', `matrix3d(0.92, 0.06, 0, 0.00012, -0.08, 0.96, 0, 0.00004, 0, 0, 1, 0, ${x}, ${y}, 0, 1)`);
+        // Première image minuscule : un texte ne compte pour le LCP qu'à sa première image, à la taille qu'il y a
+        // (à sa taille, invisible, le formulaire devenait le plus grand élément de la page, peint bien après)
+        el.style.setProperty('transform', `translate(${x}px, ${y}px) scale(0.01)`);
         on = true;
+      } else if (count === 4 && on) {
+        el.style.setProperty('transform', `matrix3d(0.92, 0.06, 0, 0.00012, -0.08, 0.96, 0, 0.00004, 0, 0, 1, 0, ${x}, ${y}, 0, 1)`);
       } else if (count === 6 && on) {
         el.style.setProperty('transform', `translate(${x}px, ${y}px)`);
       }

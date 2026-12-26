@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { detectQualityTier, prefersReducedMotion, supportsWebGL2 } from '@/lib/quality';
 import { showColor } from './colors';
 import { ControlPanel } from './debug/ControlPanel';
+import { afterFirstPaint, preloadArrival } from './firstPaint';
 import { BizarreCursor } from './dom/BizarreCursor';
 import { BizarreGhost } from './dom/BizarreGhost';
 import { Overlay } from './debug/Overlay';
@@ -26,17 +27,23 @@ let webglSupport: boolean | null = null;
 const getWebGLSupport = () => (webglSupport ??= supportsWebGL2());
 
 export function BizarreClient() {
-  // Sonde WebGL après la première image de l'hydratation (2026-12-26) : créer un contexte peut bloquer le
-  // fil principal (860 ms à froid), l'affiche de l'arrivée (fond, BIZARRE) attendait derrière elle. Le code
-  // du canvas est demandé une image plus tôt.
+  // Code du canvas, modèle de la fiole et carte du verre demandés une fois la première image peinte
+  // (`firstPaint.ts` : LCP de Lighthouse) ; sonde WebGL une image plus tard (2026-12-26) : créer un contexte
+  // peut bloquer le fil principal (860 ms à froid), l'affiche de l'arrivée (fond, BIZARRE) attendait
+  // derrière elle.
   const [webgl, setWebgl] = useState<boolean | null>(webglSupport);
   useEffect(() => {
     if (webglSupport !== null) return;
-    let frame = requestAnimationFrame(() => {
+    let frame = 0;
+    const cancel = afterFirstPaint(() => {
+      preloadArrival();
       loadCanvas().catch(() => undefined);
       frame = requestAnimationFrame(() => setWebgl(getWebGLSupport()));
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancel();
+      cancelAnimationFrame(frame);
+    };
   }, []);
   const overlay = useBizarre((s) => s.overlay);
   const debug = useBizarre((s) => s.debug);

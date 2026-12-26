@@ -37,6 +37,8 @@ let words: WordDom[] = [];
 /** Chauffe en cours : image courante du balayage (-1 : aucune). */
 let warmFrame = -1;
 let warmRaf = 0;
+/** Image d'amorce de la chauffe jouée (mots minuscules, cf. `warm`). */
+let seeded = false;
 /** Images du balayage : condensation à petite échelle, puis traversée (grandi et flou). */
 const WARM_FRAMES = 40;
 
@@ -80,17 +82,27 @@ export function attachTunnelWords() {
 /**
  * Une image de la chauffe : tous les mots au centre, à 0,4 % d'opacité et aux couleurs du papier (`is-warm`,
  * lueurs comprises : à 1 % et dans leurs couleurs, les dix mots superposés se voyaient), dans les états qu'ils
- * prendront (condensation, perspective, grandissement, flou). Mêmes tracés, mêmes pipelines.
+ * prendront (condensation, perspective, grandissement, flou). Mêmes tracés, mêmes pipelines. Image d'amorce
+ * (`seeded`) : les mots minuscules. Un texte ne compte pour le LCP qu'à sa première image, à la taille qu'il y
+ * a : à leur taille, invisibles, ils devenaient le plus grand élément de la page, peint une à deux secondes
+ * après le reste (LCP de Lighthouse à 1,3 à 2,6 s au lieu de 0,4).
  */
 function warm() {
+  const seed = !seeded;
+  seeded = true;
   const k = warmFrame / (WARM_FRAMES - 1);
   const half = Math.min(1, k * 2);
   const cross = Math.max(0, k * 2 - 1);
-  const scale = k < 0.5 ? THREE.MathUtils.lerp(0.55, 1, half) : 4.6 ** cross;
+  const scale = seed ? 0.01 : k < 0.5 ? THREE.MathUtils.lerp(0.55, 1, half) : 4.6 ** cross;
   const blur = 14 * cross;
   for (const w of words) {
     w.shown = true;
     condense(w, half);
+    // Amorce : la légende aussi (sinon peinte pour la première fois plus tard, grande), recalculée ensuite
+    if (seed) {
+      write(w.note, 'opacity', '1');
+      w.condense = -1;
+    }
     write(w.el, 'visibility', 'visible');
     write(w.el, 'opacity', '0.004');
     write(
@@ -100,7 +112,7 @@ function warm() {
     );
     write(w.el, 'filter', blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '');
   }
-  warmFrame++;
+  if (!seed) warmFrame++;
   if (warmFrame < WARM_FRAMES) warmRaf = requestAnimationFrame(warm);
   else stopWarm();
 }
