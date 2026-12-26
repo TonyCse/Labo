@@ -5,8 +5,9 @@ import { CARD_ASPECT, CARD_CORNER } from './deck';
 // coins arrondis découpés dans le fragment shader), tranche le long du contour arrondi. Attributs : `aUV`
 // (0 → 1 sur la carte), `aSide` (1 recto, -1 verso, 0 tranche), `aEdge` (tranche : normale du contour, côté).
 // Attributs par instance (triés chaque image, du plus loin au plus près) : `iPos`, `iQuat`, `iBend`
-// (courbures), `iData` (case, rayon de flou px, opacité, rang de la lettre ou -1). L'ombre portée réutilise
-// les mêmes attributs par instance sur un simple quad.
+// (courbures), `iData` (case, rayon de flou px, opacité, rang de la lettre ou -1), `iMore` (château : part
+// 0 → 1, genre 0 penchée / 1 à plat / 2 carte vierge du formulaire, plan de l'ombre propre ou 0). L'ombre
+// portée réutilise les mêmes attributs par instance sur un simple quad.
 
 const COLS = 8;
 const ROWS = 12;
@@ -18,6 +19,7 @@ export interface CardInstances {
   quat: THREE.InstancedBufferAttribute;
   bend: THREE.InstancedBufferAttribute;
   data: THREE.InstancedBufferAttribute;
+  more: THREE.InstancedBufferAttribute;
 }
 
 export function createCardInstances(count: number): CardInstances {
@@ -26,7 +28,7 @@ export function createCardInstances(count: number): CardInstances {
     a.setUsage(THREE.DynamicDrawUsage);
     return a;
   };
-  return { count, pos: make(3), quat: make(4), bend: make(2), data: make(4) };
+  return { count, pos: make(3), quat: make(4), bend: make(2), data: make(4), more: make(4) };
 }
 
 function attach(geometry: THREE.InstancedBufferGeometry, inst: CardInstances) {
@@ -34,6 +36,7 @@ function attach(geometry: THREE.InstancedBufferGeometry, inst: CardInstances) {
   geometry.setAttribute('iQuat', inst.quat);
   geometry.setAttribute('iBend', inst.bend);
   geometry.setAttribute('iData', inst.data);
+  geometry.setAttribute('iMore', inst.more);
   geometry.instanceCount = inst.count;
 }
 

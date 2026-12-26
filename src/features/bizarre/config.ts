@@ -1224,6 +1224,57 @@ export const BZ_TUNING = {
     flipSlide: 0.34,
     flipLift: 0.56,
   },
+  castle: {
+    /**
+     * Château de cartes (2026-12-26, demandé : « les cartes forment un château de cartes avec un formulaire de
+     * contact sur une carte qui vient se positionner devant et une phrase « Construisons ensemble » » ;
+     * `castle.ts`, `cards/castle.ts`, `canvas/Cards.tsx`, `dom/Contact.tsx`). Défilement : `span` écrans après
+     * l'éclatement du ballon (une fois le mot CONTACT posé ; avance bornée à `catchUp` écrans / s) ; château
+     * fini à `buildTo` de `span`, carte du formulaire appelée à `formAt`. Chaque carte part quand le défilement
+     * passe son seuil et vole `flight` s (temps réel, à rebours `rewind` fois plus vite en remontant), se pose
+     * en vacillant sur son pied (`wobble`°, `settle` s) ; chaque carte posée fait frémir le château (`shiver`°),
+     * le survol aussi. Tipis : cartes penchées de `lean`° de la verticale, écart `gap` (part de la hauteur de
+     * carte) entre deux tipis, `levels` étages au plus (selon les cartes : 4 en qualité haute, 3 sinon et en
+     * portrait). Vue : plongée `pitch`°, lacet de `yawFrom` à `yawTo`° pendant la construction (la caméra tourne
+     * un peu autour) ; paysage : centre à (`x`, `y`) (parts de la demi-largeur / demi-hauteur), hauteur `size` de
+     * l'écran (couronne non comprise) ; portrait : couronne comprise, entre la phrase (`portraitTop` px depuis
+     * le haut) et le haut de la carte du formulaire (`portraitOverlap` de l'écran derrière elle), au moins
+     * `portraitMin` de l'écran. Ombre au sol `floor`. Carte du formulaire : `formHeight` de la hauteur d'écran
+     * (paysage), centre à `formX` (part de la demi-largeur), `formY` ; portrait : largeur `portraitForm` de
+     * l'écran, en bas ; arrive en `formFlight` s (retournée en route) ; à l'envoi, elle se retourne et va se
+     * tenir debout sur le faîte (dos vers nous) en `sendFlight` s. Mise au point : part `focus` du chemin du
+     * château à la carte du formulaire (le château se floute un peu derrière).
+     */
+    span: 2.4,
+    buildTo: 0.72,
+    formAt: 0.8,
+    catchUp: 1.2,
+    flight: 0.8,
+    rewind: 2.5,
+    wobble: 2.4,
+    settle: 0.2,
+    shiver: 0.45,
+    lean: 17,
+    gap: 0.3,
+    levels: 4,
+    pitch: 11,
+    yawFrom: 52,
+    yawTo: 34,
+    x: -0.42,
+    y: -0.25,
+    size: 0.52,
+    portraitTop: 116,
+    portraitMin: 0.2,
+    portraitOverlap: 0.005,
+    floor: 0.4,
+    formHeight: 0.8,
+    formX: 0.42,
+    formY: -0.02,
+    portraitForm: 0.9,
+    formFlight: 1.15,
+    sendFlight: 1.2,
+    focus: 0.12,
+  },
 };
 export type BizarreTuning = typeof BZ_TUNING;
 

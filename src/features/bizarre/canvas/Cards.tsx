@@ -6,11 +6,14 @@ import * as THREE from 'three';
 import { popRuntime, popTime, punctureTime } from '../balloon/pop';
 import { TEAR_MAX } from '../balloon/shaders';
 import { balloonView } from '../balloon/view';
-import { CARD_THICKNESS, drawAtlases, FLOAT_MAX, type CardAtlases } from '../cards/deck';
+import { CastleRig, castleCards, KIND_FLAT } from '../cards/castle';
+import { CARD_CORNER, CARD_THICKNESS, drawAtlases, FLOAT_MAX, type CardAtlases } from '../cards/deck';
 import { createCardGeometry, createCardInstances, createShadowGeometry } from '../cards/geometry';
 import { CardRig, type CardPose } from '../cards/motion';
-import { CARD_FS, CARD_SHADOW_FS, CARD_SHADOW_VS, CARD_VS, LETTERS } from '../cards/shaders';
+import { CARD_FS, CARD_SHADOW_FS, CARD_SHADOW_VS, CARD_VS, CASTLE_FLOOR_FS, CASTLE_FLOOR_VS, CASTLE_TENTS, LETTERS } from '../cards/shaders';
+import { castleRuntime } from '../castle';
 import { BZ_QUALITY, WORD } from '../config';
+import { backgroundUniforms } from './backgroundGlsl';
 import { Job, runIdle } from '../jobs';
 import { isPartVisible } from '../params';
 import { useBizarre } from '../store';
@@ -30,6 +33,15 @@ import { useBizarreTuning } from '../tuning';
 // celles qui reposent sur une carte soulevée se soulèvent avec elle). Faces dessinées sur le temps libre
 // dès l'arrivée (`cards/deck.ts`, `jobs.ts`), envoyées au GPU d'avance. Gel, mouvement réduit : état final,
 // immobile (ni dérive ni survol).
+//
+// Château de cartes (2026-12-26, demandé : « les cartes forment un château de cartes avec un formulaire de
+// contact sur une carte qui vient se positionner devant et une phrase « Construisons ensemble » » ; `castle.ts`,
+// `cards/castle.ts`) : en défilant après le mot, les cartes (celles du mot d'abord) partent une à une vers leur
+// place (temps réel, à rebours en remontant), arrivent d'en haut, vacillent sur leur pied ; chaque carte posée
+// fait frémir le château, le survol aussi. Sol : traits de contact, pénombre des tipis, ombre portée. Puis une
+// carte vierge arrive de sous l'écran, retournée, se redresse face à nous : le formulaire HTML (`dom/Contact.tsx`)
+// la suit exactement (homographie `matrix3d` pendant le vol, `translate` en px entiers au repos). À l'envoi,
+// elle bascule et va couronner le château.
 
 const CLICK_SLOP = 8;
 /** Écart gardé entre deux cartes du mot qui se recouvrent (part de la largeur, épaisseur comprise). */
@@ -46,6 +58,20 @@ const INTERACTIVE = 'a[href], button, input, select, textarea, label, [data-ui],
 const SHADOW_LIGHT = new THREE.Vector3(-0.32, 0.5, 1).normalize();
 /** Fenêtre du studio (repère de la vue, `KEY` des shaders du ballon). */
 const KEY_DIR = new THREE.Vector3(-0.5534, 0.654, 0.5031);
+/** Lumière du sol du château (repère du château : x le long des tipis, z le long des cartes) : haute, à gauche, devant. */
+const FLOOR_LIGHT = new THREE.Vector3(-0.45, 1, 0.35).normalize();
+/** Ombre de la carte du formulaire : plan juste derrière elle (part de la hauteur de carte), force. */
+const FORM_SHADOW_GAP = 0.16;
+const FORM_SHADOW = 1.5;
+/** Carte du formulaire arrivée : biais qui se résorbe (s), puis repos exact (formulaire au pixel près). */
+const FORM_SETTLE = 1.1;
+
+// Temporaires du château
+const tv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), up: new THREE.Vector3(), cam: new THREE.Vector3() };
+const tq = { a: new THREE.Quaternion(), b: new THREE.Quaternion() };
+const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_Y = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 function smoothstep(a: number, b: number, x: number) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -98,6 +124,7 @@ export function Cards() {
         uKeyPos: { value: new THREE.Vector4() },
         uLetterInv: { value: letterInv },
         uLetterOn: { value: new Array<number>(LETTERS).fill(0) },
+        uCastleUp: { value: new THREE.Vector3(0, 1, 0) },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -121,24 +148,95 @@ export function Cards() {
       blendSrc: THREE.DstColorFactor,
       blendDst: THREE.ZeroFactor,
     });
-    return { card, shadow, letterInv };
+    // Sol du château (multiplié, sous les cartes)
+    const floor = new THREE.ShaderMaterial({
+      vertexShader: CASTLE_FLOOR_VS,
+      fragmentShader: CASTLE_FLOOR_FS,
+      uniforms: {
+        ...balloonView.uniforms,
+        uCastle: { value: new THREE.Matrix4() },
+        uRect: { value: new THREE.Vector4() },
+        uLight: { value: FLOOR_LIGHT.clone() },
+        uHeight: { value: 1 },
+        uHalfX: { value: 1 },
+        uHalfZ: { value: 0.3 },
+        uCardH: { value: 1 },
+        uTents: { value: Array.from({ length: CASTLE_TENTS }, () => new THREE.Vector3()) },
+        uBuilt: { value: 0 },
+        uFloor: { value: 1 },
+        uTint: { value: new THREE.Color() },
+      },
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.DstColorFactor,
+      blendDst: THREE.ZeroFactor,
+    });
+    return { card, shadow, floor, letterInv };
   }, []);
 
   // Cartes : chorégraphie et attributs par instance (refaits si la qualité change le nombre)
   const parts = useMemo(() => {
     const rig = new CardRig(floating, front);
-    const inst = createCardInstances(rig.count);
+    // Une carte de plus : la carte vierge du formulaire (dernière instance)
+    const total = rig.count + 1;
+    const inst = createCardInstances(total);
+    // Ordre du château : les lettres (C, O, N, T, A, C, T : l'étage du bas), les cartes du premier plan (elles
+    // quittent l'objectif), les autres
+    const letters: number[] = [];
+    const fronts: number[] = [];
+    const others: number[] = [];
+    rig.seeds.forEach((seed, i) => (seed.letter >= 0 ? letters : seed.front ? fronts : others).push(i));
+    letters.sort((a, z) => rig.seeds[a].letter - rig.seeds[z].letter);
     return {
       rig,
       inst,
+      total,
+      form: rig.count,
+      castle: new CastleRig(),
+      castleOrder: [...letters, ...fronts, ...others],
+      /** Place de chaque carte au château (-1 : hors du château). */
+      slotOf: new Int16Array(rig.count).fill(-1),
+      /** Temps (s, réel) depuis son départ vers le château. */
+      timers: new Float32Array(rig.count),
+      /** Part du château (0 → 1 au début du vol) : ombres, pénombre. */
+      weight: new Float32Array(total),
       geometry: createCardGeometry(inst),
       shadowGeometry: createShadowGeometry(inst),
-      poses: Array.from({ length: rig.count }, (): CardPose => ({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), bendX: 0, bendY: 0, landed: 0, shown: false })),
-      order: Array.from({ length: rig.count }, (_, i) => i),
-      depth: new Float32Array(rig.count),
-      blur: new Float32Array(rig.count),
+      poses: Array.from({ length: total }, (): CardPose => ({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), bendX: 0, bendY: 0, landed: 0, shown: false })),
+      order: Array.from({ length: total }, (_, i) => i),
+      depth: new Float32Array(total),
+      blur: new Float32Array(total),
     };
   }, [floating, front]);
+
+  const floorGeometry = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('aCorner', new THREE.Float32BufferAttribute([-1, -1, 1, -1, 1, 1, -1, 1], 2));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
+    // Face vers le haut (vue d'au-dessus)
+    g.setIndex([0, 2, 1, 0, 3, 2]);
+    return g;
+  }, []);
+  const floorRef = useRef<THREE.Mesh>(null);
+
+  // Château : vol de la carte du formulaire et de son envoi (s), frémissement, formulaire HTML (écritures de
+  // style seulement quand elles changent)
+  const tower = useRef({
+    formT: 0,
+    sendT: 0,
+    energy: 0,
+    px: -1e5,
+    py: -1e5,
+    form: null as HTMLElement | null,
+    root: null as HTMLElement | null,
+    phrase: null as HTMLElement | null,
+    /** Taille de la phrase (px), mesurée au redimensionnement. */
+    phraseSize: { key: '', w: 0, h: 0 },
+    cache: new Map<string, string>(),
+    quad: [0, 0, 0, 0, 0, 0, 0, 0],
+  });
 
   // Survol, tour au clic (cartes du mot posées) ; pointeur lu sur `window`
   const ui = useRef({
@@ -179,10 +277,30 @@ export function Cards() {
     },
     [parts],
   );
+  useEffect(() => () => floorGeometry.dispose(), [floorGeometry]);
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    Object.assign(window, { __bizarreCards: { parts, tower: tower.current } });
+  }, [parts]);
+  useEffect(() => {
+    const t = tower.current;
+    t.form = document.querySelector<HTMLElement>('.bz-cardform');
+    t.root = document.querySelector<HTMLElement>('.bz-contact');
+    t.phrase = document.querySelector<HTMLElement>('.bz-contact__phrase');
+    t.cache.clear();
+    t.phraseSize.key = '';
+    return () => {
+      t.form = null;
+      t.root = null;
+      t.phrase = null;
+      backgroundUniforms.uHushK.value = 0;
+    };
+  }, []);
   useEffect(
     () => () => {
       materials.card.dispose();
       materials.shadow.dispose();
+      materials.floor.dispose();
       (materials.card.uniforms.uHi.value as THREE.Texture).dispose();
       (materials.card.uniforms.uLo.value as THREE.Texture).dispose();
     },
@@ -286,8 +404,9 @@ export function Cards() {
   useFrame((state, delta) => {
     const mesh = cards.current;
     const shade = shadows.current;
-    if (!mesh || !shade) return;
-    const { balloon: b, cards: c } = useBizarreTuning.getState();
+    const ground = floorRef.current;
+    if (!mesh || !shade || !ground) return;
+    const { balloon: b, cards: c, castle: cs } = useBizarreTuning.getState();
     const bz = useBizarre.getState();
     const still = bz.freeze || bz.reducedMotion;
     const s = ui.current;
@@ -301,6 +420,7 @@ export function Cards() {
     mesh.visible = show;
     shade.visible = show;
     s.shown = show;
+    const t = tower.current;
     if (!show) {
       s.landed.fill(0);
       s.flip.fill(-1);
@@ -308,13 +428,21 @@ export function Cards() {
       s.liftV.fill(0);
       s.top.fill(0);
       s.hover = -1;
+      parts.timers.fill(0);
+      t.formT = 0;
+      t.sendT = 0;
+      t.energy = 0;
+      ground.visible = false;
+      hideForm(t);
+      backgroundUniforms.uHushK.value = 0;
       return;
     }
     const dt = Math.min(delta, 0.1);
     if (!still) clock.current += dt;
     const tf = still ? 0 : clock.current;
 
-    const { rig, inst, poses, order, depth, blur } = parts;
+    const { rig, inst, poses, order, depth, blur, castle, castleOrder, slotOf, timers, weight } = parts;
+    const F = parts.form;
     const camera = balloonView.camera;
     rig.frame(camera, balloonView.distance, s.tmp.set(0, balloonView.center, 0), balloonView.radius, c, Math.max(b.tear, 0.01), TEAR_MAX);
     const W = state.size.width;
@@ -326,6 +454,49 @@ export function Cards() {
     const rack = smoothstep(c.letterAt - 0.1, c.letterAt + 6 * c.letterGap + c.flight * 0.85, since);
     const focus = THREE.MathUtils.lerp(balloonView.distance, rig.plane, rack);
     const w = rig.width;
+    const h = rig.height;
+
+    // Château : étages selon les cartes (4 en qualité haute, 3 sinon et en portrait), places de l'image ;
+    // cadre du formulaire gardé pendant la saisie (clavier du téléphone)
+    const k = castleRuntime;
+    const portrait = rig.viewAspect <= 1.2;
+    let levels = Math.max(1, Math.min(Math.round(cs.levels), portrait ? 3 : 5));
+    while (levels > 1 && castleCards(levels) > rig.count) levels--;
+    const S = castleCards(levels);
+    const typing = t.form !== null && document.activeElement !== null && t.form.contains(document.activeElement);
+    castle.frame(rig, levels, k.build, W, H, cs, CARD_THICKNESS * w, typing);
+    const snap = still || k.snap;
+    const flight = Math.max(cs.flight, 0.1);
+    const settle = Math.max(cs.settle, 0.03);
+    const TMAX = flight + 5 * settle;
+    const rewind = Math.max(cs.rewind, 1);
+    slotOf.fill(-1);
+    for (let j = 0; j < rig.count; j++) {
+      const i = castleOrder[j];
+      const inCastle = j < S;
+      if (inCastle) slotOf[i] = j;
+      const go = inCastle && k.build >= (j + 0.5) / S - 1e-6;
+      const prev = timers[i];
+      timers[i] = !inCastle ? 0 : snap ? (go ? TMAX : 0) : go ? Math.min(TMAX, prev + dt) : Math.max(0, prev - dt * rewind);
+      // Chaque carte posée fait frémir le château
+      if (!snap && prev < flight && timers[i] >= flight) t.energy = Math.min(1.4, t.energy + 0.5);
+      weight[i] = smoothstep(0, 0.3, timers[i] / flight);
+    }
+    // Carte du formulaire : appelée à la fin du défilement ; envoyée, elle couronne le château (en remontant,
+    // elle revient devant puis repart)
+    const formFlight = Math.max(cs.formFlight, 0.2);
+    const sendFlight = Math.max(cs.sendFlight, 0.2);
+    const FORM_MAX = formFlight + FORM_SETTLE;
+    const SEND_MAX = sendFlight + 5 * settle;
+    const wantSend = k.sent && k.form && t.formT >= formFlight;
+    const sendPrev = t.sendT;
+    t.sendT = snap ? (k.sent && k.form ? SEND_MAX : 0) : Math.min(SEND_MAX, Math.max(0, t.sendT + (wantSend ? dt : -dt * rewind)));
+    if (!snap && sendPrev < sendFlight && t.sendT >= sendFlight) t.energy = Math.min(1.4, t.energy + 0.9);
+    if (snap) t.formT = k.form ? FORM_MAX : 0;
+    else if (t.sendT <= 0) t.formT = Math.min(FORM_MAX, Math.max(0, t.formT + (k.form ? dt : -dt * rewind)));
+    const uForm = Math.min(1, t.formT / formFlight);
+    const uSend = Math.min(1, t.sendT / sendFlight);
+    weight[F] = smoothstep(0.75, 1, uSend);
 
     const toward = rig.forward;
     for (let i = 0; i < rig.count; i++) {
@@ -334,7 +505,8 @@ export function Cards() {
       const L = rig.seeds[i].letter;
       if (L < 0) continue;
       s.card[L] = i;
-      s.landed[L] = pose.landed;
+      // Partie au château : ni survol, ni tour, ni écart avec les autres
+      s.landed[L] = weight[i] > 0 ? 0 : pose.landed;
       if (s.flip[L] >= 0) {
         // Tour : elle glisse hors de sa voisine de devant (à gauche), vient devant toutes les autres, tourne
         // sur elle-même, puis redescend à sa place et glisse dessous
@@ -364,11 +536,135 @@ export function Cards() {
     s.stack.sort((a, z) => (s.top[a] ? 100 : LETTERS - 1 - a) - (s.top[z] ? 100 : LETTERS - 1 - z));
     separate(s.stack, s.card, poses, s.landed, toward, w, rig.height, s.tmp, s.tmp2, s.q);
 
+    // Château : vol vers sa place (Bézier depuis la pose libre de l'image, montée en partant, arrivée d'en
+    // haut), une carte sur trois fait un tour sur elle-même en route ; posée, elle vacille sur son pied puis
+    // frémit avec le château (plus haut, plus fort)
+    const castleUp = tv.up.set(0, 1, 0).applyQuaternion(castle.quat);
+    const camUp = rig.up;
+    const shiver = THREE.MathUtils.degToRad(cs.shiver) * t.energy;
+    let builtSum = 0;
     for (let i = 0; i < rig.count; i++) {
+      const j = slotOf[i];
+      const pose = poses[i];
+      if (j < 0) {
+        // Restées libres : repoussées loin derrière le château le long du regard (même place à l'écran, plus
+        // petites et floues)
+        const seed = rig.seeds[i];
+        if (seed.letter < 0 && k.build > 0) {
+          const d = rig.depth(pose.pos);
+          const far = castle.depth * 1.9 + h;
+          if (d < far && d > 0.05) {
+            const kk = 1 + (far / d - 1) * smoothstep(0, 0.4, k.build);
+            pose.pos.sub(rig.eye).multiplyScalar(kk).add(rig.eye);
+          }
+        }
+        continue;
+      }
+      const time = timers[i];
+      if (time <= 0) continue;
+      const slot = castle.slots[j];
+      const u = Math.min(1, time / flight);
+      const fu = u * u * (3 - 2 * u);
+      const p0 = tv.a.copy(pose.pos);
+      const p1 = tv.b.copy(slot.pos).sub(p0).multiplyScalar(0.3).add(p0).addScaledVector(camUp, 0.9 * h);
+      const p2 = tv.c.copy(slot.pos).addScaledVector(castleUp, 1.0 * h);
+      bezier(pose.pos, p0, p1, p2, slot.pos, fu);
+      const e = smoothstep(0.05, 0.9, u);
+      const spin = j % 3 === 1 ? 2 * Math.PI * (1 - smoothstep(0, 0.85, u)) : 0;
+      tq.b.copy(slot.quat).multiply(tq.a.setFromAxisAngle(AXIS_Y, spin));
+      pose.quat.slerp(tq.b, e);
+      const air = (0.05 / w) * Math.sin(Math.PI * u);
+      pose.bendX = THREE.MathUtils.lerp(pose.bendX, 0, e) + air;
+      pose.bendY = THREE.MathUtils.lerp(pose.bendY, 0, e) + air * 0.25;
+      const landed = smoothstep(0.85, 1, u);
+      builtSum += landed;
+      if (time > flight || shiver > 0) {
+        const v = Math.max(0, time - flight);
+        const wob = THREE.MathUtils.degToRad(cs.wobble) * Math.exp(-v / settle) * Math.sin((2 * Math.PI * v) / (settle * 1.3)) * (j % 2 === 0 ? 1 : -1) * (time > flight ? 1 : 0);
+        const shake = shiver * Math.sin(tf * 2 * Math.PI * 6.5 + j * 1.7) * (1 + 0.5 * slot.level) * landed;
+        if (slot.kind === KIND_FLAT) pivotPose(pose, AXIS_X, (wob + shake) * 0.4, 0);
+        else pivotPose(pose, AXIS_X, wob + shake, -h / 2);
+      }
+    }
+    if (!still) t.energy *= Math.exp(-dt / 0.45);
+    else t.energy = 0;
+
+    // Carte du formulaire : de sous l'écran, retournée et penchée, jusqu'à sa place face à nous (passe un peu
+    // devant puis recule), biais qui se résorbe ; envoyée : bascule et va couronner le château
+    const fp = poses[F];
+    fp.shown = t.formT > 0 || t.sendT > 0;
+    fp.landed = 0;
+    const rest = castle.form;
+    if (t.sendT > 0) {
+      const fu = uSend * uSend * (3 - 2 * uSend);
+      // Arc qui reste dans le cadre : monte d'un quart d'écran en reculant vers le château, puis se pose
+      const p0 = tv.a.copy(rest.pos);
+      const p1 = tv.b.copy(p0).lerp(castle.crown.pos, 0.35);
+      const reach = 2 * rig.tanHalf * Math.max(tv.d.copy(p1).sub(rig.eye).dot(rig.forward), 0);
+      p1.addScaledVector(camUp, 0.22 * reach);
+      const p2 = tv.c.copy(castle.crown.pos).addScaledVector(castleUp, 0.9 * h);
+      bezier(fp.pos, p0, p1, p2, castle.crown.pos, fu);
+      fp.quat.copy(rest.quat).slerp(castle.crown.quat, smoothstep(0.05, 0.85, uSend));
+      fp.bendX = (0.05 / w) * Math.sin(Math.PI * uSend);
+      fp.bendY = fp.bendX * 0.25;
+      if (t.sendT > sendFlight || shiver > 0) {
+        const v = Math.max(0, t.sendT - sendFlight);
+        const wob = THREE.MathUtils.degToRad(cs.wobble) * Math.exp(-v / settle) * Math.sin((2 * Math.PI * v) / (settle * 1.3)) * (t.sendT > sendFlight ? 1 : 0);
+        const shake = shiver * Math.sin(tf * 2 * Math.PI * 6.5 + 4.1) * (1 + 0.5 * levels) * smoothstep(0.85, 1, uSend);
+        // Debout sur le faîte : elle se balance dans son plan autour de son bord bas
+        pivotPose(fp, AXIS_Z, (wob + shake) * 0.6, -h / 2);
+      }
+    } else if (t.formT > 0) {
+      const ease = 1 - Math.pow(1 - uForm, 3);
+      const p0 = tv.a.copy(castle.formStart);
+      const reach = p0.distanceTo(rest.pos);
+      const p1 = tv.b.copy(p0).addScaledVector(camUp, 0.55 * reach);
+      const p2 = tv.c.copy(rest.pos).addScaledVector(toward, -0.45 * h);
+      bezier(fp.pos, p0, p1, p2, rest.pos, ease);
+      const turn = smoothstep(0.08, 0.8, uForm);
+      const askew = 1 - smoothstep(0.25, 1, uForm);
+      const v = Math.max(0, t.formT - formFlight);
+      const tilt = THREE.MathUtils.degToRad(-22) * askew + THREE.MathUtils.degToRad(3.5) * Math.exp(-v / 0.22) * Math.cos((2 * Math.PI * v) / 0.5) * (t.formT > formFlight ? 1 : 0);
+      fp.quat
+        .copy(rest.quat)
+        .multiply(tq.a.setFromAxisAngle(AXIS_Z, tilt))
+        .multiply(tq.b.setFromAxisAngle(AXIS_X, THREE.MathUtils.degToRad(-20) * askew));
+      fp.quat.multiply(tq.a.setFromAxisAngle(AXIS_Y, Math.PI * (1 - turn)));
+      fp.bendX = (0.06 / w) * Math.sin(Math.PI * uForm);
+      fp.bendY = fp.bendX * 0.25;
+      if (t.formT >= FORM_MAX) {
+        fp.pos.copy(rest.pos);
+        fp.quat.copy(rest.quat);
+        fp.bendX = 0;
+        fp.bendY = 0;
+      }
+    }
+    // Formulaire refusé : la carte tremble de côté (le formulaire HTML avec elle)
+    const tau = (nowMs() - k.tremble) / 1000;
+    const shakePx = !still && t.sendT <= 0 && tau >= 0 && tau < 0.55 ? 9 * Math.exp(-tau / 0.13) * Math.sin((2 * Math.PI * tau) / 0.085) : 0;
+    if (shakePx !== 0) fp.pos.addScaledVector(rig.right, (shakePx * 2 * rest.depth * rig.tanHalf) / H);
+
+    // Mise au point : du mot au château, puis un peu vers la carte du formulaire (le château se floute derrière)
+    const castleShare = smoothstep(0, 0.25, k.build);
+    const formIn = smoothstep(0.5, 1, uForm) * (1 - smoothstep(0, 0.5, uSend));
+    let focusD = THREE.MathUtils.lerp(focus, castle.depth, castleShare);
+    focusD = THREE.MathUtils.lerp(focusD, rest.depth, cs.focus * formIn);
+    for (let i = 0; i < parts.total; i++) {
       depth[i] = rig.depth(poses[i].pos);
-      const coc = 0.5 * c.aperture * Math.abs(1 / focus - 1 / Math.max(depth[i], 0.05)) * pxScale;
+      const coc = 0.5 * c.aperture * Math.abs(1 / focusD - 1 / Math.max(depth[i], 0.05)) * pxScale;
       blur[i] = Math.min(coc, c.maxBlur) * dpr;
     }
+    // La carte du formulaire est nette dès qu'elle arrive (le texte HTML l'est)
+    blur[F] *= Math.max(1 - smoothstep(0.6, 1, uForm), smoothstep(0, 0.3, uSend));
+    writeForm(t, fp, rest, uForm, uSend, t.formT >= FORM_MAX && t.sendT <= 0, k.sent && t.sendT >= sendFlight, shakePx, camera, w, h, W, H);
+    writeCastle(t, castle, camera, W, H, w, smoothstep(0.7, 1, k.build));
+    // Survol du château : il frémit (sans tomber) ; seulement un pointeur qui bouge
+    if (!still && !s.blocked && !(s.touch && !s.press) && builtSum > 0.3 * S) {
+      const speed = Math.hypot(s.x - t.px, s.y - t.py) / Math.max(dt, 1e-3);
+      if (overCastle(castle, s.x, s.y, camera, W, H)) t.energy = Math.max(t.energy, Math.min(0.8, speed / 1800));
+    }
+    t.px = s.x;
+    t.py = s.y;
 
     // Quads des cartes du mot à l'écran (survol) ; carte survolée : la plus proche sous le pointeur
     for (let L = 0; L < LETTERS; L++) {
@@ -403,10 +699,12 @@ export function Cards() {
     const quat = inst.quat.array as Float32Array;
     const bend = inst.bend.array as Float32Array;
     const data = inst.data.array as Float32Array;
+    const more = inst.more.array as Float32Array;
     for (let n = 0; n < order.length; n++) {
       const i = order[n];
       const pose = poses[i];
-      const seed = rig.seeds[i];
+      const isForm = i === F;
+      const seed = isForm ? FORM_SEED : rig.seeds[i];
       pos[3 * n] = pose.pos.x;
       pos[3 * n + 1] = pose.pos.y;
       pos[3 * n + 2] = pose.pos.z;
@@ -420,6 +718,11 @@ export function Cards() {
       data[4 * n + 1] = blur[i];
       data[4 * n + 2] = pose.shown ? 1 : 0;
       data[4 * n + 3] = seed.letter;
+      more[4 * n] = weight[i];
+      more[4 * n + 1] = isForm ? 2 : slotOf[i] >= 0 ? castle.slots[slotOf[i]].kind : 0;
+      more[4 * n + 2] = isForm ? rest.depth + FORM_SHADOW_GAP * h : 0;
+      // Envoyée, la carte quitte le plan de son ombre (posée devant le papier) : ombre effacée en route
+      more[4 * n + 3] = isForm ? FORM_SHADOW * (1 - smoothstep(0, 0.3, uSend)) : 1;
       if (seed.letter >= 0) {
         materials.letterInv[seed.letter].compose(pose.pos, pose.quat, s.one).invert();
       }
@@ -428,6 +731,7 @@ export function Cards() {
     inst.quat.needsUpdate = true;
     inst.bend.needsUpdate = true;
     inst.data.needsUpdate = true;
+    inst.more.needsUpdate = true;
 
     const u = materials.card.uniforms;
     (u.uSize.value as THREE.Vector3).set(w, rig.height, CARD_THICKNESS * w);
@@ -437,17 +741,48 @@ export function Cards() {
     u.uOcclude.value = c.occlude;
     // Fenêtre (source proche, repère de la vue) : dans la direction KEY du studio, à 2,2 × la distance du mot
     (u.uKeyPos.value as THREE.Vector4).set(KEY_DIR.x * 2.2 * rig.plane, KEY_DIR.y * 2.2 * rig.plane, KEY_DIR.z * 2.2 * rig.plane - rig.plane, 2.2 * rig.plane);
-    (u.uLetterOn.value as number[]).fill(1);
+    const letterOn = u.uLetterOn.value as number[];
+    for (let L = 0; L < LETTERS; L++) letterOn[L] = s.card[L] >= 0 ? 1 - weight[s.card[L]] : 1;
+    (u.uCastleUp.value as THREE.Vector3).copy(castleUp);
     (u.uInk.value as THREE.Color).set(balloonView.ink);
     (u.uShadowL.value as THREE.Vector3).copy(SHADOW_LIGHT).applyQuaternion(rig.cameraQuat);
     const su = materials.shadow.uniforms;
     (su.uPaperPlane.value as THREE.Vector4).set(rig.forward.x, rig.forward.y, rig.forward.z, rig.plane + c.paperGap * w);
     su.uShadow.value = c.shadow;
     (su.uShadowTint.value as THREE.Color).set(c.shadowTint).convertLinearToSRGB();
+
+    // Sol du château : quad sous sa base et son ombre portée (repère du château)
+    const fl = materials.floor.uniforms;
+    const light = fl.uLight.value as THREE.Vector3;
+    const offX = (-light.x / light.y) * castle.height;
+    const offZ = (-light.z / light.y) * castle.height;
+    const margin = 0.3 * h;
+    (fl.uRect.value as THREE.Vector4).set(
+      -castle.halfWidth - margin + Math.min(0, offX),
+      castle.halfWidth + margin + Math.max(0, offX),
+      -w / 2 - margin + Math.min(0, offZ),
+      w / 2 + margin + Math.max(0, offZ),
+    );
+    (fl.uCastle.value as THREE.Matrix4).compose(castle.origin, castle.quat, s.one);
+    fl.uHeight.value = castle.height;
+    fl.uHalfX.value = castle.halfWidth;
+    fl.uHalfZ.value = w / 2;
+    fl.uCardH.value = h;
+    const tents = fl.uTents.value as THREE.Vector3[];
+    for (let i = 0; i < CASTLE_TENTS; i++) {
+      const has = 2 * i + 1 < castle.feet.length && 2 * i + 1 < S;
+      const on = has ? Math.min(smoothstep(0.85, 1, timers[castleOrder[2 * i]] / flight), smoothstep(0.85, 1, timers[castleOrder[2 * i + 1]] / flight)) : 0;
+      tents[i].set(has ? castle.feet[2 * i] : 0, has ? castle.feet[2 * i + 1] : 0, on);
+    }
+    fl.uBuilt.value = builtSum / S;
+    fl.uFloor.value = cs.floor;
+    (fl.uTint.value as THREE.Color).set(c.shadowTint).convertLinearToSRGB().multiplyScalar(0.62);
+    ground.visible = builtSum > 0.02;
   }, -0.9);
 
   return (
     <>
+      <mesh ref={floorRef} geometry={floorGeometry} material={materials.floor} renderOrder={6.94} frustumCulled={false} visible={false} />
       <mesh ref={shadows} geometry={parts.shadowGeometry} material={materials.shadow} renderOrder={6.95} frustumCulled={false} visible={false} />
       <mesh ref={cards} geometry={parts.geometry} material={materials.card} renderOrder={7.1} frustumCulled={false} visible={false} />
     </>
@@ -559,4 +894,171 @@ function separate(stack: number[], card: Int16Array, poses: CardPose[], landed: 
       a.pos.addScaledVector(F, -need);
     }
   }
+}
+
+/** Horloge des pages (ms), comparée à l'horodatage du DOM (hors de `useFrame` : règle de pureté). */
+function nowMs() {
+  return performance.now();
+}
+
+/** Carte du formulaire : vierge (case et lettre sans objet). */
+const FORM_SEED = { cell: 0, letter: -1 };
+
+/** Bézier cubique (out peut être l'un des points). */
+function bezier(out: THREE.Vector3, p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, p3: THREE.Vector3, t: number) {
+  const a = 1 - t;
+  const x = a * a * a * p0.x + 3 * a * a * t * p1.x + 3 * a * t * t * p2.x + t * t * t * p3.x;
+  const y = a * a * a * p0.y + 3 * a * a * t * p1.y + 3 * a * t * t * p2.y + t * t * t * p3.y;
+  const z = a * a * a * p0.z + 3 * a * a * t * p1.z + 3 * a * t * t * p2.z + t * t * t * p3.z;
+  return out.set(x, y, z);
+}
+
+/** Tourne une carte autour d'un axe local passant par le point local (0, py, 0) (pied, centre). */
+function pivotPose(pose: CardPose, axis: THREE.Vector3, angle: number, py: number) {
+  if (angle === 0) return;
+  const pivot = tv.d.set(0, py, 0).applyQuaternion(pose.quat).add(pose.pos);
+  pose.quat.multiply(tq.a.setFromAxisAngle(axis, angle));
+  pose.pos.copy(pivot).sub(tv.cam.set(0, py, 0).applyQuaternion(pose.quat));
+}
+
+type Tower = {
+  form: HTMLElement | null;
+  root: HTMLElement | null;
+  phrase: HTMLElement | null;
+  phraseSize: { key: string; w: number; h: number };
+  cache: Map<string, string>;
+  quad: number[];
+};
+
+/** Écrit une propriété de style (ou une variable CSS) seulement si elle change. */
+function put(t: Tower, el: HTMLElement | null, key: string, prop: string, value: string) {
+  if (!el || t.cache.get(key + prop) === value) return;
+  t.cache.set(key + prop, value);
+  el.style.setProperty(prop, value);
+}
+
+function attr(t: Tower, el: HTMLElement | null, name: string, on: boolean) {
+  const value = on ? '1' : '';
+  if (!el || t.cache.get('@' + name) === value) return;
+  t.cache.set('@' + name, value);
+  if (on) el.setAttribute(name, '');
+  else el.removeAttribute(name);
+}
+
+function hideForm(t: Tower) {
+  castleRuntime.shown = 0;
+  put(t, t.form, 'f', 'opacity', '0');
+  put(t, t.form, 'f', 'visibility', 'hidden');
+  put(t, t.form, 'f', 'pointer-events', 'none');
+  attr(t, t.root, 'data-crowned', false);
+}
+
+const num = (v: number) => (Number.isFinite(v) ? String(+v.toPrecision(7)) : '0');
+
+/**
+ * Formulaire HTML posé sur la carte : au repos, cadre en px entiers (`translate`) ; en vol, homographie du
+ * carré de l'élément vers les quatre coins projetés de la carte (`matrix3d`), caché de dos. Opacité : fin du
+ * vol d'arrivée, début de l'envoi.
+ */
+function writeForm(t: Tower, pose: CardPose, rest: CastleRig['form'], uForm: number, uSend: number, atRest: boolean, crowned: boolean, shakePx: number, camera: THREE.Camera, w: number, h: number, W: number, H: number) {
+  const root = t.root;
+  put(t, root, 'r', '--bz-form-l', `${rest.left}px`);
+  put(t, root, 'r', '--bz-form-t', `${rest.top}px`);
+  put(t, root, 'r', '--bz-form-w', `${rest.width}px`);
+  put(t, root, 'r', '--bz-form-h', `${rest.height}px`);
+  put(t, root, 'r', '--bz-form-r', `${(CARD_CORNER * rest.width).toFixed(2)}px`);
+  attr(t, root, 'data-crowned', crowned);
+  if (!pose.shown) {
+    hideForm(t);
+    return;
+  }
+  let opacity = smoothstep(0.72, 1, uForm) * (1 - smoothstep(0, 0.12, uSend));
+  let transform = `translate(${shakePx === 0 ? rest.left : (rest.left + shakePx).toFixed(2)}px, ${rest.top}px)`;
+  if (!atRest && opacity > 0) {
+    // Coins : haut gauche, haut droite, bas droite, bas gauche (face avant de la carte)
+    const q = t.quad;
+    const corners = [-0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5];
+    for (let k = 0; k < 4; k++) {
+      const p = tv.d.set(corners[2 * k] * w, corners[2 * k + 1] * h, 0).applyQuaternion(pose.quat).add(pose.pos).project(camera);
+      q[2 * k] = (p.x * 0.5 + 0.5) * W;
+      q[2 * k + 1] = (0.5 - p.y * 0.5) * H;
+    }
+    // De dos (image miroir) : caché
+    const facing = (q[2] - q[0]) * (q[7] - q[1]) - (q[3] - q[1]) * (q[6] - q[0]);
+    if (facing <= 0) opacity = 0;
+    else transform = homography(q, rest.width, rest.height);
+  }
+  castleRuntime.shown = atRest ? 1 : Math.min(opacity, 0.99);
+  put(t, t.form, 'f', 'transform', transform);
+  put(t, t.form, 'f', 'opacity', opacity >= 0.999 ? '1' : opacity.toFixed(3));
+  put(t, t.form, 'f', 'visibility', opacity <= 0.001 ? 'hidden' : 'visible');
+  put(t, t.form, 'f', 'pointer-events', atRest ? 'auto' : 'none');
+}
+
+/** Homographie (CSS `matrix3d`, origine 0 0) du rectangle w × h vers le quadrilatère q (px). */
+function homography(q: number[], w: number, h: number) {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = q;
+  const dx1 = x1 - x2;
+  const dx2 = x3 - x2;
+  const dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2;
+  const dy2 = y3 - y2;
+  const dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  const g = Math.abs(den) < 1e-9 ? 0 : (dx3 * dy2 - dx2 * dy3) / den;
+  const k = Math.abs(den) < 1e-9 ? 0 : (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1;
+  const b = x3 - x0 + k * x3;
+  const d = y1 - y0 + g * y1;
+  const e = y3 - y0 + k * y3;
+  return `matrix3d(${num(a / w)}, ${num(d / w)}, 0, ${num(g / w)}, ${num(b / h)}, ${num(e / h)}, 0, ${num(k / h)}, 0, 0, 1, 0, ${num(x0)}, ${num(y0)}, 0, 1)`;
+}
+
+/**
+ * Château à l'écran : centre et sommet (px), pour la phrase « Construisons ensemble » ; sous elle, les amas
+ * de la trame s'effacent (cadre de la phrase : même règle que son `translate` dans bizarre.css).
+ */
+function writeCastle(t: Tower, castle: CastleRig, camera: THREE.Camera, W: number, H: number, w: number, shown: number) {
+  const cx = (castle.toWorld(tv.d, 0, castle.height / 2, 0).project(camera).x * 0.5 + 0.5) * W;
+  let top = Infinity;
+  for (const z of [-w / 2, w / 2]) {
+    const p = castle.toWorld(tv.d, 0, castle.height, z).project(camera);
+    top = Math.min(top, (0.5 - p.y * 0.5) * H);
+  }
+  // Place de la couronne gardée (la phrase ne bouge pas quand la carte envoyée s'y pose)
+  const ch = castle.crownHeight;
+  for (const sx of [-w / 2, w / 2]) {
+    const p = tv.d.set(sx, ch / 2, 0).applyQuaternion(castle.crown.quat).add(castle.crown.pos).project(camera);
+    top = Math.min(top, (0.5 - p.y * 0.5) * H);
+  }
+  const x = Math.round(cx);
+  const y = Math.round(top);
+  put(t, t.root, 'r', '--bz-castle-x', `${x}px`);
+  put(t, t.root, 'r', '--bz-castle-top', `${y}px`);
+  const size = t.phraseSize;
+  const key = `${W}x${H}`;
+  if (t.phrase && shown > 0 && size.key !== key) {
+    size.key = key;
+    size.w = t.phrase.offsetWidth;
+    size.h = t.phrase.offsetHeight;
+  }
+  const gap = Math.max(20, 40 * Math.min(W / 1670, H / 942));
+  const pad = 0.25 * size.h;
+  (backgroundUniforms.uHushBox.value as THREE.Vector4).set(x - size.w / 2 - pad, y - gap - size.h - pad, x + size.w / 2 + pad, y - gap + pad);
+  backgroundUniforms.uHushK.value = size.w > 0 ? shown : 0;
+}
+
+/** Pointeur sur le château (pyramide à l'écran : base projetée, sommet). */
+function overCastle(castle: CastleRig, x: number, y: number, camera: THREE.Camera, W: number, H: number) {
+  const apex = castle.toWorld(tv.d, 0, castle.height, 0).project(camera);
+  const ay = (0.5 - apex.y * 0.5) * H;
+  const ax = (apex.x * 0.5 + 0.5) * W;
+  const left = castle.toWorld(tv.d, -castle.halfWidth, 0, 0).project(camera);
+  const right = castle.toWorld(tv.c, castle.halfWidth, 0, 0).project(camera);
+  const lx = (left.x * 0.5 + 0.5) * W;
+  const rx = (right.x * 0.5 + 0.5) * W;
+  const by = Math.max((0.5 - left.y * 0.5) * H, (0.5 - right.y * 0.5) * H);
+  if (y < ay || y > by + 6) return false;
+  const k = (y - ay) / Math.max(by - ay, 1);
+  return x >= ax + (lx - ax) * k - 10 && x <= ax + (rx - ax) * k + 10;
 }

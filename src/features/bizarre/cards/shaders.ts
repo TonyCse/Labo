@@ -37,16 +37,19 @@ attribute vec3 iPos;
 attribute vec4 iQuat;
 attribute vec2 iBend;
 attribute vec4 iData;
+attribute vec4 iMore;
 uniform vec3 uCamPos;
 uniform float uPxScale;
 varying vec2 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vData;
+varying vec4 vMore;
 varying float vSide;
 varying float vEdgeZ;
 void main() {
   vData = iData;
+  vMore = iMore;
   vSide = aSide;
   vEdgeZ = aEdge.z;
   if (iData.z <= 0.0) {
@@ -100,10 +103,12 @@ uniform float uOcclude;
 uniform vec4 uKeyPos;
 uniform mat4 uLetterInv[${LETTERS}];
 uniform float uLetterOn[${LETTERS}];
+uniform vec3 uCastleUp;
 varying vec2 vLocal;
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying vec4 vData;
+varying vec4 vMore;
 varying float vSide;
 varying float vEdgeZ;
 
@@ -133,7 +138,7 @@ vec4 readBlur(sampler2D tex, vec2 uvA, vec2 cellMin, vec2 cellMax, float radiusU
 float letterShadow(vec3 p, int self) {
   float lit = 1.0;
   for (int j = 0; j < ${LETTERS}; j++) {
-    if (j == self || uLetterOn[j] < 0.5) continue;
+    if (j == self || uLetterOn[j] < 0.01) continue;
     vec3 q = (uLetterInv[j] * vec4(p, 1.0)).xyz;
     vec3 l = mat3(uLetterInv[j]) * uShadowL;
     if (q.z > -0.0005 || l.z < 0.05) continue;
@@ -144,7 +149,7 @@ float letterShadow(vec3 p, int self) {
     float occ = 1.0 - smoothstep(-pen, pen, d);
     // Creux tout contre le bord de la carte du dessus
     float crease = (1.0 - smoothstep(0.0, 0.006 + 0.5 * (-q.z), abs(cardSdf(q.xy)))) * (1.0 - smoothstep(0.0, 0.08, -q.z));
-    lit *= 1.0 - uOcclude * (0.5 * occ + 0.22 * crease * (1.0 - occ));
+    lit *= 1.0 - uLetterOn[j] * uOcclude * (0.5 * occ + 0.22 * crease * (1.0 - occ));
   }
   return lit;
 }
@@ -179,6 +184,9 @@ void main() {
     // Tranche : papier blanc, ame grise au milieu
     float core = exp(-pow(vEdgeZ / 0.3, 2.0));
     albedo = uPaper * 0.9 * (1.0 - 0.45 * core);
+  } else if (!isBack && vMore.y > 1.5) {
+    // Carte vierge du formulaire : bristol nu (le formulaire HTML s'y pose)
+    albedo = uPaper;
   } else {
     vec2 uvCard = isBack ? vec2(1.0 - uv.x, uv.y) : uv;
     float cell = isBack ? BACK_CELL : vData.x;
@@ -218,8 +226,21 @@ void main() {
   float keyDist = length(toKey);
   float key = max(dot(nv, toKey / keyDist), 0.0) * clamp(uKeyPos.w / keyDist, 0.7, 1.35);
   float irr = 0.6 + 0.22 * nv.y + 0.78 * key;
-  float lit = letter && !isEdge ? letterShadow(vWorld, int(vData.w + 0.5)) : 1.0;
-  vec3 col = albedo * irr * lit;
+  // Carte du formulaire : bristol en pleine lumiere (face a la fenetre), pas un gris
+  if (vMore.y > 1.5 && !isBack && !isEdge) irr = max(irr, 1.02);
+  // Ombres des cartes du mot : plus sur celles parties au chateau
+  float lit = letter && !isEdge ? mix(letterShadow(vWorld, int(vData.w + 0.5)), 1.0, vMore.x) : 1.0;
+  // Chateau : face interieure d'un tipi (tournee vers le bas) dans la penombre, plus sombre vers le pied ;
+  // pied des cartes penchees contre leur appui (contact)
+  float shade = 1.0;
+  if (vMore.x > 0.0 && !isEdge) {
+    float yb = clamp(vLocal.y / uSize.y + 0.5, 0.0, 1.0);
+    float inner = 1.0 - smoothstep(-0.12, 0.02, dot(N, uCastleUp));
+    float ao = mix(1.0, 0.5 + 0.3 * yb, inner);
+    if (vMore.y < 0.5) ao *= 1.0 - 0.3 * exp(-yb / 0.05);
+    shade = mix(1.0, ao, vMore.x);
+  }
+  vec3 col = albedo * irr * lit * shade;
 
   // Vernis : grain toile en relief (bosselage par derivees), reflet du studio, Fresnel
   vec3 ns = nv;
@@ -241,7 +262,7 @@ void main() {
   // Eclat de la fenetre, et lustre large du vernis (degrade doux vers la fenetre)
   vec3 hk = normalize(toKey / keyDist + vv);
   float spot = pow(max(dot(ns, h), 0.0), 90.0) * 0.35 * key + pow(max(dot(ns, hk), 0.0), 9.0) * 0.07;
-  col += (F * env + spot) * uGloss * mix(0.7, 1.0, lit);
+  col += (F * env + spot) * uGloss * mix(0.7, 1.0, lit) * mix(0.45, 1.0, shade);
 
   gl_FragColor = vec4(shoulder(col), alpha);
   #include <colorspace_fragment>
@@ -261,6 +282,7 @@ attribute vec3 iPos;
 attribute vec4 iQuat;
 attribute vec2 iBend;
 attribute vec4 iData;
+attribute vec4 iMore;
 uniform vec3 uCamPos;
 uniform vec3 uShadowL;
 uniform vec4 uPaperPlane;
@@ -270,7 +292,9 @@ varying float vPen;
 varying float vStrength;
 void main() {
   vec3 F = uPaperPlane.xyz;
-  float gap = uPaperPlane.w - dot(iPos - uCamPos, F);
+  // Plan propre (carte du formulaire : juste derriere elle), sinon celui du papier
+  float plane = iMore.z > 0.0 ? iMore.z : uPaperPlane.w;
+  float gap = plane - dot(iPos - uCamPos, F);
   float lf = dot(uShadowL, F);
   if (iData.z <= 0.0 || gap <= 0.0 || lf > -0.05) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -278,11 +302,12 @@ void main() {
   }
   float travel = gap / -lf;
   float pen = 0.012 + 0.22 * travel;
-  vStrength = uShadow * iData.z * exp(-gap / 0.9) * (1.0 - smoothstep(4.0, 12.0, iData.y));
+  // Cartes du chateau : leur ombre est au sol (calque du sol), pas sur le papier
+  vStrength = uShadow * iData.z * exp(-gap / 0.9) * (1.0 - smoothstep(4.0, 12.0, iData.y)) * (1.0 - iMore.x) * iMore.w;
   vec2 local = aCorner * (uSize.xy * 0.5 + pen * 1.6);
   vec3 p = iPos + qrot(iQuat, vec3(local, 0.0));
   // Vers le papier le long de la lumiere
-  float t = (uPaperPlane.w - dot(p - uCamPos, F)) / -lf;
+  float t = (plane - dot(p - uCamPos, F)) / -lf;
   vec3 onPaper = p - uShadowL * t;
   vLocal = local;
   vPen = pen;
@@ -301,4 +326,75 @@ void main() {
   float a = vStrength * occ;
   if (a < 0.002) discard;
   gl_FragColor = vec4(mix(vec3(1.0), uShadowTint, a), 1.0);
+}`;
+
+/** Château : tipis de l'étage du bas (sol), au plus. */
+export const CASTLE_TENTS = 4;
+
+/**
+ * Sol du chateau (calque multiplie sous les cartes) : quad dans le plan du sol du chateau (repere local :
+ * x le long des tipis, z le long des cartes), traits de contact sous les pieds des cartes du bas, penombre
+ * sous chaque tipi (plus claire vers ses ouvertures), ombre portee du chateau le long de la lumiere (pyramide
+ * poreuse, echantillonnee en hauteur) et penombre generale.
+ */
+export const CASTLE_FLOOR_VS = /* glsl */ `
+${CLIP_GLSL}
+attribute vec2 aCorner;
+uniform mat4 uCastle;
+uniform vec4 uRect;
+varying vec2 vXZ;
+void main() {
+  vec2 k = aCorner * 0.5 + 0.5;
+  vec2 xz = vec2(mix(uRect.x, uRect.y, k.x), mix(uRect.z, uRect.w, k.y));
+  vXZ = xz;
+  gl_Position = balloonClip((uCastle * vec4(xz.x, 0.0, xz.y, 1.0)).xyz);
+}`;
+
+export const CASTLE_FLOOR_FS = /* glsl */ `
+uniform vec3 uLight;
+uniform float uHeight;
+uniform float uHalfX;
+uniform float uHalfZ;
+uniform float uCardH;
+uniform vec3 uTents[${CASTLE_TENTS}];
+uniform float uBuilt;
+uniform float uFloor;
+uniform vec3 uTint;
+varying vec2 vXZ;
+
+float boxSoft(vec2 p, vec2 b, float soft) {
+  vec2 d = abs(p) - b;
+  float sd = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+  return 1.0 - smoothstep(-soft, soft, sd);
+}
+
+void main() {
+  vec2 p = vXZ;
+  float lit = 1.0;
+  // Pieds des cartes du bas : trait de contact net, halo, penombre sous le tipi
+  float zIn = 1.0 - smoothstep(uHalfZ * 0.9, uHalfZ * 1.12, abs(p.y));
+  float ends = 1.0 - smoothstep(0.35, 1.05, abs(p.y) / uHalfZ);
+  for (int i = 0; i < ${CASTLE_TENTS}; i++) {
+    vec3 t = uTents[i];
+    if (t.z <= 0.0) continue;
+    float d = min(abs(p.x - t.x), abs(p.x - t.y));
+    float line = exp(-pow(d / (0.014 * uCardH), 2.0));
+    float halo = exp(-d / (0.07 * uCardH));
+    float under = smoothstep(t.x, t.x + 0.12 * uCardH, p.x) * (1.0 - smoothstep(t.y - 0.12 * uCardH, t.y, p.x));
+    lit *= 1.0 - t.z * zIn * clamp(0.7 * line + 0.3 * halo + 0.32 * under * ends, 0.0, 0.85);
+  }
+  // Ombre portee : le rayon vers la lumiere traverse le chateau (silhouette en pyramide, poreuse)
+  float pass = 1.0;
+  for (int k = 0; k < 10; k++) {
+    float y = uHeight * (float(k) + 0.5) / 10.0;
+    vec2 q = p + uLight.xz * (y / uLight.y);
+    float hw = uHalfX * (1.0 - 0.85 * y / uHeight);
+    pass *= 1.0 - 0.17 * boxSoft(q, vec2(hw, uHalfZ), 0.1 * uCardH + 0.06 * y);
+  }
+  lit *= 1.0 - (1.0 - pass) * uBuilt;
+  // Penombre generale sous le chateau
+  lit *= 1.0 - 0.16 * uBuilt * boxSoft(p, vec2(uHalfX, uHalfZ), 0.3 * uCardH);
+  float a = clamp((1.0 - lit) * uFloor, 0.0, 0.9);
+  if (a < 0.002) discard;
+  gl_FragColor = vec4(mix(vec3(1.0), uTint, a), 1.0);
 }`;

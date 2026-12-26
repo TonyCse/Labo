@@ -6,6 +6,7 @@ import { heroLayout } from './layout';
 import {
   activeWord,
   captionShare,
+  endScreens,
   manifestoScreens,
   pageScreens,
   pressureShare,
@@ -19,7 +20,8 @@ import {
 } from './manifesto';
 import { isPillBench } from './params';
 import { pillRuntime, stepPills } from './pills';
-import { stepPop } from './balloon/pop';
+import { popDuration, popRuntime, stepPop } from './balloon/pop';
+import { castleRuntime, stepCastle } from './castle';
 import { BALLOON_WALK, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
 import { useBizarreTuning } from './tuning';
@@ -83,6 +85,9 @@ interface Dom {
   finalTitle: HTMLElement | null;
   finalLine: HTMLElement | null;
   tunnelList: HTMLElement | null;
+  /** Château de cartes : phrase « Construisons ensemble », carte du formulaire (repli sans WebGL). */
+  castlePhrase: HTMLElement | null;
+  formCard: HTMLElement | null;
 }
 
 let dom: Dom | null = null;
@@ -224,7 +229,12 @@ export function stepScroll(timestamp: number) {
   const portal = useBizarreTuning.getState().portal;
   stepPortal(dt, r.screens, m, portal, b.duration, instant);
   // Puis, le ballon gonflé au maximum, l'aiguille qui le crève
-  stepPop(dt, portalRuntime.exit >= inflatedAt(portal) - 1e-3, instant, useBizarreTuning.getState().balloon);
+  const tuning = useBizarreTuning.getState();
+  stepPop(dt, portalRuntime.exit >= inflatedAt(portal) - 1e-3, instant, tuning.balloon);
+  // Enfin le château de cartes, une fois le mot CONTACT posé (éclatement du ballon joué en entier ; sans
+  // WebGL, pas de ballon : dès le début de sa plage)
+  const popped = (popRuntime.armed && popRuntime.t >= popDuration(tuning.balloon) - 1e-3) || document.documentElement.hasAttribute('data-bz-nogl');
+  stepCastle(dt, r.screens - endScreens(tuning), popped, instant, tuning.castle);
 
   // Mot actif : coloris de la fiole, secousse et gerbe à chaque changement (pas au chargement)
   const word = activeWord(r.screens, state.word, m);
@@ -284,8 +294,11 @@ export function stepScroll(timestamp: number) {
   // (sans WebGL, elle reste : pas de ballon ; sinon elle part au relais vers le ballon)
   const drawn = !document.documentElement.hasAttribute('data-bz-nogl');
   const handoff = portalRuntime.handoff;
-  const list = smoothstep(0.55, 1, portalRuntime.zoom) * (!drawn ? 1 : portalRuntime.paper ? 0 : 1 - smoothstep(0, 0.6, handoff));
-  const reveal = (1 - shape.core) * (1 - list);
+  // (sans WebGL, elle part quand le château se construit, le mot aussi : la phrase et le formulaire prennent
+  // leur place)
+  const castleAway = smoothstep(0.1, 0.6, castleRuntime.build);
+  const list = smoothstep(0.55, 1, portalRuntime.zoom) * (!drawn ? 1 - castleAway : portalRuntime.paper ? 0 : 1 - smoothstep(0, 0.6, handoff));
+  const reveal = (1 - shape.core) * (1 - list) * (1 - castleAway);
   write(dom.finalTitle, 'opacity', reveal.toFixed(3));
   write(dom.finalTitle, 'visibility', reveal <= 0 ? 'hidden' : 'visible');
   const ps = portalShape(portalRuntime.zoom, portal);
@@ -305,6 +318,21 @@ export function stepScroll(timestamp: number) {
   }
   write(dom.tunnelList, 'opacity', list.toFixed(3));
   write(dom.tunnelList, 'visibility', list <= 0 ? 'hidden' : 'visible');
+
+  // Château de cartes : la phrase paraît quand il est presque fini (en montant, comme les légendes) ; sans
+  // WebGL, la carte du formulaire paraît d'elle-même (sinon le canvas la pose sur la carte 3D)
+  const castle = castleRuntime;
+  const phrase = smoothstep(0.7, 1, castle.build);
+  write(dom.castlePhrase, 'opacity', phrase.toFixed(3));
+  write(dom.castlePhrase, 'transform', `translate3d(0, ${((1 - phrase) * m.captionRise).toFixed(2)}px, 0)`);
+  write(dom.castlePhrase, 'visibility', phrase <= 0 ? 'hidden' : 'visible');
+  if (!drawn) {
+    const card = castle.form ? 1 : 0;
+    castle.shown = card;
+    write(dom.formCard, 'opacity', String(card));
+    write(dom.formCard, 'visibility', card <= 0 ? 'hidden' : 'visible');
+    write(dom.formCard, 'pointerEvents', card <= 0 ? 'none' : 'auto');
+  }
 }
 
 /** Remesure l'écran (le canvas l'appelle avant de tracer ce qui dépend de la composition). */
@@ -353,6 +381,8 @@ export function attachScroll() {
     finalTitle: document.querySelector<HTMLElement>('.bz-final__title'),
     finalLine: document.querySelector<HTMLElement>('.bz-final__line'),
     tunnelList: document.querySelector<HTMLElement>('.bz-tunnel__list'),
+    castlePhrase: document.querySelector<HTMLElement>('.bz-contact__phrase'),
+    formCard: document.querySelector<HTMLElement>('.bz-cardform'),
   };
   const r = scrollRuntime;
   r.stamp = -1;
@@ -366,7 +396,7 @@ export function attachScroll() {
   };
   setLength();
   const unsubscribe = useBizarreTuning.subscribe((s, prev) => {
-    if (s.manifesto !== prev.manifesto || s.portal !== prev.portal) setLength();
+    if (s.manifesto !== prev.manifesto || s.portal !== prev.portal || s.castle !== prev.castle) setLength();
   });
 
   // Défilement qui ne vient pas de la résistance (inertie du toucher, barre, molette) : un geste
@@ -420,7 +450,7 @@ export function attachScroll() {
     frame = requestAnimationFrame(loop);
   };
   frame = requestAnimationFrame(loop);
-  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime, __bizarrePills: pillRuntime, __bizarreTuning: useBizarreTuning });
+  if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreScroll: scrollRuntime, __bizarreBurst: burstRuntime, __bizarrePortal: portalRuntime, __bizarrePills: pillRuntime, __bizarreCastle: castleRuntime, __bizarreTuning: useBizarreTuning });
 
   return () => {
     cancelAnimationFrame(frame);

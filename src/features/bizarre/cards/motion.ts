@@ -389,6 +389,19 @@ export class CardRig {
   get forward() {
     return this.F;
   }
+  get up() {
+    return this.U;
+  }
+  /** Position de la caméra (monde), demi-champ vertical à distance 1, rapport largeur / hauteur. */
+  get eye() {
+    return this.C;
+  }
+  get tanHalf() {
+    return this.tanY;
+  }
+  get viewAspect() {
+    return this.aspect;
+  }
   get right() {
     return this.R;
   }

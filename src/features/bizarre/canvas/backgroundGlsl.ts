@@ -40,6 +40,12 @@ export const backgroundUniforms = {
    * Identité (0, 0, 1) le reste du temps : l'image est exactement la même.
    */
   uZoom: { value: new THREE.Vector3(0, 0, 1) },
+  /**
+   * Phrase du château de cartes (`canvas/Cards.tsx`) : cadre (px de l'écran : gauche, haut, droite, bas) où les
+   * amas s'effacent, et sa part (0 : rien, le reste du temps).
+   */
+  uHushBox: { value: new THREE.Vector4() },
+  uHushK: { value: 0 },
 };
 
 export const FULLSCREEN_VS = /* glsl */ `
@@ -81,6 +87,8 @@ uniform float uTrailGain;
 uniform float uTrailMax;
 uniform float uTrailInk;
 uniform float uTrailBreakup;
+uniform vec4 uHushBox;
+uniform float uHushK;
 
 // Hash sans sinus (Dave Hoskins), stable sur mobile
 float hash12(vec2 p) {
@@ -134,6 +142,12 @@ vec3 backgroundColor(vec2 px, float aa, float soft) {
     vec2 seed = cell * 0.37 + cl.w * 11.0;
     r *= 1.0 + uShimmer * (valueNoise(seed + uTime) - valueNoise(seed));
     halftone = max(halftone, r);
+  }
+  // Phrase du chateau de cartes : amas effaces sous elle, point par point (comme sous BIZARRE, opaque)
+  if (uHushK > 0.0) {
+    vec2 gap = max(uHushBox.xy - center, center - uHushBox.zw);
+    float outside = max(gap.x, gap.y);
+    halftone *= 1.0 - uHushK * (1.0 - smoothstep(-0.5 * uPitch, 1.5 * uPitch, outside));
   }
   // Point noir de l'amas (au rayon releve) ou point gris de base, fondus aux bords interpoles
   float ink = smoothstep(0.15, 0.5, halftone);

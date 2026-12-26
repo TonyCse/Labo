@@ -658,6 +658,378 @@ html[data-bz-freeze] *::after {
   white-space: nowrap;
 }
 
+/* Château de cartes (dom/Contact.tsx) : phrase au-dessus du château (position écrite par le canvas :
+   --bz-castle-x|top ; opacité et montée par scroll.ts) ; formulaire posé sur la carte vierge de la scène
+   (cadre --bz-form-*, transform, opacité et pointeur écrits par le canvas : il la suit en perspective pendant
+   son vol), encre sur le bristol, sans fond (le bristol est dans la scène) ; confirmation à sa place une fois
+   la carte au sommet du château. Caché tant que le canvas ne l'a pas posé */
+.bz-contact {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bz-contact__phrase {
+  position: absolute;
+  left: var(--bz-castle-x, 50%);
+  top: var(--bz-castle-top, 24svh);
+  width: max-content;
+  max-width: min(90vw, 44rem);
+  margin: 0;
+  translate: -50% calc(-100% - max(20px, calc(40 * var(--s))));
+  font-family: var(--megrim);
+  /* Une ligne : sur téléphone, le corps suit la largeur (≈ 15,8 em de long), 20 px au moins à 360 px */
+  font-size: min(max(26px, calc(46 * var(--s))), calc((100vw - 32px) / 15.8));
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.06em currentColor;
+  /* Halo de papier : les amas de la trame ne passent pas sous les lettres */
+  text-shadow: 0 0 0.1em var(--bz-bg), 0 0 0.22em var(--bz-bg), 0 0 0.4em var(--bz-bg), 0 0 0.6em var(--bz-bg);
+  opacity: 0;
+  visibility: hidden;
+}
+
+.bz-cardform {
+  --pad-x: calc(var(--bz-form-w, 30rem) * 0.09);
+  --pad-y: calc(var(--bz-form-h, 46rem) * 0.105);
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: var(--bz-form-w, 30rem);
+  height: var(--bz-form-h, 46rem);
+  padding: var(--pad-y) var(--pad-x);
+  border-radius: var(--bz-form-r, 12px);
+  transform-origin: 0 0;
+  color: var(--bz-ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.0235));
+  line-height: 1.25;
+  container-type: inline-size;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Index des coins (B de Bizarre, cœur), comme une carte à jouer */
+.bz-cardform__index {
+  position: absolute;
+  left: calc(var(--bz-form-w, 30rem) * 0.045);
+  top: calc(var(--bz-form-h, 46rem) * 0.025);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.12em;
+  font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.03));
+  line-height: 1;
+}
+
+.bz-cardform__index--end {
+  left: auto;
+  top: auto;
+  right: calc(var(--bz-form-w, 30rem) * 0.045);
+  bottom: calc(var(--bz-form-h, 46rem) * 0.025);
+  rotate: 180deg;
+}
+
+.bz-cardform__rank {
+  font-family: "Ratfern", "Unbounded Variable", sans-serif;
+  font-weight: 850;
+}
+
+.bz-cardform__suit {
+  width: 0.72em;
+  height: 0.66em;
+  fill: #d42a3c;
+}
+
+.bz-cardform__form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85em;
+  height: 100%;
+  margin: 0;
+}
+
+.bz-cardform__lead {
+  margin: 0 0 0.2em;
+  font-size: 1.05em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.bz-cardform__pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85em;
+}
+
+@container (min-width: 24rem) {
+  .bz-cardform__pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1em;
+  }
+}
+
+/* Carte étroite (téléphone) : écarts resserrés ; société et motif toujours côte à côte (libellés sur deux
+   lignes au besoin, champs alignés en bas) */
+@container (max-width: 24rem) {
+  .bz-cardform__form {
+    gap: 0.6em;
+  }
+
+  .bz-cardform__lead {
+    margin: 0;
+  }
+
+  .bz-cardform__pair {
+    gap: 0.6em;
+  }
+
+  .bz-cardform__pair--duo {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 0.8em;
+  }
+
+  .bz-cardform__pair--duo .bz-field label {
+    display: block;
+    white-space: normal;
+  }
+}
+
+/* Portrait : marges de la carte resserrées (le formulaire tient sans défiler) */
+@media (max-aspect-ratio: 6 / 5) {
+  .bz-cardform {
+    --pad-x: calc(var(--bz-form-w, 30rem) * 0.1);
+    --pad-y: calc(var(--bz-form-h, 46rem) * 0.07);
+  }
+}
+
+.bz-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.bz-field--grow {
+  flex: 1;
+  min-height: 0;
+}
+
+.bz-field label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  font-family: var(--megrim);
+  font-size: 1em;
+  line-height: 1.2;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.05em currentColor;
+}
+
+.bz-field__req {
+  -webkit-text-stroke: 0;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+.bz-field__error {
+  margin-left: auto;
+  font-style: normal;
+  color: #c4162f;
+  -webkit-text-stroke: 0.05em currentColor;
+}
+
+.bz-field input,
+.bz-field select,
+.bz-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.3em 0;
+  border: 0;
+  border-bottom: 1.5px solid rgb(5 5 5 / 0.32);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.bz-field select {
+  appearance: none;
+  padding-right: 1.4em;
+  background: no-repeat right 0.1em center / 0.8em url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23050505' stroke-width='1.6'/%3E%3C/svg%3E");
+  cursor: pointer;
+}
+
+.bz-field textarea {
+  flex: 1;
+  min-height: 3.2em;
+  padding: 0.45em 0.6em;
+  border: 1.5px solid rgb(5 5 5 / 0.32);
+  border-radius: 0.6em;
+  resize: none;
+}
+
+.bz-field input:focus-visible,
+.bz-field select:focus-visible,
+.bz-field textarea:focus-visible {
+  border-color: var(--bz-ink);
+  box-shadow: 0 1.5px 0 var(--bz-accent);
+}
+
+.bz-field textarea:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--bz-accent);
+}
+
+.bz-field [aria-invalid] {
+  border-color: #c4162f;
+}
+
+.bz-cardform__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.bz-cardform__status {
+  margin: 0;
+  min-width: 0;
+  font-size: 1em;
+}
+
+.bz-cardform__send,
+.bz-contact__again {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7em;
+  height: 2.7em;
+  padding: 0 1.3em 0 1.6em;
+  border: 1.5px solid var(--bz-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bz-ink);
+  font-family: var(--megrim);
+  font-size: 1em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-text-stroke: 0.05em currentColor;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.bz-cardform__send svg {
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bz-cardform__send:hover,
+.bz-cardform__send:focus-visible,
+.bz-contact__again:hover,
+.bz-contact__again:focus-visible {
+  background: var(--bz-ink);
+  color: var(--bz-bg);
+  outline: none;
+}
+
+.bz-cardform__send:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* Confirmation : à la place de la carte, une fois au sommet du château */
+.bz-contact__done {
+  position: absolute;
+  left: var(--bz-form-l, 50%);
+  top: var(--bz-form-t, 50%);
+  width: var(--bz-form-w, 30rem);
+  height: var(--bz-form-h, 30rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2em;
+  text-align: center;
+  font-size: max(16px, calc(var(--bz-form-h, 46rem) * 0.0235));
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.5s, visibility 0s 0.5s;
+}
+
+.bz-contact[data-state="sent"][data-crowned] .bz-contact__done {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.6s 0.15s, visibility 0s;
+}
+
+.bz-contact__done-title {
+  margin: 0;
+  font-family: var(--megrim);
+  font-size: max(22px, calc(40 * var(--s)));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.06em currentColor;
+}
+
+.bz-contact__done-line {
+  margin: 0;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bz-contact__done,
+  .bz-contact[data-state="sent"][data-crowned] .bz-contact__done {
+    transition: none;
+  }
+}
+
+/* Sans WebGL : le formulaire seul sur le papier (bristol en CSS), centré ; la confirmation à sa place */
+html[data-bz-nogl] .bz-contact__phrase {
+  top: max(92px, 14svh);
+  translate: -50% 0;
+}
+
+html[data-bz-nogl] .bz-cardform {
+  --bz-form-w: min(92vw, 30rem);
+  --bz-form-h: min(calc(min(92vw, 30rem) / 0.6404), calc(100svh - max(92px, 14svh) - 96px));
+  left: 50%;
+  top: auto;
+  bottom: 16px;
+  translate: -50% 0;
+  background: #f7f6f1;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 12px 32px rgb(0 0 0 / 0.12);
+}
+
+html[data-bz-nogl] .bz-contact[data-state="sent"] .bz-cardform {
+  visibility: hidden !important;
+}
+
+html[data-bz-nogl] .bz-contact[data-state="sent"] .bz-contact__done {
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(92vw, 30rem);
+  height: auto;
+  visibility: visible;
+  opacity: 1;
+}
+
 /* Cible du focus du bouton « Explorer le lab », pas un contrôle : pas d'anneau */
 .bz-word:focus {
   outline: none;
