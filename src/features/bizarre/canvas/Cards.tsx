@@ -72,6 +72,8 @@ const FALL_BOUNCE = 0.24;
 // Temporaires du château
 const tv = { a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), d: new THREE.Vector3(), up: new THREE.Vector3(), cam: new THREE.Vector3(), fall: new THREE.Vector3() };
 const tq = { a: new THREE.Quaternion(), b: new THREE.Quaternion() };
+/** Carte du formulaire : normale de sa face, direction de l'objectif (`writeForm`). */
+const formFace = { normal: new THREE.Vector3(), eye: new THREE.Vector3() };
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
@@ -736,7 +738,7 @@ export function Cards() {
     }
     // La carte du formulaire reste nette pendant son arrivée (demandé) ; envoyée, elle rejoint le flou du château
     blur[F] *= smoothstep(0, 0.3, uSend);
-    writeForm(t, fp, rest, uForm, uSend, t.formT >= FORM_MAX && t.sendT <= 0, k.sent && t.sendT >= sendFlight, shakePx, camera, w, h, W, H);
+    writeForm(t, fp, rest, uSend, t.formT >= FORM_MAX && t.sendT <= 0, k.sent && t.sendT >= sendFlight, shakePx, camera, w, h, W, H);
     writeCastle(t, castle, camera, W, H, w, smoothstep(0.7, 1, k.build));
     // Survol du château : il frémit (sans tomber) ; seulement un pointeur qui bouge
     if (!still && !falling && !s.blocked && !(s.touch && !s.press) && builtSum > 0.3 * S) {
@@ -1054,10 +1056,11 @@ const num = (v: number) => (Number.isFinite(v) ? String(+v.toPrecision(7)) : '0'
 
 /**
  * Formulaire HTML posé sur la carte : au repos, cadre en px entiers (`translate`) ; en vol, homographie du
- * carré de l'élément vers les quatre coins projetés de la carte (`matrix3d`), caché de dos. Opacité : fin du
- * vol d'arrivée, début de l'envoi.
+ * carré de l'élément vers les quatre coins projetés de la carte (`matrix3d`), caché de dos. Opacité : la face
+ * tournée vers l'objectif (2026-12-26, demandé : visible dès que la carte pivote, avant qu'elle soit posée ;
+ * fondu seulement près de la tranche), puis effacé au début de l'envoi.
  */
-function writeForm(t: Tower, pose: CardPose, rest: CastleRig['form'], uForm: number, uSend: number, atRest: boolean, crowned: boolean, shakePx: number, camera: THREE.Camera, w: number, h: number, W: number, H: number) {
+function writeForm(t: Tower, pose: CardPose, rest: CastleRig['form'], uSend: number, atRest: boolean, crowned: boolean, shakePx: number, camera: THREE.Camera, w: number, h: number, W: number, H: number) {
   const root = t.root;
   put(t, root, 'r', '--bz-form-l', `${rest.left}px`);
   put(t, root, 'r', '--bz-form-t', `${rest.top}px`);
@@ -1069,7 +1072,10 @@ function writeForm(t: Tower, pose: CardPose, rest: CastleRig['form'], uForm: num
     hideForm(t);
     return;
   }
-  let opacity = smoothstep(0.72, 1, uForm) * (1 - smoothstep(0, 0.12, uSend));
+  // Face vers l'objectif : cosinus de l'angle entre sa normale et le regard (de la tranche à de face)
+  const eye = camera.getWorldPosition(formFace.eye).sub(pose.pos).normalize();
+  const faceOn = Math.abs(formFace.normal.set(0, 0, 1).applyQuaternion(pose.quat).dot(eye));
+  let opacity = (atRest ? 1 : smoothstep(0.1, 0.4, faceOn)) * (1 - smoothstep(0, 0.12, uSend));
   let transform = `translate(${shakePx === 0 ? rest.left : (rest.left + shakePx).toFixed(2)}px, ${rest.top}px)`;
   if (!atRest && opacity > 0) {
     // Coins : haut gauche, haut droite, bas droite, bas gauche (face avant de la carte)

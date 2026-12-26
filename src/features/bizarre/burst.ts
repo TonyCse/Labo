@@ -105,6 +105,15 @@ export function stepBurst(dt: number, pressure: number, started: boolean) {
 }
 
 /**
+ * Mot de la fin lisible (lettres nappées, éclats retombés) : la page n'est plus retenue, le zoom dans le R
+ * peut partir (`scroll.ts`, `portal.ts`) ; le liquide continue de couler jusqu'au bout de `duration`.
+ */
+export function burstReleased(b: { duration: number; releaseAt: number }) {
+  const duration = Math.max(b.duration, 0.1);
+  return burstRuntime.past && burstRuntime.t >= duration * Math.min(Math.max(b.releaseAt, 0), 1) - 1e-3;
+}
+
+/**
  * Étapes de l'éclatement à l'instant `t` (s ; durée propre `duration`, réglée pour 5,5 s) : parts 0 → 1,
  * partagées par le canvas et le DOM (alerte, titre, légende).
  */
@@ -113,8 +122,8 @@ export function burstShape(t: number, duration: number) {
   return {
     /** La fiole pleine, juste avant que la masse liquide ne parte en gerbe. */
     core: 1 - smoothstep(0, 0.045, v),
-    /** Légende du mot (une fois les lettres mouillées). */
-    caption: smoothstep(0.55, 0.75, v),
+    /** Légende du mot (dès qu'il est lisible : la page n'est plus retenue, `releaseAt`). */
+    caption: smoothstep(0.24, 0.38, v),
     /** Ombre de la fiole au sol, effacée sous la flaque. */
     ground: 1 - smoothstep(0, 0.12, v),
     /** Embrun fin de l'éclatement. */

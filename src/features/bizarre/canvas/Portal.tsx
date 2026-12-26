@@ -11,7 +11,7 @@ import { balloonView, walkPose } from '../balloon/view';
 import { BZ_QUALITY, CAMERA } from '../config';
 import { isPartVisible } from '../params';
 import { exitShape, paperWalk, portalRuntime, portalShape } from '../portal';
-import { useBizarre } from '../store';
+import { RECIPE_STAGE, useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
 import { framedTuning, NECK_GAP, neckPose, smoothstep, tunnelView, type TunnelPose, type TunnelTuning } from '../tunnel/path';
 import { TunnelWorld } from '../tunnel/TunnelWorld';
@@ -313,9 +313,10 @@ export function Portal() {
     bloom.blur.radius = t.bloomRadius;
 
     // Programmes du tunnel compilés pour la cible linéaire (sinon refaits au premier rendu), une fois
-    // l'accueil arrivé et le reste de la scène compilé (avant, ils retardaient l'arrivée) ; puis un rendu à
-    // vide (tampons envoyés, programmes liés) : la première image du zoom ne saute pas
-    if (prepared.current === 'no' && sceneStage.later) {
+    // l'accueil arrivé et le reste de la scène compilé (avant, ils retardaient l'arrivée), ou dès la formule
+    // s'il ne l'est pas encore (appareil lent : sinon le zoom attendait le portail) ; puis un rendu à vide
+    // (tampons envoyés, programmes liés) : la première image du zoom ne saute pas
+    if (prepared.current === 'no' && (sceneStage.later || (bz.ready && bz.word >= RECIPE_STAGE))) {
       prepared.current = 'compiling';
       const previous = gl.getRenderTarget();
       gl.setRenderTarget(target);
@@ -350,7 +351,8 @@ export function Portal() {
     const counter = finalWord.counter;
     const zoom = portalRuntime.zoom;
     // Col franchi : le ballon, dehors, prend le relais (le tunnel n'est plus dessiné)
-    const active = visiblePart && zoom > 0 && !portalRuntime.paper && !!counter && !!finalWord.sdf && !!finalWord.hole && prepared.current === 'done';
+    portalRuntime.ready = !!counter && !!finalWord.sdf && !!finalWord.hole && prepared.current === 'done';
+    const active = visiblePart && zoom > 0 && !portalRuntime.paper && portalRuntime.ready;
     quad.visible = active;
     if (!active || !counter) {
       if (zoomU.x !== 0 || zoomU.y !== 0 || zoomU.z !== 1) zoomU.set(0, 0, 1);

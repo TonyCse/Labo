@@ -32,6 +32,7 @@ const UNIT_KEYS = new Set([
   'caustic',
   'glowSpot',
   'resistFrom',
+  'releaseAt',
   'accent',
   'openTo',
   'scaleFrom',

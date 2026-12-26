@@ -885,17 +885,19 @@ export const BZ_TUNING = {
     blur: 0.012,
     /**
      * Défilement pendant l'éclatement : la page ne dépasse pas le début du zoom tant que le mot n'est pas
-     * formé (le tunnel ne prend pas d'avance), puis tant que le défilement continue (relâché `holdRelease`
-     * s : le geste suivant plonge dans le R), au plus `holdMax` s après la formation du mot (2026-12-25 :
-     * molette qu'on tourne encore ou inertie du pavé tactile, on restait bloqué) ; le défilement vers le bas
-     * pousse le liquide : avance de l'éclatement (s par écran), au plus `boostMax` s en réserve, jouées à
-     * `boostRate` s / s en plus.
+     * lisible (`releaseAt` de la durée : lettres nappées, éclats retombés ; le liquide continue de couler
+     * pendant le zoom ; 2026-12-26, demandé : « après EURÊKA le scroll se bloque », il attendait le mot formé,
+     * 5,5 s), puis tant que le défilement continue (relâché `holdRelease` s : le geste suivant plonge dans le
+     * R), au plus `holdMax` s après (molette qu'on tourne encore ou inertie du pavé tactile) ; le défilement
+     * vers le bas pousse le liquide : avance de l'éclatement (s par écran), au plus `boostMax` s en réserve,
+     * jouées à `boostRate` s / s en plus.
      */
-    holdRelease: 0.3,
-    holdMax: 0.6,
+    releaseAt: 0.3,
+    holdRelease: 0.25,
+    holdMax: 0.3,
     scrollBoost: 2.5,
     boostMax: 1.5,
-    boostRate: 1.2,
+    boostRate: 1.6,
     /**
      * Gerbe en langues épaisses (aucune gouttelette, demandé le 2026-12-25) : longueur de bord haut nappée
      * par langue (px de maquette ; même nombre à toute qualité), perles reliées par langue (assez pour

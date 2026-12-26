@@ -1,4 +1,4 @@
-import { burstRuntime, burstShape, stepBurst } from './burst';
+import { burstReleased, burstRuntime, burstShape, stepBurst } from './burst';
 import { MANIFESTO_WORDS } from './config';
 import { writeStyle as write } from './domWrite';
 import { kickFlask } from './flask/motion';
@@ -165,15 +165,14 @@ export function stepScroll(timestamp: number) {
     }
   }
 
-  // Éclatement en cours : la page ne dépasse pas le début du zoom tant que le mot n'est pas formé (le
+  // Éclatement en cours : la page ne dépasse pas le début du zoom tant que le mot n'est pas lisible (le
   // tunnel ne prend pas d'avance : arrivé avant, on y entrait en voyant défiler ses mots), puis tant que le
   // défilement continue (l'élan d'un geste fait pour le liquide ne plonge pas dans le R) ; le défilement
   // vers le bas y pousse le liquide, qui se répand plus vite
-  const duration = Math.max(b.duration, 0.1);
-  const formed = burstRuntime.t >= duration - 1e-3;
+  const formed = burstReleased(b);
   if (!formed) formedAt = Number.NaN;
   else if (Number.isNaN(formedAt)) formedAt = timestamp;
-  // Une fois le mot formé, l'élan du geste est retenu au plus `holdMax` s : un défilement qui continue
+  // Une fois le mot lisible, l'élan du geste est retenu au plus `holdMax` s : un défilement qui continue
   // (molette qu'on tourne encore, inertie du pavé tactile) plonge ensuite dans le R (sinon : bloqué tant
   // qu'il ne s'arrêtait pas)
   const settling = formed && timestamp - lastHold < Math.max(b.holdRelease, 0) * 1000 && timestamp - formedAt < Math.max(b.holdMax, 0) * 1000;
@@ -231,9 +230,10 @@ export function stepScroll(timestamp: number) {
   const pressure = pressureShare(r.screens, m);
   stepBurst(dt, pressure, r.started && !nav);
   if (inZone && !nav && r.y > previous) burstRuntime.strain = Math.min(1, burstRuntime.strain + ((r.y - previous) / compose) * b.strain);
-  // Puis le zoom dans le trou du R et le tunnel, une fois le mot formé
+  // Puis le zoom dans le trou du R et le tunnel, une fois le mot lisible et le portail prêt à être dessiné
+  // (canvas paru : sans WebGL, rien n'attend)
   const portal = useBizarreTuning.getState().portal;
-  stepPortal(dt, r.screens, m, portal, b.duration, instant || nav);
+  stepPortal(dt, r.screens, m, portal, burstReleased(b), state.ready && !portalRuntime.ready, instant || nav);
   // Puis, le ballon gonflé au maximum, l'aiguille qui le crève
   const tuning = useBizarreTuning.getState();
   stepPop(dt, portalRuntime.exit >= inflatedAt(portal) - 1e-3, instant, tuning.balloon);

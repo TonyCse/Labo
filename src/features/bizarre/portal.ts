@@ -1,4 +1,3 @@
-import { burstRuntime } from './burst';
 import type { BizarreTuning } from './config';
 import { manifestoScreens } from './manifesto';
 
@@ -8,8 +7,8 @@ import { manifestoScreens } from './manifesto';
 // les parois deviennent une membrane de latex rose, la lumière du bout est le col du ballon ; la caméra le
 // franchit (blanc), se retourne et découvre le ballon de dehors, sur le papier, qui gonfle au défilement
 // (`exitShape`). Tout est fonction du défilement lissé, réversible ;
-// seul le départ attend que le mot soit formé (l'éclatement se joue en temps réel ; la page y est retenue,
-// `scroll.ts`) : un défilement arrivé avant malgré tout est rattrapé en douceur. Appelé par le pas du
+// seul le départ attend que le mot soit lisible (l'éclatement se joue en temps réel ; la page y est retenue,
+// `scroll.ts`) et le portail prêt : un défilement arrivé avant malgré tout est rattrapé en douceur. Appelé par le pas du
 // défilement (`stepScroll`) : DOM et canvas en phase.
 
 type Manifesto = BizarreTuning['manifesto'];
@@ -23,7 +22,7 @@ export const portalRuntime = {
   tunnel: 0,
   /** Zoom au bout : le trou couvre l'écran, le reste de la scène n'est plus dessiné. */
   cover: false,
-  /** Avance permise (écrans) : 0 tant que le mot n'est pas formé, puis croît à `catchUp` / s. */
+  /** Avance permise (écrans) : 0 tant que le mot n'est pas lisible (ou le portail pas prêt), puis croît à `catchUp` / s. */
   cap: 0,
   /** Sortie (écrans après le tunnel) : membrane, col franchi, retournement, gonflement. */
   exit: 0,
@@ -33,6 +32,11 @@ export const portalRuntime = {
   handoff: 0,
   /** Marche de la caméra du ballon (0 → 1, `exitShape`) : dedans, le col, dehors, le tour. */
   walk: 0,
+  /**
+   * Portail prêt à être dessiné (écrit par `canvas/Portal.tsx`) : programmes du tunnel compilés et liés, trou du R
+   * trouvé (champ du mot calculé). Le défilement n'entre pas dans le zoom avant (sinon il avançait sans rien montrer).
+   */
+  ready: false,
 };
 
 /**
@@ -60,18 +64,20 @@ function smoothstep(a: number, b: number, x: number) {
 }
 
 /**
- * Pas du portail. `screens` : défilement lissé (écrans) ; `instant` : gel, mouvement réduit ou premier pas
- * (position restaurée : pas de rattrapage).
+ * Pas du portail. `screens` : défilement lissé (écrans) ; `released` : mot de la fin lisible (`burstReleased`) ;
+ * `waiting` : portail pas encore prêt à être dessiné (le zoom ne part pas : il avançait sans rien montrer, puis
+ * le trou paraissait d'un coup déjà grand ; une fois prêt, rattrapé à `catchUp`) ; `instant` : gel, mouvement
+ * réduit ou premier pas (position restaurée : pas de rattrapage).
  */
-export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal, duration: number, instant: boolean) {
+export function stepPortal(dt: number, screens: number, m: Manifesto, p: Portal, released: boolean, waiting: boolean, instant: boolean) {
   const r = portalRuntime;
   const span = Math.max(p.zoomSpan, 0.05);
   const tunnel = Math.max(p.tunnelSpan, 0);
   const total = span + tunnel + exitScreens(p);
   const raw = Math.min(total, Math.max(0, screens - manifestoScreens(m)));
-  const formed = burstRuntime.past && burstRuntime.t >= Math.max(duration, 0.1) - 1e-3;
-  if (!formed) r.cap = 0;
-  else if (instant) r.cap = Number.POSITIVE_INFINITY;
+  if (!released) r.cap = 0;
+  else if (instant || r.cap === Number.POSITIVE_INFINITY) r.cap = Number.POSITIVE_INFINITY;
+  else if (waiting && r.progress <= 0) r.cap = 0;
   else r.cap = Math.max(r.cap, r.progress) + dt * Math.max(p.catchUp, 0.05);
   r.progress = Math.min(raw, r.cap);
   r.zoom = Math.min(1, r.progress / span);
