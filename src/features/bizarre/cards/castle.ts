@@ -94,6 +94,14 @@ export class CastleRig {
   private readonly q1 = new THREE.Quaternion();
   private readonly q2 = new THREE.Quaternion();
   private readonly q3 = new THREE.Quaternion();
+  /** Cadrage du portrait (`fitPortrait`) et temporaires de sa mesure. */
+  private readonly fit = { key: '', size: 0.5, sx: 0, sy: 0 };
+  private readonly box = { minX: 0, maxX: 0, minY: 0, maxY: 0, crown: 0 };
+  private readonly mq = new THREE.Quaternion();
+  private readonly mc = new THREE.Quaternion();
+  private readonly mo = new THREE.Vector3();
+  private readonly mp = new THREE.Vector3();
+  private readonly mk = new THREE.Vector3();
 
   /** Places dans le repère du château (refaites si les étages, la taille des cartes ou les réglages changent). */
   private layout(levels: number, w: number, h: number, t: number, c: Castle) {
@@ -199,23 +207,16 @@ export class CastleRig {
     const tan = rig.tanHalf;
     const aspect = rig.viewAspect;
     const portrait = aspect <= 1.2;
-    // Cadre du formulaire d'abord (gardé tel quel pendant la saisie : `lock`) : en portrait, le château se
-    // place au-dessus de lui
+    // Cadre du formulaire (gardé tel quel pendant la saisie : `lock`)
     if (!lock) this.formRect(W, H, portrait, c, w / h);
     let size = Math.max(c.size, 0.05);
     let sx = c.x;
     let sy = c.y;
     if (portrait) {
-      // Entre la phrase (sous l'en-tête : `portraitTop` px) et le haut de la carte du formulaire (un peu
-      // derrière elle : `portraitOverlap`) ; au moins `portraitMin` de l'écran (téléphone court : il passe
-      // derrière la carte). Place de la couronne comprise (une carte debout sur le faîte).
-      const crownShare = h / (this.height + h);
-      const bottom = this.form.top + c.portraitOverlap * H;
-      const total = Math.max(bottom - c.portraitTop, c.portraitMin * H);
-      const castlePx = total * (1 - crownShare);
-      size = Math.max(castlePx / H, 0.05);
-      sx = 0;
-      sy = 1 - (2 * (c.portraitTop + total - castlePx / 2)) / H;
+      const fit = this.fitPortrait(rig, W, H, w, h, c);
+      size = fit.size;
+      sx = fit.sx;
+      sy = fit.sy;
     }
     const yaw = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(c.yawFrom, c.yawTo, build));
     this.quat
@@ -244,19 +245,114 @@ export class CastleRig {
       this.heap[i].pos.copy(this.heapLocal[i].pos).applyQuaternion(this.quat).add(this.origin);
       this.heap[i].quat.copy(this.quat).multiply(this.heapLocal[i].quat);
     }
-    // Couronne : debout en équilibre sur le faîte (bord bas sur l'arête), un peu penchée, tournée vers l'objectif
-    // dans le plan du sol (le lacet du château défait) : on voit le dos (médaillon B), la carte s'est retournée
-    const sy2 = Math.sin(yaw);
-    const cy2 = Math.cos(yaw);
-    quatFrom(this.q3, ax.set(-cy2, 0, -sy2), Y, az.set(sy2, 0, -cy2));
-    this.q3.multiply(this.q1.setFromAxisAngle(Z, THREE.MathUtils.degToRad(-4)));
     this.crownHeight = h;
-    this.crown.pos.set(0, h / 2, 0).applyQuaternion(this.q3).add(this.v1.set(0, this.apex, 0));
+    this.crownLocal(yaw, h, this.crown.pos, this.q3);
     this.crown.pos.applyQuaternion(this.quat).add(this.origin);
     this.crown.quat.copy(this.quat).multiply(this.q3);
 
     // Carte du formulaire posée dans son cadre
     this.placeForm(rig, W, H);
+  }
+
+  /**
+   * Couronne (repère du château) : debout en équilibre sur le faîte (bord bas sur l'arête), un peu penchée,
+   * tournée vers l'objectif dans le plan du sol (le lacet `yaw` du château défait) : on voit le dos (médaillon B).
+   */
+  private crownLocal(yaw: number, h: number, pos: THREE.Vector3, quat: THREE.Quaternion) {
+    const sy = Math.sin(yaw);
+    const cy = Math.cos(yaw);
+    quatFrom(quat, ax.set(-cy, 0, -sy), Y, az.set(sy, 0, -cy));
+    quat.multiply(this.q1.setFromAxisAngle(Z, THREE.MathUtils.degToRad(-4)));
+    return pos.set(0, h / 2, 0).applyQuaternion(quat).add(this.v1.set(0, this.apex, 0));
+  }
+
+  /**
+   * Portrait : château entier à l'écran, centré, le plus grand possible (2026-12-26, demandé : il était serré
+   * au-dessus de la carte du formulaire, loin et en partie derrière elle ; la carte vient ensuite par-dessus).
+   * Silhouette mesurée (coins de toutes les cartes projetés, couronne comprise, aux deux lacets de la
+   * construction : de biais et vu d'un peu haut, la perspective élargit et abaisse le premier plan) : sur
+   * `portraitWidth` de la largeur au plus, entre la phrase (sous l'en-tête : `portraitTop` px) et le bas de
+   * l'écran (`portraitBottom` px) ; le château lui-même centré, la couronne au-dessus sans passer sur la phrase.
+   * Dans le repère de la caméra (indépendant de sa pose) : calculé une fois par disposition.
+   */
+  private fitPortrait(rig: CardRig, W: number, H: number, w: number, h: number, c: Castle) {
+    const tan = rig.tanHalf;
+    const aspect = rig.viewAspect;
+    const key = `${this.key}|${W}|${H}|${tan.toFixed(5)}|${aspect.toFixed(5)}|${c.pitch}|${c.yawFrom}|${c.yawTo}|${c.portraitTop}|${c.portraitBottom}|${c.portraitWidth}`;
+    const fit = this.fit;
+    if (fit.key === key) return fit;
+    fit.key = key;
+    const top = c.portraitTop;
+    const bottom = H - c.portraitBottom;
+    const avail = Math.max(bottom - top, 0.2 * H);
+    const maxW = W * Math.min(Math.max(c.portraitWidth, 0.3), 1);
+    // Première estimation : hauteur seule, couronne comprise
+    let size = Math.max(((avail * this.height) / (this.height + h)) / H, 0.05);
+    let sx = 0;
+    let sy = 0;
+    const box = this.box;
+    for (let iter = 0; iter < 4; iter++) {
+      this.measure(box, size, sx, sy, w, h, tan, aspect, W, H, c);
+      const k = Math.min(maxW / Math.max(box.maxX - box.minX, 1), avail / Math.max(box.maxY - box.crown, 1));
+      size = Math.max(size * k, 0.05);
+      this.measure(box, size, sx, sy, w, h, tan, aspect, W, H, c);
+      // Centre : milieu de la silhouette au milieu de l'écran, château centré dans la place (couronne dessous
+      // la phrase, pied au-dessus de la marge)
+      sx += (W / 2 - (box.minX + box.maxX) / 2) / (W / 2);
+      let dy = top + avail / 2 - (box.minY + box.maxY) / 2;
+      dy = Math.max(dy, top - box.crown);
+      dy = Math.min(dy, bottom - box.maxY);
+      sy -= (2 * dy) / H;
+    }
+    fit.size = size;
+    fit.sx = sx;
+    fit.sy = sy;
+    return fit;
+  }
+
+  /** Silhouette à l'écran (px) des cartes du château (et haut de la couronne) pour cette pose, aux deux lacets. */
+  private measure(box: { minX: number; maxX: number; minY: number; maxY: number; crown: number }, size: number, sx: number, sy: number, w: number, h: number, tan: number, aspect: number, W: number, H: number, c: Castle) {
+    box.minX = Infinity;
+    box.maxX = -Infinity;
+    box.minY = Infinity;
+    box.maxY = -Infinity;
+    box.crown = Infinity;
+    const d = this.height / (2 * tan * size);
+    const hh = d * tan;
+    const q = this.mq;
+    const o = this.mo;
+    const p = this.mp;
+    const cq = this.mc;
+    const point = (crown: boolean) => {
+      // Caméra : x à droite, y en haut, regard vers -z
+      const z = -p.z;
+      if (z <= 1e-4) return;
+      const x = ((p.x / (z * tan * aspect)) * 0.5 + 0.5) * W;
+      const y = (0.5 - (p.y / (z * tan)) * 0.5) * H;
+      if (crown) {
+        box.crown = Math.min(box.crown, y);
+        return;
+      }
+      box.minX = Math.min(box.minX, x);
+      box.maxX = Math.max(box.maxX, x);
+      box.minY = Math.min(box.minY, y);
+      box.maxY = Math.max(box.maxY, y);
+    };
+    const corners = (pos: THREE.Vector3, quat: THREE.Quaternion, crown: boolean) => {
+      for (const cx of [-w / 2, w / 2]) {
+        for (const cy of [-h / 2, h / 2]) {
+          p.set(cx, cy, 0).applyQuaternion(quat).add(pos).applyQuaternion(q).add(o);
+          point(crown);
+        }
+      }
+    };
+    for (const deg of [c.yawFrom, c.yawTo]) {
+      const yaw = THREE.MathUtils.degToRad(deg);
+      q.setFromAxisAngle(X, THREE.MathUtils.degToRad(c.pitch)).multiply(this.q2.setFromAxisAngle(Y, yaw));
+      o.set(sx * hh * aspect, sy * hh, -d).sub(this.v1.set(0, this.height / 2, 0).applyQuaternion(q));
+      for (const l of this.local) corners(l.pos, l.quat, false);
+      corners(this.crownLocal(yaw, h, this.mk, cq), cq, true);
+    }
   }
 
   /**

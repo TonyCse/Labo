@@ -11,7 +11,8 @@ import { CARD_ASPECT, LETTER_CARDS } from './deck';
 // vers nous), un dernier tour sur elles-mêmes qui ralentit, posées un peu de biais puis bercées à plat, la
 // carte ondule au contact. Les autres flottent ensuite derrière (dérive lente bornée : lacets, roulis) ;
 // quelques-unes passent devant, tout près de l'objectif (floues). Places en repère de la caméra : la mise en
-// page suit l'écran (paysage : CONTACT sur une ligne qui monte un peu vers la droite ; portrait : CON / TACT).
+// page suit l'écran : CONTACT sur une ligne qui monte un peu vers la droite (portrait compris depuis le
+// 2026-12-26, demandé : plus de CON / TACT).
 
 type Cards = BizarreTuning['cards'];
 
@@ -210,33 +211,20 @@ export class CardRig {
       const k = Math.min(1, th / tearMax);
       seed.release = tearTime * (1 - Math.sqrt(Math.max(0, 1 - k)));
     }
-    // Mise en page du mot : ligne (paysage) ou deux rangées CON / TACT (portrait)
+    // Mise en page du mot : une ligne, portrait compris (sur `wordWidth` de la largeur)
     const dC = Math.max(0.3, c.plane) * distance;
     this.plane = dC;
     const hh = dC * this.tanY;
     const hw = hh * this.aspect;
     const overlap = c.overlap;
-    const portrait = this.aspect <= 1.2;
-    const w = portrait
-      ? Math.min((2 * hw * c.wordWidth) / (3 * overlap + 1), (2 * hh * 0.4) * CARD_ASPECT)
-      : Math.min((2 * hw * c.wordWidth) / (6 * overlap + 1), 2 * hh * c.cardHeight * CARD_ASPECT);
+    const w = Math.min((2 * hw * c.wordWidth) / (6 * overlap + 1), 2 * hh * c.cardHeight * CARD_ASPECT);
     this.width = w;
     this.height = w / CARD_ASPECT;
     const h = this.height;
     const y0 = c.wordY * hh;
     for (let i = 0; i < this.slots.length; i++) {
-      let x: number;
-      let y: number;
-      if (portrait) {
-        const top = i < 3;
-        const j = top ? i : i - 3;
-        const n = top ? 3 : 4;
-        x = (j - (n - 1) / 2) * overlap * w;
-        y = y0 + (top ? 0.56 : -0.52) * h + JITTER[i] * h + (j - (n - 1) / 2) * c.rise * h;
-      } else {
-        x = (i - 3) * overlap * w;
-        y = y0 + (i - 3) * c.rise * h + JITTER[i] * h;
-      }
+      const x = (i - 3) * overlap * w;
+      const y = y0 + (i - 3) * c.rise * h + JITTER[i] * h;
       const slot = this.slots[i];
       slot.pos
         .copy(this.C)

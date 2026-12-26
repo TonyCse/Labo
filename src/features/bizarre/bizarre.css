@@ -984,6 +984,21 @@ html[data-bz-freeze] *::after {
   transition: opacity 0.6s 0.15s, visibility 0s;
 }
 
+/* Portrait : la carte était posée devant le château (centré, entier), la confirmation passe donc sur lui :
+   halo de papier sous le texte (comme la phrase), bouton sur le papier (2026-12-26) */
+.bz-contact__done > p {
+  text-shadow: 0 0 0.1em var(--bz-bg), 0 0 0.22em var(--bz-bg), 0 0 0.4em var(--bz-bg), 0 0 0.6em var(--bz-bg);
+}
+
+.bz-contact__done .bz-contact__again {
+  background: var(--bz-bg);
+}
+
+.bz-contact__done .bz-contact__again:hover,
+.bz-contact__done .bz-contact__again:focus-visible {
+  background: var(--bz-ink);
+}
+
 .bz-contact__done-title {
   margin: 0;
   font-family: var(--megrim);

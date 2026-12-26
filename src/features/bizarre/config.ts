@@ -1246,9 +1246,9 @@ export const BZ_TUNING = {
      * carte) entre deux tipis, `levels` étages au plus (4 à toute qualité et en portrait : la base de 4 tipis
      * porte les 7 lettres de CONTACT ; 2026-12-26, demandé). Vue : plongée `pitch`°, lacet de `yawFrom` à `yawTo`° pendant la construction (la caméra tourne
      * un peu autour) ; paysage : centre à (`x`, `y`) (parts de la demi-largeur / demi-hauteur), hauteur `size` de
-     * l'écran (couronne non comprise) ; portrait : couronne comprise, entre la phrase (`portraitTop` px depuis
-     * le haut) et le haut de la carte du formulaire (`portraitOverlap` de l'écran derrière elle), au moins
-     * `portraitMin` de l'écran. Ombre au sol `floor`. Carte du formulaire : `formHeight` de la hauteur d'écran
+     * l'écran (couronne non comprise) ; portrait : couronne comprise, entier et centré entre la phrase
+     * (`portraitTop` px depuis le haut) et le bas de l'écran (`portraitBottom` px), sur `portraitWidth` de la
+     * largeur au plus ; la carte du formulaire vient ensuite par-dessus (2026-12-26, demandé). Ombre au sol `floor`. Carte du formulaire : `formHeight` de la hauteur d'écran
      * (paysage), centre à `formX` (part de la demi-largeur), `formY` ; portrait : largeur `portraitForm` de
      * l'écran, en bas ; arrive en `formFlight` s (retournée en route) ; à l'envoi, elle se retourne et va se
      * tenir debout sur le faîte (dos vers nous) en `sendFlight` s. Mise au point : part `focus` du chemin du
@@ -1281,8 +1281,8 @@ export const BZ_TUNING = {
     y: -0.25,
     size: 0.52,
     portraitTop: 116,
-    portraitMin: 0.2,
-    portraitOverlap: 0.005,
+    portraitBottom: 72,
+    portraitWidth: 0.88,
     floor: 0.4,
     formHeight: 0.8,
     formX: 0.42,
