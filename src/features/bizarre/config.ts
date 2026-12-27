@@ -402,6 +402,21 @@ export const BZ_TUNING = {
     glow: 1.1,
     glowWidth: 0.85,
     glowHeight: 1.5,
+    /**
+     * Liquide d'EURÊKA fluorescent (2026-12-27, demandé) : il rend en lumière de sa couleur (`uNeon` : teinte du
+     * ton moyen, saturée et claire, `neonLight`) ce qu'il absorbe (`fluo`, profondeur `fluoDepth` par px de
+     * maquette d'épaisseur ; cœur blanchi là où il est épais), lisière qui s'allume en rasant (`fluoEdge`), halo
+     * de sa couleur autour (`halo`, rayon `haloRadius` px de maquette), reflets de la pièce sombre (`room` × le
+     * studio ; fenêtres et éclat gardés), brume teintée (`mist`).
+     */
+    neonLight: 0.62,
+    fluo: 1.1,
+    fluoDepth: 0.22,
+    fluoEdge: 0.7,
+    halo: 0.85,
+    haloRadius: 26,
+    room: 0.2,
+    mist: 0.6,
   },
   flask: {
     /**

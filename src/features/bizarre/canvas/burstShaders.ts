@@ -10,6 +10,9 @@ import { BACKGROUND_GLSL } from './backgroundGlsl';
 //   l'épaisseur traversée, bord plus sombre en incidence rasante, foyer lumineux du côté opposé à la
 //   lumière, reflets du studio (Fresnel de l'eau, fenêtres, point brillant net), flaque qui reflète le
 //   mot ; ombre colorée et caustique du film sur le fond, ombre douce des gouttes, brume de l'éclatement ;
+//   en mode sombre, fluorescent : il rend en lumière de sa couleur ce qu'il absorbe (plus vif où il est
+//   épais, lisière qui s'allume en rasant), halo autour (film, flaque et gouttes flous, niveaux de mip),
+//   reflets d'une pièce sombre, sans ombre ;
 // - éclats (scène 3D) : verre presque transparent, Fresnel, reflets des fenêtres, éclat net quand une
 //   face passe dans la lumière, tranche épaisse vert sombre qui s'allume face à la lumière, gouttes de
 //   liquide sur certains ; traînée de bougé ; ombre projetée sur le sol.
@@ -181,6 +184,16 @@ uniform float uCaustic;
 uniform float uClock;
 uniform vec4 uMist;
 uniform float uOpacity;
+// Mode sombre (uThemeDark) : liquide fluorescent. uNeon : sa lumiere (lineaire) ; uFluo : force,
+// profondeur (par px de reference d'epaisseur), lisiere en rasant, piece (reflets du studio) ; uHalo :
+// force, rayon (px), part de la flaque, brume ; uGlowLod : niveaux de mip du film, de la flaque et des
+// gouttes (gouttes < 0 : aucune)
+uniform vec3 uNeon;
+uniform vec4 uFluo;
+uniform vec4 uHalo;
+uniform sampler2D uFilmGlow;
+uniform sampler2D uFloorGlow;
+uniform vec3 uGlowLod;
 varying vec2 vPx;
 
 const vec3 LIGHT = vec3(-0.45, 0.62, 0.64);
@@ -250,7 +263,16 @@ vec3 liquidBody(vec2 p, float H, vec3 n, float path, float aa) {
   vec3 T = exp(-uSigma * L);
   float S = 1.0 - exp(-uScatter * L);
   float lit = 0.6 + 0.4 * max(dot(n, normalize(LIGHT)), 0.0);
-  return mix(bg * T, uBodyColor * lit, S);
+  vec3 body = mix(bg * T, uBodyColor * lit, S);
+  if (uThemeDark > 0.0) {
+    // Fluorescent : la piece sombre eclaire peu (diffusion x piece), il rend sa propre lumiere selon
+    // l'epaisseur traversee (non bornee), le coeur des parties epaisses blanchit un peu
+    float g = 1.0 - exp(-uFluo.y * H * path);
+    vec3 hot = mix(uNeon, vec3(1.0), 0.5);
+    vec3 glow = uFluo.x * g * mix(uNeon, hot, g * g * 0.45);
+    body = mix(body, mix(bg * T, uBodyColor * lit, S * uFluo.w) + glow, uThemeDark);
+  }
+  return body;
 }
 
 vec3 studio(vec3 r) {
@@ -259,7 +281,9 @@ vec3 studio(vec3 r) {
   env *= mix(1.0, 0.5, smoothstep(0.3, 1.0, r.z));
   // Boite a lumiere face au mot (derriere l'objectif, un peu haute) : lustre doux des surfaces de face
   float box = windowPanes(r, vec3(-0.08, 0.16, 1.0), vec2(0.32, 0.22), 0.12);
-  return env + vec3(2.4 * studioWindows(r) + 3.5 * box);
+  // Sombre : piece eteinte (fenetres et boite gardees, moins vives : le liquide reste mouille)
+  env *= mix(1.0, uFluo.w, uThemeDark);
+  return env + vec3(2.4 * studioWindows(r) + 3.5 * box) * mix(1.0, 0.7, uThemeDark);
 }
 
 // Surface vue de face (gouttes, film) : n en espace de vue (y vers le haut)
@@ -267,19 +291,77 @@ vec3 shadeFront(vec2 p, float H, vec3 n, float aa) {
   vec3 L = normalize(LIGHT);
   float c = clamp(n.z, 0.0, 1.0);
   vec3 body = liquidBody(p, H, n, 1.0, aa);
-  // Incidence rasante : la refraction ramene la piece sombre derriere l'objectif
-  body *= 1.0 - 0.55 * smoothstep(0.2, 0.85, 1.0 - c);
+  // Incidence rasante : la refraction ramene la piece sombre derriere l'objectif ; fluorescent (sombre),
+  // le trajet dans le liquide s'allonge, la lisiere s'allume
+  float graze = smoothstep(0.2, 0.85, 1.0 - c);
+  body *= mix(1.0 - 0.55 * graze, 1.0 + uFluo.z * graze, uThemeDark);
   // Foyer : la lumiere entree en haut a gauche se concentre en bas a droite, contre le bord
   vec2 away = -normalize(L.xy);
   float side = dot(n.xy, away) / max(length(n.xy), 1e-3);
   float ring = smoothstep(0.06, 0.4, 1.0 - c) * (1.0 - smoothstep(0.55, 0.9, 1.0 - c));
-  body += uBodyColor * smoothstep(0.2, 0.9, side) * ring * 0.55 * (1.0 - exp(-H * 0.5));
+  body += mix(uBodyColor, uNeon * uFluo.x, uThemeDark) * smoothstep(0.2, 0.9, side) * ring * 0.55 * (1.0 - exp(-H * 0.5));
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
   float F = 0.02 + 0.98 * pow(1.0 - c, 5.0);
   vec3 col = body * (1.0 - F) + studio(r) * F * uGloss;
   vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
   col += vec3(1.6 * uGloss) * pow(max(dot(n, hv), 0.0), 700.0);
   return col;
+}
+
+// Lecture bicubique d'un niveau de mip (taille du niveau : celle de la base / 2^lod, arrondie)
+vec4 bicubicLod(sampler2D tex, vec2 size, vec2 uv, float lod) {
+  vec2 sz = max(floor(size / exp2(lod)), 1.0);
+  vec2 st = uv * sz - 0.5;
+  vec2 fxy = fract(st);
+  st -= fxy;
+  vec4 xc = cubicWeights(fxy.x);
+  vec4 yc = cubicWeights(fxy.y);
+  vec4 c = st.xxyy + vec2(-0.5, 1.5).xyxy;
+  vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 off = (c + vec4(xc.yw, yc.yw) / s) / sz.xxyy;
+  vec4 s0 = textureLod(tex, off.xz, lod);
+  vec4 s1 = textureLod(tex, off.yz, lod);
+  vec4 s2 = textureLod(tex, off.xw, lod);
+  vec4 s3 = textureLod(tex, off.yw, lod);
+  float sx = s.x / (s.x + s.y);
+  float sy = s.z / (s.z + s.w);
+  return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+}
+
+// Enregistrement (deux images entrelacees) flou sur deux niveaux de mip
+float glowRecord(sampler2D tex, vec2 size, vec2 uv, float lod, float k) {
+  vec2 v = 0.6 * bicubicLod(tex, size, uv, lod).rg + 0.4 * bicubicLod(tex, size, uv, lod + 1.0).rg;
+  return mix(v.x, v.y, k);
+}
+
+// Hors d'un rectangle (coin, taille) : la lueur lue a son bord s'eteint en r px
+float rectFade(vec2 p, vec4 rect, float r) {
+  vec2 d = max(abs(p - rect.xy - 0.5 * rect.zw) - 0.5 * rect.zw, 0.0);
+  float e = length(d) / r;
+  return exp(-e * e);
+}
+
+// Lueur du liquide fluorescent autour de lui (sombre) : film, flaque et gouttes flous
+float haloAt(vec2 p) {
+  float r = max(uHalo.y, 1.0);
+  float g = 0.0;
+  float ff = rectFade(p, uFilmRect, r);
+  if (ff > 0.01) {
+    vec2 uv = clamp((p - uFilmRect.xy) / uFilmRect.zw, 0.0, 1.0);
+    g += ff * (1.0 - exp(-4.0 * glowRecord(uFilmGlow, uFilmSize, uv, uGlowLod.x, uFilmMix)));
+  }
+  vec4 fr = vec4(uFloorRect.xy, uFloorRect.z, uFloorRect.w * uSquash);
+  float pf = rectFade(p, fr, r);
+  if (pf > 0.01) {
+    vec2 uv = clamp((p - fr.xy) / fr.zw, 0.0, 1.0);
+    g += uHalo.z * pf * (1.0 - exp(-4.0 * glowRecord(uFloorGlow, uFloorSize, uv, uGlowLod.y, uFloorMix)));
+  }
+  if (uGlowLod.z >= 0.0) {
+    vec2 uv = p / uDropsSize;
+    float d = 0.6 * bicubicLod(uDrops, uDropsSize, uv, uGlowLod.z).g + 0.4 * bicubicLod(uDrops, uDropsSize, uv, uGlowLod.z + 1.0).g;
+    g += 1.0 - exp(-2.5 * d);
+  }
+  return min(g, 1.5);
 }
 
 void main() {
@@ -310,7 +392,7 @@ void main() {
   float hds = texture2D(uDrops, (p - uShadowOffset * 2.2) / uDropsSize).r / max(uLu, 0.2);
   vec3 paper = toLinear(uPaper);
   vec4 o = vec4(0.0);
-  float sh = uShadow * (1.0 - exp(-0.8 * hs)) + 0.35 * uShadow * (1.0 - exp(-0.15 * hds));
+  float sh = (uShadow * (1.0 - exp(-0.8 * hs)) + 0.35 * uShadow * (1.0 - exp(-0.15 * hds))) * (1.0 - uThemeDark);
   if (sh > 0.002) {
     vec3 tint = paper * mix(vec3(1.0), exp(-uSigma * max(hs, 1.5) * 0.7), 0.9) * 0.82;
     o = vec4(toSrgb(tint), 1.0) * min(sh, 0.9);
@@ -350,7 +432,8 @@ void main() {
       mirror = mix(mirror, liquidBody(pm, hm, vec3(0.0, 0.0, 1.0), 1.0, aa), smoothstep(0.03, 0.15, hm));
       vec3 body = liquidBody(p, hp, vec3(0.0, 0.0, 1.0), 1.0 / max(uSquash, 0.1), aa);
       vec3 r = reflect(v, n);
-      col = mix(body, mirror, clamp(F * 2.2, 0.0, 0.85)) + vec3(2.0 * uGloss) * studioWindows(r) * F;
+      // (fluorescente, la flaque luit d'elle-meme : moins de miroir)
+      col = mix(body, mirror, clamp(F * 2.2, 0.0, mix(0.85, 0.5, uThemeDark))) + vec3(2.0 * uGloss) * studioWindows(r) * F;
       o = vec4(toSrgb(col), 1.0) * coverP + o * (1.0 - coverP);
     }
   }
@@ -368,11 +451,19 @@ void main() {
     o = vec4(toSrgb(col), 1.0) * coverD + o * (1.0 - coverD);
   }
 
-  // Brume de l'eclatement
+  // Halo du liquide fluorescent (sombre), ajoute a ce qui est dessous (alpha nul : addition) : lumiere
+  // de sa couleur sur le papier lineaire, moins sur le liquide lui-meme
+  if (uThemeDark > 0.0 && uHalo.x > 0.0) {
+    float hg = haloAt(p) * uHalo.x * uThemeDark * (1.0 - 0.5 * o.a);
+    if (hg > 0.0) o.rgb += toSrgb(paper + uNeon * hg) - toSrgb(paper);
+  }
+
+  // Brume de l'eclatement (sombre : teintee de sa lumiere, plus legere)
   if (uMist.w > 0.0) {
     float m = uMist.w * (1.0 - smoothstep(0.0, 1.0, length(p - uMist.xy) / uMist.z));
     m *= 0.55 + 0.45 * valueNoise(p * 0.018 + uClock * 0.6);
-    o = vec4(vec3(0.97), 1.0) * m + o * (1.0 - m);
+    m *= mix(1.0, uHalo.w, uThemeDark);
+    o = vec4(mix(vec3(0.97), toSrgb(uNeon), uThemeDark), 1.0) * m + o * (1.0 - m);
   }
   gl_FragColor = o * uOpacity;
 }`;
@@ -419,6 +510,9 @@ ${STUDIO_GLSL}
 uniform vec3 uWet;
 uniform float uWetK;
 uniform float uFade;
+// Mode sombre : piece eteinte, le verre reflete la lumiere du liquide fluorescent (uNeonS, sRGB)
+uniform vec3 uNeonS;
+uniform float uDark;
 varying vec3 vNormalView;
 varying vec3 vView;
 varying float vEdge;
@@ -448,11 +542,13 @@ void main() {
     // Tranche : verre vu dans son epaisseur, gris vert translucide, blanche face a la lumiere
     float lit = clamp(win * 1.3 + pow(nh, 30.0) * 1.1, 0.0, 1.0);
     float a = mix(0.18, 0.95, lit);
-    o = vec4(mix(vec3(0.44, 0.54, 0.52), vec3(1.0), lit), 1.0) * a;
+    vec3 dim = mix(vec3(0.44, 0.54, 0.52), uNeonS * 0.5, uDark);
+    vec3 bright = mix(vec3(1.0), mix(uNeonS, vec3(1.0), 0.45), uDark);
+    o = vec4(mix(dim, bright, lit), 1.0) * a;
   } else {
     // Face : presque rien de face, voile gris vert en biais, reflets du studio et eclat net
     float a = 0.02 + 0.1 * pow(1.0 - c, 2.0);
-    o = vec4(vec3(0.5, 0.58, 0.56), 1.0) * a;
+    o = vec4(mix(vec3(0.5, 0.58, 0.56), uNeonS * 0.45, uDark), 1.0) * a;
     float wet = uWetK * step(0.6, hash1(seed * 7.31)) * (0.4 + 0.6 * hash1(seed * 3.7));
     o = vec4(uWet, 1.0) * wet + o * (1.0 - wet);
     float spec = clamp(win * 1.6 * F + pow(nh, 900.0) * 8.0, 0.0, 1.0);
@@ -460,7 +556,8 @@ void main() {
     // prend la couleur du decor, il ne grise pas
     float flag = smoothstep(0.7, 0.9, abs(r.x)) * (1.0 - smoothstep(0.2, 0.6, r.y));
     float refl = clamp(F * 1.1, 0.0, 0.9);
-    o = vec4(vec3(mix(0.96, 0.25, flag) * env + 0.0), 1.0) * refl + o * (1.0 - refl);
+    vec3 room = mix(vec3(mix(0.96, 0.25, flag) * env), uNeonS * mix(0.6, 0.12, flag) * env, uDark);
+    o = vec4(room, 1.0) * refl + o * (1.0 - refl);
     o = vec4(1.0) * spec + o * (1.0 - spec);
   }
   gl_FragColor = o * vSmear * uFade;

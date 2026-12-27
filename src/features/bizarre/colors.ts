@@ -121,6 +121,32 @@ export function mixSpec(ids: readonly IngredientId[]): ColorSpec {
   };
 }
 
+const neonCache = new Map<string, string>();
+
+/**
+ * Teinte fluorescente d'un `#rrggbb` (liquide d'EURÊKA en mode sombre) : même teinte OKLCH, à la chroma
+ * la plus forte que le sRGB permette (sommet de la teinte), clarté au moins `lightness` ; un gris (eau
+ * claire) le reste, sans teinte inventée.
+ */
+export function neonOf(hex: string, lightness: number) {
+  const key = `${hex}:${lightness}`;
+  const cached = neonCache.get(key);
+  if (cached) return cached;
+  const source = toOklch(hex);
+  const h = source?.h ?? 0;
+  const chroma = 0.4 * Math.min(1, (source?.c ?? 0) / 0.06);
+  // Sommet : clarté où la teinte tient le plus de chroma dans le sRGB
+  let best = { l: 0.7, c: 0 };
+  for (let l = 0.3; l <= 0.98; l += 0.02) {
+    const c = toOklch(clampToSrgb({ mode: 'oklch', l, c: chroma, h }))?.c ?? 0;
+    if (c > best.c) best = { l, c };
+  }
+  const out = formatHex(toRgb(clampToSrgb({ mode: 'oklch', l: Math.max(best.l, lightness), c: best.c, h })) as Rgb);
+  if (neonCache.size > 64) neonCache.clear();
+  neonCache.set(key, out);
+  return out;
+}
+
 let frame = 0;
 
 function writeCss() {
