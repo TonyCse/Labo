@@ -1,10 +1,10 @@
 // Astre de l'interrupteur clair / sombre (canvas/Astre.tsx) : soleil et lune sur des spheres calculees
 // (silhouette nette a toute taille), textures des modeles fournis (astres.constants.ts). Positions, visibilites
 // et lumiere de la lune calculees sur le CPU (uSunPos, uMoon, uLight...) : vers la nuit, la lune tombe du haut
-// de l'ecran devant le soleil ; vers le jour, le soleil tombe du haut de l'ecran derriere la lune. Eclipse :
-// couronne doree, protuberances, anneau de diamant la ou le soleil depasse encore ; puis l'un des deux
-// s'efface (le soleil la nuit, la lune le jour). La lune est toujours devant le soleil. Sortie sRGB
-// premultipliee (pas de conversion : comme les autres calques, les melanges se font sur les valeurs sRGB).
+// de l'ecran devant le soleil (eclipse : couronne doree, protuberances, anneau de diamant la ou le soleil
+// depasse encore), puis le soleil s'eteint ; vers le jour, le soleil tombe du haut de l'ecran devant la lune
+// (uFront), qui s'efface derriere lui. Sortie sRGB premultipliee (pas de conversion : comme les autres
+// calques, les melanges se font sur les valeurs sRGB).
 // ASCII uniquement.
 
 export const ASTRE_FS = /* glsl */ `
@@ -21,6 +21,8 @@ uniform float uEarth;
 uniform float uGlow;
 uniform float uEcl;
 uniform float uBead;
+uniform float uFront;
+uniform float uMoonR;
 uniform float uTime;
 uniform vec2 uSpin;
 uniform float uHover;
@@ -176,7 +178,8 @@ void main() {
   float win = 1.0 - smoothstep(0.8, 1.0, length(q) / halfS);
 
   float sR = S * 0.27;
-  float mR = sR * 1.035;
+  // Lune un peu plus grande que le soleil (totalite) ; vers le jour, retrecie derriere lui (uMoonR)
+  float mR = sR * uMoonR;
   vec2 sc = uSunPos;
   vec2 mc = uMoon;
   vec2 dm = sc - mc;
@@ -191,7 +194,8 @@ void main() {
   vec4 moon = vec4(0.0);
   float rm = length(q - mc) / mR;
   if (uMoonVis > 0.0 && (rm < 1.1 || uGlow * win > 0.0)) moon = moonBody(q - mc, mR, uLight, uGlow * win, uMoonVis, uEarth);
-  vec4 o = over(moon, sun);
+  // Vers la nuit, la lune devant ; vers le jour, le soleil devant (uFront)
+  vec4 o = mix(over(moon, sun), over(sun, moon), uFront);
 
   // Anneau de diamant : le dernier eclat du soleil, la ou il depasse encore de la lune (au bord du soleil le
   // plus loin d'elle : avant la totalite, et quand l'astre qui tombe s'enfonce un peu)

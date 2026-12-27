@@ -9,7 +9,8 @@ export interface NavLink {
   target: NavTarget;
   href: string;
   label: string;
-  /** Pastille de l'accent devant le mot (WORK, comme la maquette). */
+  /** Pastille de l'accent devant le mot dans la nav du bureau (WORK, comme la maquette ; le menu du téléphone
+   * la pose devant la partie en cours). */
   dot?: boolean;
 }
 
@@ -89,7 +90,8 @@ function useMenuWarmup(panel: RefObject<HTMLElement | null>) {
  * Menu du téléphone (2026-12-27, demandé : « un menu burger en mobile pour work agence contact ») : bouton à deux
  * traits et pastille de l'accent qui se croisent en X ; panneau de Liquid Glass (le verre de la pastille du
  * curseur, en CSS) qui se déplie depuis le bouton comme une goutte (étiré en largeur d'abord, puis en hauteur,
- * rebond), mots qui montent un à un. Un lien : défilement doux jusqu'à sa partie (`onGo`, comme la nav), le menu
+ * rebond), mots qui montent un à un ; la pastille de l'accent devant la partie où l'on est (WORK, AGENCE, CONTACT :
+ * `writeSection` de `scroll.ts`). Un lien : défilement doux jusqu'à sa partie (`onGo`, comme la nav), le menu
  * se referme. Échap, appui hors du panneau, passage au bureau : refermé (Échap : le focus revient au bouton).
  * Gel, mouvement réduit : sans animation. Chauffé, invisible, après l'arrivée (`useMenuWarmup`).
  */
@@ -154,6 +156,7 @@ export function Menu({ links, onGo }: { links: NavLink[]; onGo: (event: MouseEve
                 <a
                   className="bz-menu__link"
                   href={link.href}
+                  data-target={link.target}
                   aria-label={link.label}
                   onClick={(event) => {
                     onGo(event, link.target);
@@ -164,7 +167,8 @@ export function Menu({ links, onGo }: { links: NavLink[]; onGo: (event: MouseEve
                     {String(i + 1).padStart(3, '0')}
                   </span>
                   <span className="bz-menu__label">
-                    {link.dot && <span className="bz-menu__dot" aria-hidden="true" />}
+                    {/* Partie en cours (`html[data-bz-section]`, écrite par `scroll.ts`) */}
+                    <span className="bz-menu__dot" aria-hidden="true" />
                     {link.label}
                   </span>
                   <svg className="bz-menu__arrow" viewBox="0 0 36 22" aria-hidden="true">

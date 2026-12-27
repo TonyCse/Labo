@@ -258,8 +258,8 @@ html[data-bz-ready] .bz-canvas {
    posé par canvas/Astre) : sinon rien ne paraît avant l'astre du canvas, qui tombe à sa place une fois prêt
    (2026-12-27, demandé). Le même astre en dégradés, qui tombe aussi à son apparition (d'au-dessus de l'écran :
    `--bz-drop`) ; à la bascule (`data-switched` : pas au chargement), vers la nuit, la lune tombe du haut de
-   l'écran devant le soleil, dont la lueur dorée fait la couronne, puis s'éclaire ; vers le jour, la lune
-   s'assombrit, le soleil tombe derrière elle, puis elle glisse vers le bas en s'effaçant */
+   l'écran devant le soleil, dont la lueur dorée fait la couronne, puis s'éclaire ; vers le jour, le soleil
+   tombe du haut de l'écran devant la lune, qui s'efface derrière lui, sur place */
 .bz-astre__css {
   --bz-drop: calc(var(--bz-astre) * 1.6);
   position: absolute;
@@ -345,14 +345,14 @@ html[data-bz-theme="dark"] .bz-astre[data-switched] .bz-astre__sun {
   animation: bz-sun-out 1.9s both;
 }
 
-/* Vers le jour : la lune s'assombrit, le soleil tombe derrière elle (sa lueur fait la couronne), puis elle
-   glisse vers le bas en s'effaçant */
+/* Vers le jour : le soleil tombe (accéléré) devant la lune, rebondit, puis elle s'efface derrière lui */
 html[data-bz-theme="light"] .bz-astre[data-switched] .bz-astre__moon {
-  animation: bz-moon-out 1.8s both;
+  animation: bz-moon-out 1.4s both;
 }
 
 html[data-bz-theme="light"] .bz-astre[data-switched] .bz-astre__sun {
-  animation: bz-sun-in 1.8s both;
+  z-index: 1;
+  animation: bz-sun-in 1.4s both;
 }
 
 @keyframes bz-moon-in {
@@ -387,34 +387,40 @@ html[data-bz-theme="light"] .bz-astre[data-switched] .bz-astre__sun {
   }
 }
 
+/* (rétrécie une fois couverte : plus grande que le soleil, elle en dépassait au rebond) */
 @keyframes bz-moon-out {
-  0% {
+  0%,
+  38% {
     opacity: 1;
-    filter: none;
     transform: none;
   }
-  18%,
-  50% {
+  48%,
+  55% {
     opacity: 1;
-    filter: brightness(0.12);
-    transform: none;
-    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+    transform: scale(0.93);
   }
   85%,
   100% {
     opacity: 0;
-    filter: brightness(0.12);
-    transform: translateY(110%);
+    transform: scale(0.93);
   }
 }
 
 @keyframes bz-sun-in {
   0%,
-  16% {
+  4% {
     transform: translateY(calc(-1 * var(--bz-drop) - 100%));
     animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
   }
-  40%,
+  42% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1);
+  }
+  54% {
+    transform: translateY(-8%);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  66%,
   100% {
     transform: none;
   }
@@ -1933,11 +1939,28 @@ html[data-bz-ready]:not([data-bz-nogl]) .bz-pill:focus-visible {
 }
 
 .bz-menu__dot {
-  width: 14px;
+  flex: none;
+  width: 0;
   height: 14px;
-  margin-right: 8px;
+  margin-right: 0;
   border-radius: 50%;
   background: var(--bz-accent);
+  transform: scale(0);
+  transition:
+    width 0.45s cubic-bezier(0.3, 0.7, 0.2, 1),
+    margin-right 0.45s cubic-bezier(0.3, 0.7, 0.2, 1),
+    transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Pastille devant la partie où l'on est (`html[data-bz-section]`, écrite par scroll.ts ; avant : WORK) : elle
+   pousse le mot et se gonfle avec un petit rebond */
+html:not([data-bz-section]) .bz-menu__link[data-target="work"] .bz-menu__dot,
+html[data-bz-section="work"] .bz-menu__link[data-target="work"] .bz-menu__dot,
+html[data-bz-section="agence"] .bz-menu__link[data-target="agence"] .bz-menu__dot,
+html[data-bz-section="contact"] .bz-menu__link[data-target="contact"] .bz-menu__dot {
+  width: 14px;
+  margin-right: 8px;
+  transform: none;
 }
 
 .bz-menu__arrow {

@@ -18,8 +18,7 @@ import { GLASS_VS } from './glassShader';
 // fois la scène prête et les textures chargées, il tombe d'au-dessus de l'écran à sa place (`stepArrive`). La
 // bascule avance en temps réel vers le thème choisi (`themeRuntime.path` et `t`) : vers la nuit, la lune tombe
 // du haut de l'écran devant le soleil, éclipse, le soleil s'éteint et la lune s'éclaire (`moonSky`) ; vers le
-// jour, le soleil tombe du haut de l'écran derrière la lune, éclipse, la lune s'efface et le soleil se rallume
-// (`sunSky`). Gel, mouvement réduit : d'emblée. Dessiné par-dessus toute la scène (l'en-tête reste au-dessus
+// jour, le soleil tombe du haut de l'écran devant la lune, qui s'efface derrière lui (`sunSky`). Gel, mouvement réduit : d'emblée. Dessiné par-dessus toute la scène (l'en-tête reste au-dessus
 // du canvas d'un bout à l'autre de la page).
 
 interface Spring {
@@ -151,6 +150,9 @@ interface Sky {
   /** Part de la couronne (× la part du soleil couverte, calculée par le shader) et de l'anneau de diamant. */
   ecl: number;
   bead: number;
+  /** Soleil devant la lune (vers le jour), sinon la lune devant lui ; rayon de la lune (× celui du soleil). */
+  front: number;
+  moonR: number;
 }
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -158,6 +160,8 @@ const clamp01 = (x: number) => THREE.MathUtils.clamp(x, 0, 1);
 /** Phases de la nuit : lumière d'en haut à gauche, presque pleine au bout (`NIGHT_PHASE`, rad depuis l'œil). */
 const NIGHT_DIR = new THREE.Vector2(-0.78, 0.62).normalize();
 const NIGHT_PHASE = 0.55;
+/** Rayon de la lune (× celui du soleil) : un peu plus grande, pour la totalité. */
+const MOON_R = 1.035;
 
 function phaseLight(out: THREE.Vector3, dir: THREE.Vector2, phase: number) {
   return out.set(dir.x * Math.sin(phase), dir.y * Math.sin(phase), Math.cos(phase));
@@ -192,19 +196,18 @@ function moonSky(sky: Sky, k: number, drop: number, size: number, scale: number,
   else phaseLight(sky.light, NIGHT_DIR, THREE.MathUtils.lerp(3.08, NIGHT_PHASE, smooth(n, 0.24, 1)));
   sky.earth = THREE.MathUtils.lerp(0.05, 0.012, coverage(moonY / scale, sR) * (1 - smooth(n, 0.35, 0.6)));
   sky.bead = sky.sunVis;
+  sky.front = 0;
+  sky.moonR = MOON_R;
 }
 
-const backDir = new THREE.Vector2();
-/** Vers le jour : la lune glisse de tant de rayons vers le bas en s'en allant (le soleil est dégagé à ~2). */
-const MOON_EXIT = 2.2;
+const lightDir = new THREE.Vector2();
 const UP = new THREE.Vector2(0, 1);
-const DOWN = new THREE.Vector2(0, -1);
 
 /**
- * Vers le jour (`k` 0 → 1) : la lune décroît pendant `sunLead` s et la chute (lumière tournée vers le haut,
- * d'où il arrive), le soleil tombe du haut de l'écran derrière elle ; posé, couronne ; puis le jour (`day`
- * s) : la lune glisse vers le bas en s'effaçant (fin d'une éclipse : le soleil reparaît par le haut, dernier
- * éclat), la couronne s'éteint.
+ * Vers le jour (`k` 0 → 1 ; 2026-12-27, demandé : « que le soleil tombe devant la lune, pas l'inverse », sans
+ * voir la lune partir en bas) : après `sunLead` s, le soleil tombe du haut de l'écran devant la lune, qui
+ * s'éclaire par le haut à mesure qu'il approche (il est devant elle : presque pleine sous lui) ; posé, il la
+ * cache, et elle s'efface derrière lui, sur place, pendant `day` s (sa lueur de la nuit s'éteint avant).
  */
 function sunSky(sky: Sky, k: number, drop: number, size: number, scale: number, t: Tuning) {
   const sR = size * 0.27;
@@ -212,25 +215,27 @@ function sunSky(sky: Sky, k: number, drop: number, size: number, scale: number, 
   const day = Math.max(t.day, 0.05);
   const { fall } = dropHeight(1e9, drop, sR, t);
   sky.total = lead + fall + day;
-  const s = k * sky.total;
-  const sunY = dropHeight(s - lead, drop, sR, t).height;
-  const d = clamp01((s - lead - fall) / day);
-  const wane = smooth(s / Math.max(lead + fall, 1e-3), 0, 1);
-  // Lune qui s'en va : glisse de `MOON_EXIT` rayons vers le bas (lente au départ et à l'arrivée), effacée
-  const moonY = -MOON_EXIT * sR * 1.035 * scale * smooth(d, 0.2, 0.78);
+  const s = k * sky.total - lead;
+  const sunY = dropHeight(s, drop, sR, t).height;
+  const d = clamp01((s - fall) / day);
+  const near = smooth(s / Math.max(fall, 1e-3), 0, 1);
   sky.sunY = sunY;
-  sky.moonY = moonY;
-  sky.sunVis = s > lead ? 1 : 0;
-  sky.moonVis = 1 - smooth(d, 0.36, 0.72);
-  sky.ecl = 1 - smooth(d, 0.3, 0.75);
-  sky.glow = 1 - wane;
-  // Lumière : des phases de la nuit vers le soleil, derrière elle (angle depuis l'œil et direction à l'écran)
-  const gap = (sunY - moonY) / scale / sR;
-  const lz = -2.5 / Math.hypot(gap, 2.5);
-  backDir.set(NIGHT_DIR.x, NIGHT_DIR.y).lerp(gap >= 0 ? UP : DOWN, wane).normalize();
-  phaseLight(sky.light, backDir, THREE.MathUtils.lerp(NIGHT_PHASE, Math.acos(lz), wane));
-  sky.earth = THREE.MathUtils.lerp(0.05, 0.012, coverage((sunY - moonY) / scale, sR));
-  sky.bead = sky.sunVis;
+  sky.moonY = 0;
+  sky.sunVis = s > 0 ? 1 : 0;
+  sky.moonVis = 1 - smooth(d, 0.2, 0.5);
+  sky.ecl = 0;
+  sky.bead = 0;
+  sky.front = 1;
+  // Plus grande que lui, elle en dépasserait d'un liseré (au rebond, en s'effaçant) : rétrécie derrière lui dès
+  // qu'il la couvre
+  const hidden = Math.max(smooth(coverage(sunY / scale, sR), 0.55, 1), smooth(d, 0, 0.25));
+  sky.moonR = THREE.MathUtils.lerp(MOON_R, 0.94, hidden);
+  sky.glow = 1 - smooth(near, 0, 0.8);
+  // Lumière : des phases de la nuit vers le soleil, au-dessus d'elle et devant (angle depuis l'œil)
+  const lz = 2.5 / Math.hypot(Math.max(sunY, 0) / scale / sR, 2.5);
+  lightDir.set(NIGHT_DIR.x, NIGHT_DIR.y).lerp(UP, near).normalize();
+  phaseLight(sky.light, lightDir, THREE.MathUtils.lerp(NIGHT_PHASE, Math.acos(lz), near));
+  sky.earth = 0.05 * (1 - near);
 }
 
 function loadMap(url: string, repeat: boolean, onLoad: (texture: THREE.Texture) => void) {
@@ -291,6 +296,8 @@ export function Astre() {
           uGlow: { value: 0 },
           uEcl: { value: 0 },
           uBead: { value: 0 },
+          uFront: { value: 0 },
+          uMoonR: { value: 1.035 },
           uTime: { value: 0 },
           uSpin: { value: new THREE.Vector2(0.4, 1.9) },
           uHover: { value: 0 },
@@ -323,7 +330,7 @@ export function Astre() {
     press: { x: 0, v: 0 } as Spring,
     arrive: { phase: 'idle', age: 0, y: 0, v: 0, g: 1, e: 0.25, contact: -1, v0: 0 } as Arrive,
     warm: 0,
-    sky: { total: 1, sunY: 0, moonY: 0, sunVis: 1, moonVis: 0, light: new THREE.Vector3(0, 0, 1), earth: 0.05, glow: 0, ecl: 0, bead: 0 } as Sky,
+    sky: { total: 1, sunY: 0, moonY: 0, sunVis: 1, moonVis: 0, light: new THREE.Vector3(0, 0, 1), earth: 0.05, glow: 0, ecl: 0, bead: 0, front: 0, moonR: 1.035 } as Sky,
   });
 
   useEffect(() => {
@@ -446,6 +453,8 @@ export function Astre() {
     u.uGlow.value = view.glow;
     u.uEcl.value = view.ecl;
     u.uBead.value = view.bead;
+    u.uFront.value = view.front;
+    u.uMoonR.value = view.moonR;
     u.uPixel.value = 1 / dpr;
     u.uScale.value = scale;
     u.uHover.value = r.hover.x;

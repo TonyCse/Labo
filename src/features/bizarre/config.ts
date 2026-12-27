@@ -351,20 +351,20 @@ export const BZ_TUNING = {
     arriveBounce: 0.25,
     arriveHop: 0.4,
     /**
-     * Bascule (2026-12-27, demandé : la lune tombe du haut de l'écran devant le soleil, puis le soleil sur elle
-     * au retour, éclipse aussi). Vers la nuit : `moonLead` s, la lune tombe d'au-dessus de l'écran, puis `night`
-     * s jusqu'à la nuit (couronne, soleil éteint, phases de la lune). Vers le jour : la lune décroît `sunLead` s
-     * (et pendant la chute), le soleil tombe derrière elle, puis `day` s jusqu'au jour (couronne, la lune
-     * s'efface, le soleil se rallume). Chute : `dropGravity` px / s², posé en s'enfonçant au plus de `dropGive`
+     * Bascule (2026-12-27, demandé : la lune tombe du haut de l'écran devant le soleil, puis au retour le soleil
+     * devant elle). Vers la nuit : `moonLead` s, la lune tombe d'au-dessus de l'écran, puis `night`
+     * s jusqu'à la nuit (couronne, soleil éteint, phases de la lune). Vers le jour : après `sunLead` s, le soleil
+     * tombe devant la lune (elle s'éclaire par le haut à son approche), puis `day` s : elle s'efface derrière lui,
+     * sur place. Chute : `dropGravity` px / s², posé en s'enfonçant au plus de `dropGive`
      * de son rayon (amortissement critique, pulsation au moins `dropCatch` rad/s). Un clic en route : à rebours.
      */
     moonLead: 0.06,
-    sunLead: 0.28,
+    sunLead: 0.06,
     dropGravity: 2600,
     dropGive: 0.2,
     dropCatch: 20,
     night: 1.5,
-    day: 1.3,
+    day: 0.8,
     /** Rotation du soleil (× celle du modèle : cœur et coquille, `ASTRES.sun`). */
     spin: 0.35,
     /** Part de la coquille du soleil (bouillonnement), cœur chauffé à blanc. */
