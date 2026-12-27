@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBizarre } from '../store';
 import { themeRuntime, toggleTheme } from '../theme';
 
 /**
  * Interrupteur clair / sombre (variante A de la maquette, « Éclipse », choisie le 2026-12-26) : un seul astre à
- * droite de CONTACT (téléphone : flottant en bas à droite). Bouton à bascule (`aria-pressed` : mode sombre) ;
- * l'astre est dessiné dans le canvas sous lui (`canvas/Astre.tsx`) et n'y paraît qu'une fois prêt, en tombant à
- * sa place ; repli CSS seulement sans WebGL (ou textures introuvables). Clic, Entrée, Espace : bascule
- * (`theme.ts`).
+ * droite de CONTACT (téléphone : en haut à droite, à droite du menu). Bouton à bascule (`aria-pressed` : mode
+ * sombre) ; l'astre est dessiné dans le canvas sous lui (`canvas/Astre.tsx`) et n'y paraît qu'une fois prêt, en
+ * tombant à sa place ; repli CSS seulement sans WebGL (ou textures introuvables ; `data-switched` : il ne joue
+ * la bascule qu'après un premier clic, pas au chargement). Clic, Entrée, Espace : bascule (`theme.ts`).
  */
 export function ThemeToggle() {
   const button = useRef<HTMLButtonElement>(null);
   const dark = useBizarre((s) => s.theme === 'dark');
+  const [switched, setSwitched] = useState(false);
 
   useEffect(() => {
     const element = button.current;
@@ -61,8 +62,19 @@ export function ThemeToggle() {
   }, []);
 
   return (
-    <button ref={button} type="button" className="bz-astre" aria-label="Mode sombre" aria-pressed={dark} onClick={toggleTheme}>
-      {/* Repli CSS (sans WebGL) : soleil, ou lune tombée devant lui */}
+    <button
+      ref={button}
+      type="button"
+      className="bz-astre"
+      aria-label="Mode sombre"
+      aria-pressed={dark}
+      data-switched={switched || undefined}
+      onClick={() => {
+        setSwitched(true);
+        toggleTheme();
+      }}
+    >
+      {/* Repli CSS (sans WebGL) : soleil, ou lune devant lui */}
       <span className="bz-astre__css" aria-hidden="true">
         <span className="bz-astre__sun" />
         <span className="bz-astre__moon" />

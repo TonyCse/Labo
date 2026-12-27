@@ -46,13 +46,6 @@ export const PAGE_BG = '#FEFEFE';
 export const THEME_KEY = 'bz-theme';
 
 /**
- * Interrupteur flottant (écrans de 40rem de large au plus : l'en-tête n'a plus de place) : côté du bouton,
- * écart aux bords droit et bas de la hauteur vue (px ; `bizarre.css` les reprend). Les pastilles de la formule
- * s'en écartent (`pillLayout`).
- */
-export const ASTRE_FLOAT = { maxWidth: 640, size: 56, right: 16, bottom: 24 } as const;
-
-/**
  * Curseur pendant qu'on tient une pastille de la formule : main fermée (demandé le 2026-12-25) ; faux :
  * les verbes animés « Glisser » puis « Verser » au-dessus de la fiole (code gardé, `bizarre.css`).
  */
@@ -349,7 +342,7 @@ export const BZ_TUNING = {
      * ne paraît qu'une fois dessiné, en tombant à sa place) : `arriveDelay` s après `ready` (fondu du canvas), il
      * tombe d'au-dessus de l'écran (`arriveGravity` px / s², moindre si la chute durait moins de `arriveTime` s :
      * l'en-tête est tout près du haut) sur un appui mou (pulsation `arriveFloor` rad/s, restitution
-     * `arriveBounce`, moindre si le rebond dépassait `arriveHop` de sa taille : téléphone, longue chute).
+     * `arriveBounce`, moindre si le rebond dépassait `arriveHop` de sa taille).
      */
     arriveDelay: 0.5,
     arriveGravity: 1500,
@@ -358,16 +351,20 @@ export const BZ_TUNING = {
     arriveBounce: 0.25,
     arriveHop: 0.4,
     /**
-     * Bascule (2026-12-27, demandé : la lune tombe du haut de l'écran devant le soleil) : `moonLead` s, puis la
-     * lune tombe d'au-dessus de l'écran (`moonGravity` px / s²), se pose devant le soleil en s'enfonçant au plus
-     * de `moonGive` de son rayon (amortissement critique, pulsation au moins `moonCatch` rad/s) ; puis `night` s
-     * jusqu'à la nuit (couronne, soleil éteint, phases de la lune). Le retour à rebours.
+     * Bascule (2026-12-27, demandé : la lune tombe du haut de l'écran devant le soleil, puis le soleil sur elle
+     * au retour, éclipse aussi). Vers la nuit : `moonLead` s, la lune tombe d'au-dessus de l'écran, puis `night`
+     * s jusqu'à la nuit (couronne, soleil éteint, phases de la lune). Vers le jour : la lune décroît `sunLead` s
+     * (et pendant la chute), le soleil tombe derrière elle, puis `day` s jusqu'au jour (couronne, la lune
+     * s'efface, le soleil se rallume). Chute : `dropGravity` px / s², posé en s'enfonçant au plus de `dropGive`
+     * de son rayon (amortissement critique, pulsation au moins `dropCatch` rad/s). Un clic en route : à rebours.
      */
     moonLead: 0.06,
-    moonGravity: 2600,
-    moonGive: 0.2,
-    moonCatch: 20,
+    sunLead: 0.28,
+    dropGravity: 2600,
+    dropGive: 0.2,
+    dropCatch: 20,
     night: 1.5,
+    day: 1.3,
     /** Rotation du soleil (× celle du modèle : cœur et coquille, `ASTRES.sun`). */
     spin: 0.35,
     /** Part de la coquille du soleil (bouillonnement), cœur chauffé à blanc. */

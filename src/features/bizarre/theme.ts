@@ -5,7 +5,8 @@ import { useBizarre } from './store';
 // dessiné par `canvas/Astre.tsx`) bascule `useBizarre.theme`, `html[data-bz-theme]` et le choix gardé
 // (`localStorage`). Posé avant le premier rendu par le script d'amorçage (`?theme=dark|light`, sinon le
 // choix gardé, sinon clair). La page n'en tient pas encore compte (2026-12-26, demandé : l'interrupteur
-// seul, la page entière plus tard) : seul l'astre change (soleil, la lune tombe devant lui, éclipse, lune).
+// seul, la page entière plus tard) : seul l'astre change (vers la nuit, la lune tombe devant le soleil ; vers
+// le jour, le soleil tombe derrière la lune ; éclipse à chaque fois).
 
 export type Theme = 'light' | 'dark';
 
@@ -16,19 +17,16 @@ export const themeRuntime = {
   pressed: false,
   focusVisible: false,
   /**
-   * Avancée de la bascule (écrite par le canvas) : 0 le jour (soleil), 1 la nuit (lune éclairée) ; durée selon
-   * la chute de la lune (du haut de l'écran jusqu'au soleil). Hook de dev
-   * `window.__bizarreTheme` : `hold` ≥ 0 impose `t` (captures image par image).
+   * Bascule (écrite par le canvas) : trajet en cours, `moon` (du jour à la nuit : la lune tombe devant le
+   * soleil) ou `sun` (de la nuit au jour : le soleil tombe derrière la lune), et son avancée `t` (0 → 1 ; au
+   * bout, l'autre trajet prend le relais à 0 : posé le jour = `moon` à 0, la nuit = `sun` à 0). Hook de dev
+   * `window.__bizarreTheme` : `hold` ≥ 0 impose `t` sur `path` (captures image par image).
    */
+  path: 'moon' as 'moon' | 'sun',
   t: 0,
   hold: -1,
   /** Page sombre sous l'astre (0 tant que la page n'applique pas le thème) : éblouissement dosé pour le noir. */
   page: 0,
-  /**
-   * Bouton flottant écarté (téléphone : il serait sur la carte du formulaire de contact ; écrit par `scroll.ts`,
-   * avec `html[data-bz-astre-away]`).
-   */
-  away: false,
 };
 
 /** Thème posé par le script d'amorçage (avant l'hydratation). */

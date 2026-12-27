@@ -16,10 +16,11 @@ import { GLASS_VS } from './glassShader';
 // redimensionnement), soleil et lune du shader `astreShader.ts` (textures des modèles fournis). Rien ne paraît
 // avant lui (pas de repli CSS, sauf sans WebGL ou textures introuvables : `html[data-bz-astre-fail]`) : une
 // fois la scène prête et les textures chargées, il tombe d'au-dessus de l'écran à sa place (`stepArrive`). La
-// bascule avance en temps réel vers le thème choisi (`themeRuntime.t`, 0 jour → 1 nuit) : la lune tombe du
-// haut de l'écran devant le soleil (`moonPath`), puis la nuit (`astre.night` s) ; gel, mouvement réduit :
-// d'emblée. Dessiné par-dessus toute la scène (l'en-tête reste au-dessus du canvas d'un bout à l'autre de la
-// page).
+// bascule avance en temps réel vers le thème choisi (`themeRuntime.path` et `t`) : vers la nuit, la lune tombe
+// du haut de l'écran devant le soleil, éclipse, le soleil s'éteint et la lune s'éclaire (`moonSky`) ; vers le
+// jour, le soleil tombe du haut de l'écran derrière la lune, éclipse, la lune s'efface et le soleil se rallume
+// (`sunSky`). Gel, mouvement réduit : d'emblée. Dessiné par-dessus toute la scène (l'en-tête reste au-dessus
+// du canvas d'un bout à l'autre de la page).
 
 interface Spring {
   x: number;
@@ -114,33 +115,123 @@ function stepArrive(a: Arrive, dt: number, go: boolean, skip: boolean, top: numb
 }
 
 /**
- * Chute de la lune (px ; fonction de l'avancée de la bascule : le retour la rejoue à rebours). `drop` : hauteur
- * d'où elle part (cachée au-dessus de l'écran), `radius` : son rayon. Après `moonLead` s, chute libre
- * (`moonGravity`, accrue si la chute dépassait ~1 s) ; posée devant le soleil, elle s'enfonce d'au plus
- * `moonGive` de son rayon et revient (amortissement critique : vitesse continue). Rend la durée totale de la
- * bascule, la hauteur de la lune au-dessus du soleil et l'avancée de la nuit (0 → 1, `night` s après la pose).
+ * Chute d'un astre (la lune vers la nuit, le soleil vers le jour) : hauteur au-dessus de sa place (px), `s` s
+ * après qu'il est lâché de `drop` px plus haut (caché au-dessus de l'écran ; avant : `drop`). Chute libre
+ * (`dropGravity`, accrue si la chute dépassait ~1 s) ; posé, il s'enfonce d'au plus `dropGive` de son rayon et
+ * revient (amortissement critique : vitesse continue). `fall` : durée de la chute.
  */
-function moonPath(k: number, drop: number, radius: number, t: Tuning) {
-  const lead = Math.max(t.moonLead, 0);
-  const g = Math.max(t.moonGravity, 2 * drop / 1.1 ** 2, 1);
+function dropHeight(s: number, drop: number, radius: number, t: Tuning) {
+  const g = Math.max(t.dropGravity, (2 * drop) / 1.1 ** 2, 1);
   const fall = Math.sqrt((2 * drop) / g);
-  const night = Math.max(t.night, 0.05);
-  const total = lead + fall + night;
-  const s = k * total - lead;
   let height: number;
   if (s <= 0) height = drop;
   else if (s < fall) height = drop - 0.5 * g * s * s;
   else {
     const tau = s - fall;
     const v = g * fall;
-    const omega = Math.max(t.moonCatch, v / (Math.E * Math.max(t.moonGive * radius, 0.5)));
+    const omega = Math.max(t.dropCatch, v / (Math.E * Math.max(t.dropGive * radius, 0.5)));
     height = -v * tau * Math.exp(-omega * tau);
   }
-  return { total, height, night: THREE.MathUtils.clamp((s - fall) / night, 0, 1) };
+  return { fall, height };
 }
 
-/** Bouton flottant (téléphone : en bas à droite, `bizarre.css`) : écarté pendant la carte du formulaire. */
-const FLOATING = '(max-width: 40rem)';
+/** Ciel de l'astre (uniforms du shader, px rapportés à l'échelle du survol). */
+interface Sky {
+  /** Durée de la bascule en cours (s). */
+  total: number;
+  /** Hauteur du soleil et de la lune au-dessus de la place de l'astre (px d'écran). */
+  sunY: number;
+  moonY: number;
+  sunVis: number;
+  moonVis: number;
+  /** Lumière de la lune (vers le soleil ou les phases de la nuit), lumière cendrée, halo de la nuit. */
+  light: THREE.Vector3;
+  earth: number;
+  glow: number;
+  /** Part de la couronne (× la part du soleil couverte, calculée par le shader) et de l'anneau de diamant. */
+  ecl: number;
+  bead: number;
+}
+
+const smooth = THREE.MathUtils.smoothstep;
+const clamp01 = (x: number) => THREE.MathUtils.clamp(x, 0, 1);
+/** Phases de la nuit : lumière d'en haut à gauche, presque pleine au bout (`NIGHT_PHASE`, rad depuis l'œil). */
+const NIGHT_DIR = new THREE.Vector2(-0.78, 0.62).normalize();
+const NIGHT_PHASE = 0.55;
+
+function phaseLight(out: THREE.Vector3, dir: THREE.Vector2, phase: number) {
+  return out.set(dir.x * Math.sin(phase), dir.y * Math.sin(phase), Math.cos(phase));
+}
+
+/** Part du soleil couverte par la lune (comme le shader) : centres à `gap` px (rapportés à l'échelle). */
+function coverage(gap: number, sR: number) {
+  return 1 - smooth(Math.abs(gap), 0.03 * sR, 0.6 * sR);
+}
+
+/**
+ * Vers la nuit (`k` 0 → 1 ; le retour le rejoue à rebours) : après `moonLead` s, la lune tombe du haut de
+ * l'écran devant le soleil, éclairée par lui (il est derrière elle : croissant tourné vers lui, noire devant
+ * lui) ; posée, couronne ; puis la nuit (`night` s) : couronne et soleil éteints, la lune s'éclaire par phases.
+ */
+function moonSky(sky: Sky, k: number, drop: number, size: number, scale: number, t: Tuning) {
+  const sR = size * 0.27;
+  const lead = Math.max(t.moonLead, 0);
+  const night = Math.max(t.night, 0.05);
+  const { fall } = dropHeight(1e9, drop, sR * 1.035, t);
+  sky.total = lead + fall + night;
+  const s = k * sky.total - lead;
+  const moonY = dropHeight(s, drop, sR * 1.035, t).height;
+  const n = clamp01((s - fall) / night);
+  sky.sunY = 0;
+  sky.moonY = moonY;
+  sky.sunVis = 1 - smooth(n, 0.2, 0.65);
+  sky.moonVis = k > 0 ? 1 : 0;
+  sky.ecl = 1 - smooth(n, 0.35, 0.83);
+  sky.glow = smooth(n, 0.35, 1);
+  if (n < 0.24) sky.light.set(0, -moonY / scale / sR, -2.5).normalize();
+  else phaseLight(sky.light, NIGHT_DIR, THREE.MathUtils.lerp(3.08, NIGHT_PHASE, smooth(n, 0.24, 1)));
+  sky.earth = THREE.MathUtils.lerp(0.05, 0.012, coverage(moonY / scale, sR) * (1 - smooth(n, 0.35, 0.6)));
+  sky.bead = sky.sunVis;
+}
+
+const backDir = new THREE.Vector2();
+/** Vers le jour : la lune glisse de tant de rayons vers le bas en s'en allant (le soleil est dégagé à ~2). */
+const MOON_EXIT = 2.2;
+const UP = new THREE.Vector2(0, 1);
+const DOWN = new THREE.Vector2(0, -1);
+
+/**
+ * Vers le jour (`k` 0 → 1) : la lune décroît pendant `sunLead` s et la chute (lumière tournée vers le haut,
+ * d'où il arrive), le soleil tombe du haut de l'écran derrière elle ; posé, couronne ; puis le jour (`day`
+ * s) : la lune glisse vers le bas en s'effaçant (fin d'une éclipse : le soleil reparaît par le haut, dernier
+ * éclat), la couronne s'éteint.
+ */
+function sunSky(sky: Sky, k: number, drop: number, size: number, scale: number, t: Tuning) {
+  const sR = size * 0.27;
+  const lead = Math.max(t.sunLead, 0);
+  const day = Math.max(t.day, 0.05);
+  const { fall } = dropHeight(1e9, drop, sR, t);
+  sky.total = lead + fall + day;
+  const s = k * sky.total;
+  const sunY = dropHeight(s - lead, drop, sR, t).height;
+  const d = clamp01((s - lead - fall) / day);
+  const wane = smooth(s / Math.max(lead + fall, 1e-3), 0, 1);
+  // Lune qui s'en va : glisse de `MOON_EXIT` rayons vers le bas (lente au départ et à l'arrivée), effacée
+  const moonY = -MOON_EXIT * sR * 1.035 * scale * smooth(d, 0.2, 0.78);
+  sky.sunY = sunY;
+  sky.moonY = moonY;
+  sky.sunVis = s > lead ? 1 : 0;
+  sky.moonVis = 1 - smooth(d, 0.36, 0.72);
+  sky.ecl = 1 - smooth(d, 0.3, 0.75);
+  sky.glow = 1 - wane;
+  // Lumière : des phases de la nuit vers le soleil, derrière elle (angle depuis l'œil et direction à l'écran)
+  const gap = (sunY - moonY) / scale / sR;
+  const lz = -2.5 / Math.hypot(gap, 2.5);
+  backDir.set(NIGHT_DIR.x, NIGHT_DIR.y).lerp(gap >= 0 ? UP : DOWN, wane).normalize();
+  phaseLight(sky.light, backDir, THREE.MathUtils.lerp(NIGHT_PHASE, Math.acos(lz), wane));
+  sky.earth = THREE.MathUtils.lerp(0.05, 0.012, coverage((sunY - moonY) / scale, sR));
+  sky.bead = sky.sunVis;
+}
 
 function loadMap(url: string, repeat: boolean, onLoad: (texture: THREE.Texture) => void) {
   // Introuvable : le repli CSS du bouton prend sa place
@@ -152,6 +243,26 @@ function loadMap(url: string, repeat: boolean, onLoad: (texture: THREE.Texture) 
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   return texture;
+}
+
+/**
+ * Posé sur le thème : jour = trajet de la lune au départ, nuit = trajet du soleil au départ (le bout de
+ * chaque trajet est le départ de l'autre : même image).
+ */
+function settle(dark: boolean) {
+  themeRuntime.path = dark ? 'sun' : 'moon';
+  themeRuntime.t = 0;
+}
+
+/**
+ * Ciel du trajet en cours à l'avancée `k` ; l'astre qui tombe part caché au-dessus de l'écran (survol compris),
+ * mesuré depuis la place de repos `restY` : la course ne change pas en route.
+ */
+function sky(out: Sky, k: number, restY: number, size: number, scale: number, t: Tuning) {
+  const drop = Math.max(restY, 0) + 1.3 * size * 0.27 * 1.035;
+  if (themeRuntime.path === 'moon') moonSky(out, k, drop, size, scale, t);
+  else sunSky(out, k, drop, size, scale, t);
+  return out;
 }
 
 export function Astre() {
@@ -171,9 +282,15 @@ export function Astre() {
           uSize: { value: 1 },
           uPixel: { value: 1 },
           uScale: { value: 1 },
+          uSunPos: { value: new THREE.Vector2() },
           uMoon: { value: new THREE.Vector2() },
+          uSunVis: { value: 1 },
           uMoonVis: { value: 0 },
-          uNight: { value: 0 },
+          uLight: { value: new THREE.Vector3(0, 0, 1) },
+          uEarth: { value: 0.05 },
+          uGlow: { value: 0 },
+          uEcl: { value: 0 },
+          uBead: { value: 0 },
           uTime: { value: 0 },
           uSpin: { value: new THREE.Vector2(0.4, 1.9) },
           uHover: { value: 0 },
@@ -201,13 +318,12 @@ export function Astre() {
     rect: { x: 0, y: 0, size: 0 },
     measured: null as HTMLButtonElement | null,
     dirty: true,
-    floating: false,
     observer: null as ResizeObserver | null,
     hover: { x: 0, v: 0 } as Spring,
     press: { x: 0, v: 0 } as Spring,
-    alpha: 1,
     arrive: { phase: 'idle', age: 0, y: 0, v: 0, g: 1, e: 0.25, contact: -1, v0: 0 } as Arrive,
     warm: 0,
+    sky: { total: 1, sunY: 0, moonY: 0, sunVis: 1, moonVis: 0, light: new THREE.Vector3(0, 0, 1), earth: 0.05, glow: 0, ecl: 0, bead: 0 } as Sky,
   });
 
   useEffect(() => {
@@ -222,7 +338,7 @@ export function Astre() {
     material.uniforms.uSunMap.value = sun;
     material.uniforms.uMoonMap.value = moon;
     // Thème déjà choisi (rechargement) : posé, sans éclipse
-    themeRuntime.t = useBizarre.getState().theme === 'dark' ? 1 : 0;
+    settle(useBizarre.getState().theme === 'dark');
     return () => {
       sun.dispose();
       moon.dispose();
@@ -235,10 +351,8 @@ export function Astre() {
     const invalidate = () => {
       r.dirty = true;
     };
-    const media = window.matchMedia(FLOATING);
     r.observer = new ResizeObserver(invalidate);
     window.addEventListener('resize', invalidate);
-    media.addEventListener('change', invalidate);
     void document.fonts?.ready.then(invalidate);
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreTheme: themeRuntime });
     return () => {
@@ -246,7 +360,6 @@ export function Astre() {
       r.observer = null;
       r.measured = null;
       window.removeEventListener('resize', invalidate);
-      media.removeEventListener('change', invalidate);
     };
   }, []);
 
@@ -264,7 +377,6 @@ export function Astre() {
     if (button && r.dirty) {
       const box = button.getBoundingClientRect();
       r.rect = { x: box.left + box.width / 2, y: box.top + box.height / 2, size: Math.min(box.width, box.height) };
-      r.floating = window.matchMedia(FLOATING).matches;
       r.dirty = false;
     }
     const state = useBizarre.getState();
@@ -273,28 +385,24 @@ export function Astre() {
     const still = state.freeze || state.reducedMotion;
 
     const { x, y: restY, size } = r.rect;
-    // Écarté (téléphone, carte du formulaire) : fondu, comme le bouton (bizarre.css)
-    const away = r.floating && themeRuntime.away;
-    r.alpha = still ? (away ? 0 : 1) : THREE.MathUtils.damp(r.alpha, away ? 0 : 1, 12, dt);
 
     // Arrivée : rien avant que l'astre soit dessinable, puis il tombe à sa place
     const drawable = !!button && size > 0 && r.loaded >= 2 && isPartVisible(state.focus, 'typo');
     const a = r.arrive;
-    stepArrive(a, dt, drawable && state.ready, still || away, restY + size * 0.55, size * t.arriveHop, t);
+    stepArrive(a, dt, drawable && state.ready, still, restY + size * 0.55, size * t.arriveHop, t);
     const y = restY + a.y;
 
-    // Bascule : la lune tombe du haut de l'écran devant le soleil, puis la nuit ; en temps réel vers le thème
-    // choisi (gel, mouvement réduit : d'emblée)
-    // Départ caché au-dessus de l'écran (survol compris), mesuré depuis la place de repos : la course ne
-    // change pas en route
-    const moonR = size * 0.27 * 1.035;
-    const path = (k: number) => moonPath(k, Math.max(restY, 0) + 1.3 * moonR, moonR, t);
-    const target = state.theme === 'dark' ? 1 : 0;
-    if (themeRuntime.hold >= 0) themeRuntime.t = Math.min(1, themeRuntime.hold);
-    else if (still) themeRuntime.t = target;
+    // Bascule : en temps réel vers le thème choisi, sur le trajet en cours (lune vers la nuit, soleil vers le
+    // jour ; un clic en route le rejoue à rebours) ; arrivé au bout, l'autre trajet prend le relais (même image)
+    const dark = state.theme === 'dark';
+    const tr = themeRuntime;
+    const target = (tr.path === 'moon') === dark ? 1 : 0;
+    if (tr.hold >= 0) tr.t = Math.min(1, tr.hold);
+    else if (still) settle(dark);
     else {
-      const step = dt / path(themeRuntime.t).total;
-      themeRuntime.t = target > themeRuntime.t ? Math.min(target, themeRuntime.t + step) : Math.max(target, themeRuntime.t - step);
+      const step = dt / sky(r.sky, tr.t, restY, size, 1, t).total;
+      tr.t = target > tr.t ? Math.min(target, tr.t + step) : Math.max(target, tr.t - step);
+      if (tr.t >= 1) settle(tr.path === 'moon');
     }
 
     const visible = drawable && (a.phase === 'fall' || a.phase === 'done');
@@ -302,7 +410,7 @@ export function Astre() {
     // programme et des textures au GPU pendant le fondu du canvas, pas à son apparition : 50 ms sur téléphone)
     const warm = drawable && a.phase === 'wait' && r.warm < 2;
     if (warm) r.warm++;
-    object.visible = warm || (visible && r.alpha > 0.002);
+    object.visible = warm || visible;
     if (!object.visible) return;
     const cy = warm ? restY : y;
 
@@ -318,22 +426,31 @@ export function Astre() {
     const scale = 1 + t.hoverScale * r.hover.x - t.pressScale * r.press.x;
 
     const u = material.uniforms;
-    const moon = path(themeRuntime.t);
-    // Quad : la boîte du bouton, agrandie du survol (l'astre en sort un peu), et la lune qui tombe
+    const view = sky(r.sky, tr.t, restY, size, scale, t);
+    // Quad : la boîte du bouton, agrandie du survol (l'astre en sort un peu), et l'astre qui tombe
     const half = (size / 2) * Math.max(scale, 1) + 2;
     let top = cy - half;
-    if (themeRuntime.t > 0) top = Math.min(top, cy - moon.height - 1.15 * moonR * scale - 2);
-    (u.uQuad.value as THREE.Vector4).set(x - half, top, 2 * half, cy + half - top);
+    const high = Math.max(view.moonVis > 0 ? view.moonY : 0, view.sunVis > 0 ? view.sunY : 0);
+    if (high > 0) top = Math.min(top, cy - high - 1.15 * size * 0.27 * 1.035 * scale - 2);
+    let bottom = cy + half;
+    if (view.moonVis > 0 && view.moonY < 0) bottom = Math.max(bottom, cy - view.moonY + 1.15 * size * 0.27 * 1.035 * scale + 2);
+    (u.uQuad.value as THREE.Vector4).set(x - half, top, 2 * half, bottom - top);
     (u.uCenter.value as THREE.Vector2).set(x, cy);
     u.uSize.value = size;
-    (u.uMoon.value as THREE.Vector2).set(0, moon.height / scale);
-    u.uMoonVis.value = themeRuntime.t > 0 ? 1 : 0;
-    u.uNight.value = moon.night;
+    (u.uSunPos.value as THREE.Vector2).set(0, view.sunY / scale);
+    (u.uMoon.value as THREE.Vector2).set(0, view.moonY / scale);
+    u.uSunVis.value = view.sunVis;
+    u.uMoonVis.value = view.moonVis;
+    (u.uLight.value as THREE.Vector3).copy(view.light);
+    u.uEarth.value = view.earth;
+    u.uGlow.value = view.glow;
+    u.uEcl.value = view.ecl;
+    u.uBead.value = view.bead;
     u.uPixel.value = 1 / dpr;
     u.uScale.value = scale;
     u.uHover.value = r.hover.x;
     u.uOnDark.value = themeRuntime.page;
-    u.uAlpha.value = warm ? 0 : r.alpha;
+    u.uAlpha.value = warm ? 0 : 1;
     if (!still) {
       u.uTime.value += dt;
       (u.uSpin.value as THREE.Vector2).x += dt * ASTRES.sun.coreSpin * t.spin;

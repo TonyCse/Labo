@@ -1,4 +1,4 @@
-import { ASTRE_FLOAT, FLASK_BALL, REF, WORD, type BizarreTuning } from './config';
+import { FLASK_BALL, REF, WORD, type BizarreTuning } from './config';
 import { HALFTONE_MAPS, HALFTONE_PITCH } from './halftone.constants';
 
 // Composition de l'accueil en px d'écran, partagée par le canvas (mot, fiole) ; le CSS
@@ -207,16 +207,11 @@ export function pillLayout(
   const caption = { left: cx - captionHalf, right: cx + captionHalf, top: top - 0.4 * captionFont, bottom: top + lines * 1.4 * captionFont };
   const minY = PORTRAIT.header + half + 4;
   const maxY = height - half - 16;
-  // Interrupteur clair / sombre flottant (téléphone) : en bas à droite
-  const astre = width <= ASTRE_FLOAT.maxWidth ? ASTRE_FLOAT.size / 2 : 0;
-  const astreX = width - ASTRE_FLOAT.right - astre;
-  const astreY = height - ASTRE_FLOAT.bottom - astre;
 
   for (let pass = 0; pass < 6; pass++) {
     for (const pt of slots) {
       pushFromDisc(pt, cx, cy, R + half + gap);
       pushFromSegment(pt, neckFrom, lip, 0.36 * R + half + gap);
-      if (astre > 0) pushFromDisc(pt, astreX, astreY, astre + half + gap);
       // Consigne : la pastille passe au-dessus ou au-dessous, du côté le plus proche
       if (pt.x > caption.left - half - gap && pt.x < caption.right + half + gap && pt.y > caption.top - half - gap && pt.y < caption.bottom + half + gap) {
         const up = caption.top - half - gap;

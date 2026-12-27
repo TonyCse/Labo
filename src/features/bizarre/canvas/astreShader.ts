@@ -1,9 +1,9 @@
 // Astre de l'interrupteur clair / sombre (canvas/Astre.tsx) : soleil et lune sur des spheres calculees
-// (silhouette nette a toute taille), textures des modeles fournis (astres.constants.ts). Le jour, le soleil ;
-// a la bascule, la lune tombe du haut de l'ecran devant lui (position uMoon calculee sur le CPU), eclairee par
-// le soleil qui est derriere elle (croissant tourne vers lui, noire devant lui) ; eclipse : couronne doree,
-// protuberances, anneau de diamant la ou le soleil depasse encore ; puis (uNight 0 -> 1) le soleil s'eteint et
-// la lune s'eclaire par phases, sans ciel autour (le papier). Le retour rejoue tout a rebours. Sortie sRGB
+// (silhouette nette a toute taille), textures des modeles fournis (astres.constants.ts). Positions, visibilites
+// et lumiere de la lune calculees sur le CPU (uSunPos, uMoon, uLight...) : vers la nuit, la lune tombe du haut
+// de l'ecran devant le soleil ; vers le jour, le soleil tombe du haut de l'ecran derriere la lune. Eclipse :
+// couronne doree, protuberances, anneau de diamant la ou le soleil depasse encore ; puis l'un des deux
+// s'efface (le soleil la nuit, la lune le jour). La lune est toujours devant le soleil. Sortie sRGB
 // premultipliee (pas de conversion : comme les autres calques, les melanges se font sur les valeurs sRGB).
 // ASCII uniquement.
 
@@ -12,9 +12,15 @@ uniform vec2 uCenter;
 uniform float uSize;
 uniform float uPixel;
 uniform float uScale;
+uniform vec2 uSunPos;
 uniform vec2 uMoon;
+uniform float uSunVis;
 uniform float uMoonVis;
-uniform float uNight;
+uniform vec3 uLight;
+uniform float uEarth;
+uniform float uGlow;
+uniform float uEcl;
+uniform float uBead;
 uniform float uTime;
 uniform vec2 uSpin;
 uniform float uHover;
@@ -166,44 +172,33 @@ void main() {
   vec2 q = (vPx - uCenter) * vec2(1.0, -1.0) / uScale;
   float S = uSize;
   float halfS = S * 0.5;
-  // Lueurs (eblouissement, couronne, halo de la lune) bornees a la boite du bouton ; la lune qui tombe, non
+  // Lueurs (eblouissement, couronne, halo de la lune) bornees a la boite du bouton ; l'astre qui tombe, non
   float win = 1.0 - smoothstep(0.8, 1.0, length(q) / halfS);
 
   float sR = S * 0.27;
   float mR = sR * 1.035;
+  vec2 sc = uSunPos;
   vec2 mc = uMoon;
-  float D = length(mc);
-  // La couronne parait quand la lune couvre le soleil ; puis la nuit (uNight) l'eteint avec le soleil
+  vec2 dm = sc - mc;
+  float D = length(dm);
+  // La couronne parait quand la lune couvre le soleil (uEcl : sa part, eteinte avec l'astre qui s'efface)
   float cov = 1.0 - smoothstep(0.03 * sR, 0.6 * sR, D);
-  float k = uNight;
-  float sVis = 1.0 - smoothstep(0.2, 0.65, k);
-  float ecl = cov * (1.0 - smoothstep(0.35, 0.83, k));
-  float mGlow = smoothstep(0.35, 1.0, k);
-  // Lumiere de la lune : le soleil, derriere elle (croissant tourne vers lui, noire devant lui), puis les
-  // phases de la nuit (lumiere d'en haut a gauche)
-  vec3 L;
-  if (k < 0.24) {
-    L = normalize(vec3(-mc / sR, -2.5));
-  } else {
-    float ph = mix(3.08, 0.55, smoothstep(0.24, 1.0, k));
-    L = vec3(normalize(vec2(-0.78, 0.62)) * sin(ph), cos(ph));
-  }
-  // Lumiere cendree : la face sombre se lit en tombant, noire pendant l'eclipse
-  float earth = mix(0.05, 0.012, cov * (1.0 - smoothstep(0.35, 0.6, k)));
+  float ecl = cov * uEcl;
 
   vec4 sun = vec4(0.0);
-  if (win > 0.0 && (sVis > 0.0 || ecl > 0.0)) sun = sunBody(q, sR, sVis, ecl, win);
+  float rs = length(q - sc) / sR;
+  if ((uSunVis > 0.0 && rs < 1.1) || (win > 0.0 && (uSunVis > 0.0 || ecl > 0.0))) sun = sunBody(q - sc, sR, uSunVis, ecl, win);
   vec4 moon = vec4(0.0);
   float rm = length(q - mc) / mR;
-  if (uMoonVis > 0.0 && (rm < 1.1 || mGlow * win > 0.0)) moon = moonBody(q - mc, mR, L, mGlow * win, uMoonVis, earth);
+  if (uMoonVis > 0.0 && (rm < 1.1 || uGlow * win > 0.0)) moon = moonBody(q - mc, mR, uLight, uGlow * win, uMoonVis, uEarth);
   vec4 o = over(moon, sun);
 
-  // Anneau de diamant : le dernier eclat du soleil, la ou il depasse encore de la lune (avant la totalite, et
-  // quand la lune, posee, s'enfonce un peu)
+  // Anneau de diamant : le dernier eclat du soleil, la ou il depasse encore de la lune (au bord du soleil le
+  // plus loin d'elle : avant la totalite, et quand l'astre qui tombe s'enfonce un peu)
   float th = D - (mR - sR);
-  float bead = smoothstep(0.0, 0.012 * sR, th) * (1.0 - smoothstep(0.03 * sR, 0.22 * sR, th)) * sVis * win;
+  float bead = smoothstep(0.0, 0.012 * sR, th) * (1.0 - smoothstep(0.03 * sR, 0.22 * sR, th)) * uBead * win;
   if (bead > 0.0) {
-    vec2 P = -mc / max(D, 1e-4) * sR;
+    vec2 P = sc + dm / max(D, 1e-4) * sR;
     vec2 rp = q - P;
     float flare = exp(-dot(rp, rp) / pow(0.16 * sR, 2.0)) * 1.6
                 + exp(-abs(rp.y) / (0.025 * sR)) * exp(-abs(rp.x) / (0.9 * sR)) * 0.9

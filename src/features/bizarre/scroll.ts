@@ -24,7 +24,6 @@ import { popDuration, popRuntime, stepPop } from './balloon/pop';
 import { castleRuntime, stepCastle } from './castle';
 import { BALLOON_WALK, inflatedAt, portalRuntime, portalShape, stepPortal } from './portal';
 import { BURST_STAGE, useBizarre } from './store';
-import { themeRuntime } from './theme';
 import { useBizarreTuning } from './tuning';
 
 // Défilement de /bizarre (sans three). La page défile pour de vrai (barre masquée, toucher natif,
@@ -332,11 +331,6 @@ export function stepScroll(timestamp: number) {
   // Château de cartes : la phrase paraît quand il est presque fini (en montant, comme les légendes) ; sans
   // WebGL, la carte du formulaire paraît d'elle-même (sinon le canvas la pose sur la carte 3D)
   const castle = castleRuntime;
-  // Interrupteur clair / sombre flottant (téléphone, bizarre.css) : écarté tant que la carte du formulaire est là
-  if (castle.form !== themeRuntime.away) {
-    themeRuntime.away = castle.form;
-    document.documentElement.toggleAttribute('data-bz-astre-away', castle.form);
-  }
   const phrase = smoothstep(0.7, 1, castle.build);
   write(dom.castlePhrase, 'opacity', phrase.toFixed(3));
   write(dom.castlePhrase, 'transform', `translate3d(0, ${((1 - phrase) * m.captionRise).toFixed(2)}px, 0)`);
