@@ -2,11 +2,21 @@
 
 import type { MouseEvent } from 'react';
 import { glideToSection, type NavTarget } from '../scroll';
+import { Menu, type NavLink } from './Menu';
+import { ThemeToggle } from './ThemeToggle';
 
 // En-tête : logo (provisoire, en attendant le fichier de la cliente) et navigation en Megrim.
 // Le « A » de Megrim est déjà un Δ sans barre : AGENCE s'écrit tel quel (ΔGENCE à l'écran).
 // Navigation (2026-12-26, demandé) : défilement doux jusqu'au haut du manifeste (WORK), au début du tunnel
-// (AGENCE), aux cartes qui forment CONTACT (CONTACT) ; le focus passe à la partie atteinte.
+// (AGENCE), aux cartes qui forment CONTACT (CONTACT) ; le focus passe à la partie atteinte. À droite de CONTACT :
+// l'interrupteur clair / sombre (`ThemeToggle`). Téléphone (40rem au plus) : la nav laisse la place à un menu
+// burger (`Menu`), à gauche de l'interrupteur, en haut à droite.
+
+const LINKS: NavLink[] = [
+  { target: 'work', href: '#work', label: 'Work', dot: true },
+  { target: 'agence', href: '#agence', label: 'Agence' },
+  { target: 'contact', href: '#contact', label: 'Contact' },
+];
 
 const FOCUS: Record<NavTarget, string> = {
   work: '[data-bz-word="1"]',
@@ -33,17 +43,15 @@ export function Header() {
         </span>
       </a>
       <nav className="bz-nav" aria-label="Navigation principale">
-        <a className="bz-nav__link" href="#work" onClick={(event) => go(event, 'work')}>
-          <span className="bz-nav__dot" aria-hidden="true" />
-          Work
-        </a>
-        <a className="bz-nav__link" href="#agence" aria-label="Agence" onClick={(event) => go(event, 'agence')}>
-          Agence
-        </a>
-        <a className="bz-nav__link" href="#contact" onClick={(event) => go(event, 'contact')}>
-          Contact
-        </a>
+        {LINKS.map((link) => (
+          <a key={link.target} className="bz-nav__link" href={link.href} aria-label={link.target === 'agence' ? link.label : undefined} onClick={(event) => go(event, link.target)}>
+            {link.dot && <span className="bz-nav__dot" aria-hidden="true" />}
+            {link.label}
+          </a>
+        ))}
       </nav>
+      <Menu links={LINKS} onGo={go} />
+      <ThemeToggle />
     </header>
   );
 }

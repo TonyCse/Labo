@@ -12,7 +12,8 @@
     "cards:prepare": "node scripts/prepare-cards.mjs",
     "bizarre:halftone": "node scripts/prepare-halftone.mjs",
     "bizarre:glass": "node scripts/prepare-glass.mjs",
-    "bizarre:starship": "node scripts/prepare-starship.mjs"
+    "bizarre:starship": "node scripts/prepare-starship.mjs",
+    "bizarre:astres": "node scripts/prepare-astres.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist-mono": "5.3.0",

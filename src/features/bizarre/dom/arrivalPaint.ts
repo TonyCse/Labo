@@ -39,11 +39,16 @@ export interface ArrivalSpec {
     paper: string;
     maxDpr: number;
   };
+  /**
+   * Mode sombre (`html[data-bz-dark]`, posé par le script d'amorçage) : papier (fond de `<html>` sous la trame),
+   * points de base, points des amas, encre du mot (`dark` des réglages, comme DotField et `wordTone`).
+   */
+  dark: Pick<BizarreTuning['dark'], 'paper' | 'base' | 'ink' | 'word'>;
 }
 
 /** Réglages de l'affiche (ceux du fond et du mot ; `tuning` : réglages vivants, sinon ceux par défaut). */
-export function arrivalSpec(tuning: Pick<BizarreTuning, 'dots' | 'clusters'>): ArrivalSpec {
-  const { dots, clusters } = tuning;
+export function arrivalSpec(tuning: Pick<BizarreTuning, 'dots' | 'clusters' | 'dark'>): ArrivalSpec {
+  const { dots, clusters, dark } = tuning;
   return {
     ref: { width: REF.width, height: REF.height },
     box: { ...WORD.box },
@@ -72,6 +77,7 @@ export function arrivalSpec(tuning: Pick<BizarreTuning, 'dots' | 'clusters'>): A
       paper: PAGE_BG,
       maxDpr: WORD.maxDpr,
     },
+    dark: { paper: dark.paper, base: dark.base, ink: dark.ink, word: dark.word },
   };
 }
 
@@ -151,6 +157,8 @@ export function paintArrival(spec: ArrivalSpec, root: HTMLElement, withWord: boo
     ];
   }
   const painted = { width, compose, layout, anchors, scale };
+  // Mode sombre : teintes de nuit (le papier est le fond de <html>, sous la trame)
+  const dark = document.documentElement.hasAttribute('data-bz-dark');
 
   const hex = (color: string) => {
     const n = Number.parseInt(color.slice(1), 16);
@@ -163,7 +171,7 @@ export function paintArrival(spec: ArrivalSpec, root: HTMLElement, withWord: boo
 
   // Trame (`backgroundColor` à t = 0) : grille du fond, carte des amas lue comme sa texture (bilinéaire,
   // bords répétés), disques à énergie conservée sous le pixel
-  const dotsKey = [width, height, compose, dpr, JSON.stringify(dots), JSON.stringify(clusters)].join('|');
+  const dotsKey = [width, height, compose, dpr, dark, JSON.stringify(dots), JSON.stringify(clusters)].join('|');
   if (el.bzDots !== dotsKey) {
     el.bzDots = dotsKey;
     const cols = Math.ceil((ref.width - H.offset[0]) / H.pitch) + 2;
@@ -201,8 +209,8 @@ export function paintArrival(spec: ArrivalSpec, root: HTMLElement, withWord: boo
     if (ctx) {
       ctx.setTransform(dotCanvas.width / width, 0, 0, dotCanvas.height / height, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const base = hex(dots.baseColor);
-      const ink = hex(dots.inkColor);
+      const base = hex(dark ? spec.dark.base : dots.baseColor);
+      const ink = hex(dark ? spec.dark.ink : dots.inkColor);
       // Disque antialiasé : sous la taille d'un pixel, agrandi et éclairci (énergie conservée)
       const aa = 1 / dpr;
       const disc = (x: number, y: number, r: number) => {
@@ -256,7 +264,7 @@ export function paintArrival(spec: ArrivalSpec, root: HTMLElement, withWord: boo
   // BIZARRE : la première bande de l'atlas des mots (même corps, étirement, dégradé, résolution)
   const W = spec.word;
   const res0 = Math.min(dpr, W.maxDpr);
-  const wordKey = [width, compose, res0].join('|');
+  const wordKey = [width, compose, res0, dark].join('|');
   if (withWord && el.bzWord !== wordKey) {
     const ctx = wordCanvas.getContext('2d', { willReadFrequently: true });
     if (ctx) {
@@ -284,8 +292,8 @@ export function paintArrival(spec: ArrivalSpec, root: HTMLElement, withWord: boo
       ctx.textBaseline = 'alphabetic';
       const line = pad / stretch + ascent;
       const gradient = ctx.createLinearGradient(0, line - capAscent, 0, line);
-      const a = hex(W.ink);
-      const b = hex(W.paper);
+      const a = hex(dark ? spec.dark.word : W.ink);
+      const b = hex(dark ? spec.dark.paper : W.paper);
       for (const [stop, alpha] of W.fade) {
         const c = [0, 1, 2].map((n) => Math.round(b[n] * (1 - alpha) + a[n] * alpha));
         gradient.addColorStop(stop, `rgb(${c[0]}, ${c[1]}, ${c[2]})`);

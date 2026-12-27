@@ -7,6 +7,7 @@ import { isPartVisible } from '../params';
 import { measureScroll, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
 import { useBizarreTuning } from '../tuning';
+import { backgroundUniforms, WORD_TONE_GLSL } from './backgroundGlsl';
 import { worldPerPixel } from './viewMap';
 import { wordRuntime } from './wordRuntime';
 import { drawWordAtlas, type WordAtlas } from './wordTexture';
@@ -25,13 +26,26 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-// Comme un MeshBasicMaterial texture : texel (sRGB decode par le GPU), puis sortie sRGB
+// Comme un MeshBasicMaterial texture : texel (sRGB decode par le GPU), puis sortie sRGB ; en mode sombre,
+// le degrade refait du papier sombre a l'encre claire (wordTone, en sRGB)
 const WORD_FS = /* glsl */ `
 uniform sampler2D uMap;
 uniform vec4 uUv;
+uniform vec3 uPaper;
+uniform float uThemeDark;
+uniform vec3 uWordInk;
 varying vec2 vUv;
+${WORD_TONE_GLSL}
+vec3 toSrgb(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+vec3 toLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
 void main() {
-  gl_FragColor = texture2D(uMap, uUv.xy + vUv * uUv.zw);
+  vec4 t = texture2D(uMap, uUv.xy + vUv * uUv.zw);
+  if (uThemeDark > 0.0) t.rgb = toLinear(wordTone(toSrgb(t.rgb)));
+  gl_FragColor = t;
   #include <colorspace_fragment>
 }`;
 
@@ -56,7 +70,14 @@ export function BizarreWords() {
         new THREE.ShaderMaterial({
           vertexShader: WORD_VS,
           fragmentShader: WORD_FS,
-          uniforms: { uMap: { value: texture }, uUv: { value: new THREE.Vector4(0, 0, 1, 1) } },
+          uniforms: {
+            uMap: { value: texture },
+            uUv: { value: new THREE.Vector4(0, 0, 1, 1) },
+            // Mode sombre : objets partagés du fond (écrits par DotField)
+            uPaper: backgroundUniforms.uPaper,
+            uThemeDark: backgroundUniforms.uThemeDark,
+            uWordInk: backgroundUniforms.uWordInk,
+          },
           transparent: true,
           depthWrite: false,
           toneMapped: false,

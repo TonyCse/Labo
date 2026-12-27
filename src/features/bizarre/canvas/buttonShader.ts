@@ -8,7 +8,9 @@ import { BACKGROUND_GLSL } from './backgroundGlsl';
 // autour, et dans la pilule le fond vu au travers (refracte par le biseau, une lecture par canal, adouci)
 // : le verre reste transparent sur la trame et la trainee. Bouts arrondis a l'echelle (rayon), plat
 // etire a la longueur du bouton. Survol : reflet du biseau qui suit le pointeur, lueur teintee sous lui,
-// halo ravive de son cote. Anneau de focus clavier, fondu avec l'accroche.
+// halo ravive de son cote. Anneau de focus clavier, fondu avec l'accroche. Mode sombre (uThemeDark) : les
+// reflets de fenetre des bouts, blancs sur le papier blanc (la carte les confond avec la transparence), sont
+// rajoutes (places comme ceux du repli CSS) ; 0 : rien ne change.
 
 export const BUTTON_FS = /* glsl */ `
 ${BACKGROUND_GLSL}
@@ -108,6 +110,18 @@ void main() {
   float glow = uHoverGlow * uHover * exp(-dot(q, q) / (2.0 * 48.0 * 48.0));
   glass = mix(glass, mix(uAccent, vec3(1.0), uGlowWhite), glow * inside);
   glass = mix(glass, vec3(1.0), clamp(spec * inside, 0.0, 1.0));
+
+  // Mode sombre : reflets de fenetre dans les bouts (haut a gauche, bas a droite), eclats au bas
+  if (uThemeDark > 0.0) {
+    float hy = uHalf.y;
+    vec2 wl = (p - vec2(-uHalf.x + 0.57 * hy, -0.4 * hy)) / (vec2(0.57, 0.34) * hy);
+    vec2 wr = (p - vec2(uHalf.x - 0.51 * hy, 0.44 * hy)) / (vec2(0.46, 0.29) * hy);
+    float win = 0.75 * (1.0 - smoothstep(0.0, 0.75, length(wl))) + 0.6 * (1.0 - smoothstep(0.0, 0.75, length(wr)));
+    vec2 sl = p - vec2(-0.76 * uHalf.x, 0.76 * hy);
+    vec2 sr = p - vec2(0.72 * uHalf.x, 0.8 * hy);
+    float spark = 1.0 - smoothstep(0.6, 1.6, min(length(sl), length(sr)) / max(aa, 0.5));
+    glass = mix(glass, vec3(1.0), clamp((win + 0.8 * spark) * inside * uThemeDark, 0.0, 1.0));
+  }
 
   // Anneau de focus clavier
   float ring = smoothstep(uFocusGap - aa, uFocusGap, d) * (1.0 - smoothstep(uFocusGap + uFocusWidth, uFocusGap + uFocusWidth + aa, d));

@@ -46,7 +46,27 @@ export const backgroundUniforms = {
    */
   uHushBox: { value: new THREE.Vector4() },
   uHushK: { value: 0 },
+  /**
+   * Mode sombre (`themeRuntime.dark`, écrit par DotField avec `uPaper` / `uBase` / `uInk`) : part sombre, encre
+   * des mots géants (`wordTone` : leur dégradé, tracé noir sur papier clair, refait du papier sombre à cette
+   * encre). 0 : les mots tels quels (image identique).
+   */
+  uThemeDark: { value: 0 },
+  uWordInk: { value: new THREE.Vector3() },
 };
+
+/**
+ * Teinte d'un mot géant (sRGB) selon le thème : l'atlas est tracé noir sur `PAGE_BG` (part d'encre = 1 - gris /
+ * 0,996) ; en sombre, la même part d'encre `uWordInk` sur le papier `uPaper`. Partagé par les mots (BizarreWords)
+ * et le fond vu au travers de la fiole (avec `uPaper`, `uThemeDark`, `uWordInk` déclarés par l'appelant).
+ */
+export const WORD_TONE_GLSL = /* glsl */ `
+vec3 wordTone(vec3 c) {
+  if (uThemeDark <= 0.0) return c;
+  float s = clamp(1.0 - c.g / 0.996, 0.0, 1.0);
+  return mix(uPaper, uWordInk, s);
+}
+`;
 
 export const FULLSCREEN_VS = /* glsl */ `
 varying vec2 vUv;
@@ -89,6 +109,9 @@ uniform float uTrailInk;
 uniform float uTrailBreakup;
 uniform vec4 uHushBox;
 uniform float uHushK;
+uniform float uThemeDark;
+uniform vec3 uWordInk;
+${WORD_TONE_GLSL}
 
 // Hash sans sinus (Dave Hoskins), stable sur mobile
 float hash12(vec2 p) {

@@ -18,6 +18,7 @@ import { INSIDE_MAX, writeInsideDrops } from '../pillGlass';
 import { pillRuntime } from '../pills';
 import { composeHeight, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
+import { themeRuntime } from '../theme';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
 import { buildFlaskGeometry, MODEL, neckY } from './geometry';
@@ -44,6 +45,7 @@ const rotation = new THREE.Quaternion();
 const axis = new THREE.Vector3();
 const down = new THREE.Vector3();
 const lipPoint = new THREE.Vector3();
+const nightTone = new THREE.Vector3();
 const surfaceUp = new THREE.Vector3();
 const surfacePoint = new THREE.Vector3();
 const fallFrom = { x: 0, y: 0, z: 0, r: 0 };
@@ -213,7 +215,7 @@ export function BizarreFlask() {
   useFrame(({ size }, delta) => {
     const g = group.current;
     if (!g) return;
-    const { flask, flaskGlass: glass, liquid, motion, manifesto, burst, droplets } = useBizarreTuning.getState();
+    const { flask, flaskGlass: glass, liquid, motion, manifesto, burst, droplets, dark: night } = useBizarreTuning.getState();
     const state = useBizarre.getState();
     const width = size.width;
     const height = size.height;
@@ -368,16 +370,20 @@ export function BizarreFlask() {
     u.uEdgeWarp.value = glass.edgeWarp;
     // Qualité basse : dispersion coupée (une lecture du fond au lieu de trois)
     u.uDispersion.value = state.quality === 'low' ? 0 : glass.dispersion;
-    srgb(glass.fogColor, u.uFogColor.value as THREE.Vector3);
-    u.uFog.value = glass.fog;
-    u.uFogLow.value = glass.fogLow;
-    u.uFogSide.value = glass.fogSide;
+    // Mode sombre : buée, anneau et voile du col vers leurs teintes de nuit (le verre accroche la lumière sur
+    // le noir : filets, arcs et reflets inchangés)
+    const k = themeRuntime.dark;
+    const fogK = THREE.MathUtils.lerp(1, night.fog, k);
+    srgb(glass.fogColor, u.uFogColor.value as THREE.Vector3).lerp(srgb(night.fogColor, nightTone), k);
+    u.uFog.value = glass.fog * fogK;
+    u.uFogLow.value = glass.fogLow * fogK;
+    u.uFogSide.value = glass.fogSide * fogK;
     u.uFogBlur.value = glass.fogBlur;
-    srgb(glass.ringColor, u.uRingColor.value as THREE.Vector3);
+    srgb(glass.ringColor, u.uRingColor.value as THREE.Vector3).lerp(srgb(night.ringColor, nightTone), k);
     u.uRing.value = glass.ring;
     u.uArcs.value = glass.arcs;
-    srgb(glass.neckGray, u.uNeckGray.value as THREE.Vector3);
-    u.uNeckFog.value = glass.neckFog;
+    srgb(glass.neckGray, u.uNeckGray.value as THREE.Vector3).lerp(srgb(night.neckGray, nightTone), k);
+    u.uNeckFog.value = glass.neckFog * THREE.MathUtils.lerp(1, night.neckFog, k);
     u.uNeckRefract.value = glass.neckRefract;
     u.uStreaks.value = glass.streaks;
     u.uEdgeLine.value = glass.edgeLine;

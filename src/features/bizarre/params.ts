@@ -1,6 +1,7 @@
-import { COLOR_ORDER, FOCUS_PARTS, PALETTE, type ColorKey, type FocusPart } from './config';
+import { COLOR_ORDER, FOCUS_PARTS, PALETTE, THEME_KEY, type ColorKey, type FocusPart } from './config';
 
-// Paramètres d'URL de la planche de validation : ?focus= ?color= ?overlay=1 ?freeze=1 ?debug.
+// Paramètres d'URL de la planche de validation : ?focus= ?color= ?overlay=1 ?freeze=1 ?debug ; ?theme=dark|light (lu
+// seulement par le script d'amorçage, `theme.ts`).
 // Lus dans `window.location` (pas de useSearchParams avec cacheComponents).
 
 export interface BizarreParams {
@@ -94,6 +95,8 @@ var c=q.get('color');if(order.indexOf(c)<0)c=order[0];
 d.setAttribute('data-bz-color',c);d.style.setProperty('--bz-accent',accents[c]);
 if(q.get('freeze')==='1')d.setAttribute('data-bz-freeze','');
 if(q.get('overlay')==='1')d.setAttribute('data-bz-overlay','');
+var th=q.get('theme');if(th!=='dark'&&th!=='light'){try{th=localStorage.getItem('${THEME_KEY}');}catch(e){th=null;}}
+d.setAttribute('data-bz-theme',th==='dark'?'dark':'light');if(th==='dark')d.setAttribute('data-bz-dark','');
 var n=performance.getEntriesByType('navigation')[0];
 if(n&&(n.type==='reload'||n.type==='back_forward')&&parseFloat(sessionStorage.getItem('${SCROLL_KEY}'))>${DEEP_FROM}){d.setAttribute('data-bz-deep','');setTimeout(function(){d.removeAttribute('data-bz-deep');},5000);}
 }catch(e){}})();`;

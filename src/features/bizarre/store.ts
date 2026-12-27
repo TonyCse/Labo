@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { colorwaySpec, mixSpec, type ColorSpec } from './colors';
 import { COLOR_ORDER, MANIFESTO_WORDS, type ColorKey, type FocusPart, type IngredientId, type QualityTier } from './config';
 import { DEFAULT_PARAMS, paramsToSearch, writeRootDataset, type BizarreParams } from './params';
+import type { Theme } from './theme';
 
 // État de /bizarre (zustand, sans three) : paramètres de la planche, coloris affiché, réglages de
 // l'overlay. Lecture transiente dans useFrame (`useBizarre.getState()`).
@@ -28,6 +29,8 @@ interface BizarreState extends BizarreParams {
   recipe: IngredientId[];
   /** Fiole éclatée (fin de la page) : plus de fiole ni de bouton clavier. */
   burst: boolean;
+  /** Mode clair / sombre (interrupteur de l'en-tête, `theme.ts`). */
+  theme: Theme;
 }
 
 /** Étape de la formule, après le dernier mot du manifeste, puis de la fin (pression, éclatement). */
@@ -47,6 +50,7 @@ export const useBizarre = create<BizarreState>()(() => ({
   word: 0,
   recipe: [],
   burst: false,
+  theme: 'light',
 }));
 
 /**

@@ -42,6 +42,9 @@ export type FocusPart = (typeof FOCUS_PARTS)[number];
 /** Fond de page (maquette : #FEFEFE). */
 export const PAGE_BG = '#FEFEFE';
 
+/** Mode clair / sombre choisi à l'interrupteur de l'en-tête (`theme.ts`), gardé entre les visites. */
+export const THEME_KEY = 'bz-theme';
+
 /**
  * Curseur pendant qu'on tient une pastille de la formule : main fermée (demandé le 2026-12-25) ; faux :
  * les verbes animés « Glisser » puis « Verser » au-dessus de la fiole (code gardé, `bizarre.css`).
@@ -332,6 +335,88 @@ export const BZ_TUNING = {
     /** Anneau de focus clavier : écart au bord et épaisseur (px). */
     focusGap: 5,
     focusWidth: 2,
+  },
+  astre: {
+    /**
+     * Interrupteur clair / sombre (`dom/ThemeToggle.tsx`, `canvas/Astre.tsx`). Arrivée (2026-12-27, demandé : il
+     * ne paraît qu'une fois dessiné, en tombant à sa place) : `arriveDelay` s après `ready` (fondu du canvas), il
+     * tombe d'au-dessus de l'écran (`arriveGravity` px / s², moindre si la chute durait moins de `arriveTime` s :
+     * l'en-tête est tout près du haut) sur un appui mou (pulsation `arriveFloor` rad/s, restitution
+     * `arriveBounce`, moindre si le rebond dépassait `arriveHop` de sa taille).
+     */
+    arriveDelay: 0.5,
+    arriveGravity: 1500,
+    arriveTime: 0.45,
+    arriveFloor: 90,
+    arriveBounce: 0.25,
+    arriveHop: 0.4,
+    /**
+     * Bascule (2026-12-27, demandé : la lune tombe du haut de l'écran devant le soleil, puis au retour le soleil
+     * devant elle). Vers la nuit : `moonLead` s, la lune tombe d'au-dessus de l'écran, puis `night`
+     * s jusqu'à la nuit (couronne, soleil éteint, phases de la lune). Vers le jour : après `sunLead` s, le soleil
+     * tombe devant la lune (elle s'éclaire par le haut à son approche), puis `day` s : elle s'efface derrière lui,
+     * sur place. Chute : `dropGravity` px / s², posé en s'enfonçant au plus de `dropGive`
+     * de son rayon (amortissement critique, pulsation au moins `dropCatch` rad/s). Un clic en route : à rebours.
+     */
+    moonLead: 0.06,
+    sunLead: 0.06,
+    dropGravity: 2600,
+    dropGive: 0.2,
+    dropCatch: 20,
+    night: 1.5,
+    day: 0.8,
+    /** Rotation du soleil (× celle du modèle : cœur et coquille, `ASTRES.sun`). */
+    spin: 0.35,
+    /** Part de la coquille du soleil (bouillonnement), cœur chauffé à blanc. */
+    shell: 0.55,
+    hot: 0.45,
+    /** Éblouissement du soleil (jour), couronne dorée de l'éclipse, lumière de la lune. */
+    glare: 1,
+    corona: 1,
+    moonLight: 1.6,
+    /** Survol : grossissement ; appui : réduction. */
+    hoverScale: 0.07,
+    pressScale: 0.06,
+    /** Netteté des textures (décalage du niveau de mip, négatif : plus net). */
+    lodBias: -0.25,
+  },
+  dark: {
+    /**
+     * Mode sombre (2026-12-27, demandé : look « Encre », papier et encre inversés ; la page passe au noir pendant
+     * l'éclipse de l'interrupteur, `themeRuntime.dark`). Papier, points de base, points des amas, encre des mots
+     * géants (dégradé : `word` en haut, le papier au pied des capitales). Gardés alignés avec `--bz-bg` /
+     * `--bz-ink` de `html[data-bz-dark]` (bizarre.css).
+     */
+    paper: '#0e0e12',
+    base: '#3b3c44',
+    ink: '#ecece8',
+    word: '#ecece8',
+    /** Fiole sur le noir : buée (teinte, forces : × celles de `flaskGlass`), anneau gris, voile du col. */
+    fogColor: '#2c2e36',
+    fog: 0.75,
+    ringColor: '#9ea7ba',
+    neckGray: '#24262d',
+    neckFog: 0.8,
+    /** Sol : l'ombre de contact s'efface, la lueur grandit (× celles de `ground`). */
+    shadow: 0,
+    glow: 1.1,
+    glowWidth: 0.85,
+    glowHeight: 1.5,
+    /**
+     * Liquide d'EURÊKA fluorescent (2026-12-27, demandé) : il rend en lumière de sa couleur (`uNeon` : teinte du
+     * ton moyen, saturée et claire, `neonLight`) ce qu'il absorbe (`fluo`, profondeur `fluoDepth` par px de
+     * maquette d'épaisseur ; cœur blanchi là où il est épais), lisière qui s'allume en rasant (`fluoEdge`), halo
+     * de sa couleur autour (`halo`, rayon `haloRadius` px de maquette), reflets de la pièce sombre (`room` × le
+     * studio ; fenêtres et éclat gardés), brume teintée (`mist`).
+     */
+    neonLight: 0.62,
+    fluo: 1.1,
+    fluoDepth: 0.22,
+    fluoEdge: 0.7,
+    halo: 0.85,
+    haloRadius: 26,
+    room: 0.2,
+    mist: 0.6,
   },
   flask: {
     /**

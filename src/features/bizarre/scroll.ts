@@ -1,5 +1,5 @@
 import { burstReleased, burstRuntime, burstShape, stepBurst } from './burst';
-import { MANIFESTO_WORDS } from './config';
+import { MANIFESTO_WORDS, type BizarreTuning } from './config';
 import { writeStyle as write } from './domWrite';
 import { kickFlask } from './flask/motion';
 import { heroLayout } from './layout';
@@ -107,6 +107,8 @@ let lastKick = Number.NEGATIVE_INFINITY;
 let night = false;
 /** Étape écrite sur le repère (timeline du manifeste). */
 let markStep = -1;
+/** Partie de la page où l'on est (`html[data-bz-section]`, pastille du menu du téléphone). */
+let section: NavTarget | null = null;
 /**
  * Défilement doux en cours (bouton « Explorer le lab », navigation) : départ, arrivée (px), début (ms), durée ;
  * `nav` : trajet de la navigation (en route, l'éclatement et le zoom ne retiennent rien).
@@ -327,6 +329,7 @@ export function stepScroll(timestamp: number) {
   }
   write(dom.tunnelList, 'opacity', list.toFixed(3));
   write(dom.tunnelList, 'visibility', list <= 0 ? 'hidden' : 'visible');
+  writeSection(r.screens, m, portal);
 
   // Château de cartes : la phrase paraît quand il est presque fini (en montant, comme les légendes) ; sans
   // WebGL, la carte du formulaire paraît d'elle-même (sinon le canvas la pose sur la carte 3D)
@@ -341,6 +344,27 @@ export function stepScroll(timestamp: number) {
     write(dom.formCard, 'opacity', String(card));
     write(dom.formCard, 'visibility', card <= 0 ? 'hidden' : 'visible');
     write(dom.formCard, 'pointerEvents', card <= 0 ? 'none' : 'auto');
+  }
+}
+
+/**
+ * Partie où l'on est (2026-12-27, demandé : la pastille du menu du téléphone devant la partie en cours) : WORK
+ * jusqu'à la plongée dans le R (accueil, manifeste, formule, EURÊKA), AGENCE à mi-plongée (tunnel, sortie par le
+ * ballon), CONTACT dès que le ballon est gonflé au maximum (l'aiguille le crève, les cartes forment CONTACT, puis
+ * le château et le formulaire). Écrite seulement quand elle change : `html[data-bz-section]` (CSS) et
+ * `aria-current` sur le lien du menu.
+ */
+function writeSection(screens: number, m: BizarreTuning['manifesto'], portal: BizarreTuning['portal']) {
+  const zoom = Math.max(portal.zoomSpan, 0.05);
+  const tunnel = manifestoScreens(m) + zoom;
+  const next: NavTarget =
+    screens >= tunnel + Math.max(portal.tunnelSpan, 0) + inflatedAt(portal) - 1e-3 ? 'contact' : screens >= tunnel - zoom * 0.5 ? 'agence' : 'work';
+  if (next === section) return;
+  section = next;
+  document.documentElement.setAttribute('data-bz-section', next);
+  for (const link of document.querySelectorAll<HTMLElement>('.bz-menu__link[data-target]')) {
+    if (link.dataset.target === next) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
   }
 }
 
@@ -521,6 +545,8 @@ export function attachScroll() {
     formedAt = Number.NaN;
     night = false;
     document.documentElement.removeAttribute('data-bz-night');
+    section = null;
+    document.documentElement.removeAttribute('data-bz-section');
     dom = null;
   };
 }

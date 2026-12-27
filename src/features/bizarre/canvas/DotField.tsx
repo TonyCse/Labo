@@ -4,13 +4,14 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { FluidSolver } from '@/components/background/fluid';
-import { BZ_QUALITY, PAGE_BG, REF } from '../config';
+import { BZ_QUALITY, PAGE_BG, REF, WORD } from '../config';
 import { HALFTONE_ALPHABET, HALFTONE_MAPS, HALFTONE_OFFSET, HALFTONE_PITCH } from '../halftone.constants';
 import { clusterAnchors, heroLayout } from '../layout';
 import { isPartVisible } from '../params';
 import { portalRuntime } from '../portal';
 import { composeHeight } from '../scroll';
 import { useBizarre } from '../store';
+import { themeRuntime } from '../theme';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms, RADIUS_SCALE } from './backgroundGlsl';
 import { DOT_FS, DOT_VS } from './dotShader';
@@ -21,6 +22,14 @@ import { srgb } from './srgb';
 // Au repos, à t = 0, l'image est celle de la maquette : toutes les animations partent de zéro.
 
 const NO_DYE = new THREE.Color(0, 0, 0);
+const mixB = new THREE.Vector3();
+
+/** Mélange sRGB de deux `#rrggbb` (part `k` du second) ; `k` 0 : le premier exactement. */
+function mixSrgb(from: string, to: string, k: number, out: THREE.Vector3) {
+  srgb(from, out);
+  if (k > 0) out.lerp(srgb(to, mixB), k);
+  return out;
+}
 /** Écart entre deux touches le long du geste (px) : la traînée reste continue. */
 const SPLAT_SPACING = 8;
 
@@ -62,6 +71,7 @@ const CLUSTER_BOXES = HALFTONE_MAPS.map(
 
 export function DotField() {
   const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
   const size = useThree((s) => s.size);
   const quality = useBizarre((s) => s.quality);
 
@@ -144,9 +154,17 @@ export function DotField() {
     u.uPitch.value = dots.pitch;
     (u.uGridOffset.value as THREE.Vector2).set(dots.offsetX, dots.offsetY);
     u.uBaseRadius.value = dots.baseRadius;
-    srgb(PAGE_BG, u.uPaper.value as THREE.Vector3);
-    srgb(dots.baseColor, u.uBase.value as THREE.Vector3);
-    srgb(dots.inkColor, u.uInk.value as THREE.Vector3);
+    // Mode sombre (look « Encre ») : papier, points et encre des mots vers leurs teintes de nuit, au fil de
+    // l'éclipse (`themeRuntime.dark`) ; 0 : celles de la maquette, telles quelles
+    const k = themeRuntime.dark;
+    const night = tuning.dark;
+    mixSrgb(PAGE_BG, night.paper, k, u.uPaper.value as THREE.Vector3);
+    mixSrgb(dots.baseColor, night.base, k, u.uBase.value as THREE.Vector3);
+    mixSrgb(dots.inkColor, night.ink, k, u.uInk.value as THREE.Vector3);
+    mixSrgb(WORD.ink, night.word, k, u.uWordInk.value as THREE.Vector3);
+    u.uThemeDark.value = k;
+    const paper = u.uPaper.value as THREE.Vector3;
+    if (scene.background instanceof THREE.Color) scene.background.setRGB(paper.x, paper.y, paper.z, THREE.SRGBColorSpace);
     u.uShowDots.value = isPartVisible(state.focus, 'fond') ? 1 : 0;
 
     // Amas : centres selon la composition (100svh), taille selon le plus petit rapport à la maquette

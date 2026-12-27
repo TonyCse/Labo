@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { burstRuntime, burstShape } from '../burst';
-import { colorRuntime } from '../colors';
+import { colorRuntime, neonOf } from '../colors';
 import { FINAL_WORD, WORD, type BizarreTuning, type QualityTier } from '../config';
 import { flaskRuntime } from '../flask/flaskRuntime';
 import { fractureSteps, sampleShatter, shatterSteps, type Fracture, type ShardTrack } from '../flask/shards';
@@ -14,6 +14,7 @@ import { isPartVisible } from '../params';
 import { portalRuntime } from '../portal';
 import { measureScroll, scrollRuntime } from '../scroll';
 import { useBizarre } from '../store';
+import { themeRuntime } from '../theme';
 import { useBizarreTuning } from '../tuning';
 import { backgroundUniforms } from './backgroundGlsl';
 import { dropAt, EMIT, H_MAX, LiquidSim, type LiquidTuning } from './burstLiquid';
@@ -37,6 +38,9 @@ import { drawWordMask, type WordMask } from './wordTexture';
 //   réfracté, reflets du studio, flaque qui reflète le mot, ombre colorée) ;
 // - éclats de verre 3D (`flask/shards.ts` : bris de Voronoi de la paroi, corps rigides précalculés),
 //   poses lues dans une texture, ombre projetée au sol.
+// Mode sombre : liquide fluorescent (réglages `dark.fluo*`, `halo*`) : sa lumière (`neonOf`, teinte du ton
+// moyen poussée au bord du sRGB), halo lu dans des copies à niveaux de mip du film, de la flaque et de la
+// passe des gouttes (envoyées et réduites seulement en sombre).
 // Calques montés dès le chargement (cachés) : leurs shaders sont compilés avec le reste de la scène ; la
 // passe des gouttes, hors scène, à la première image.
 
@@ -75,6 +79,17 @@ function frameTexture(width: number, height: number) {
   return texture;
 }
 
+/** Copie à niveaux de mip d'un enregistrement (mêmes données) : halo du liquide fluorescent. */
+function glowTexture(source: THREE.DataTexture) {
+  const { width, height } = source.image;
+  const texture = new THREE.DataTexture(source.image.data, width, height, THREE.RGFormat, THREE.UnsignedByteType);
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function toLinear(c: number) {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
@@ -106,6 +121,10 @@ interface LiquidState {
   film: THREE.DataTexture;
   floor: THREE.DataTexture;
   packed: number;
+  /** Copies à niveaux de mip (halo, sombre) et l'image qu'elles portent. */
+  filmGlow: THREE.DataTexture;
+  floorGlow: THREE.DataTexture;
+  glowPacked: number;
 }
 
 interface ShardState {
@@ -143,15 +162,18 @@ export function BurstScene() {
     placeholderPose.needsUpdate = true;
 
     // Gouttes : épaisseur (px) et couverture additionnées, hauteur de la surface en max, dans une cible
-    // flottante, 1 texel par px CSS
+    // flottante, 1 texel par px CSS ; niveaux de mip réduits seulement en sombre (halo) : lue à 1 texel par
+    // px CSS ou plus grand, la lecture ordinaire reste au niveau 0
     const drops = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       format: THREE.RGBAFormat,
       depthBuffer: false,
       stencilBuffer: false,
-      minFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
     });
+    drops.texture.mipmapsAutoUpdate = false;
     const dropGeometry = new THREE.InstancedBufferGeometry();
     dropGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     dropGeometry.setIndex([0, 1, 2, 0, 2, 3]);
@@ -224,6 +246,12 @@ export function BurstScene() {
         uClock: { value: 0 },
         uMist: { value: new THREE.Vector4() },
         uOpacity: { value: 1 },
+        uNeon: { value: new THREE.Vector3() },
+        uFluo: { value: new THREE.Vector4() },
+        uHalo: { value: new THREE.Vector4() },
+        uFilmGlow: { value: placeholderFrame as THREE.Texture },
+        uFloorGlow: { value: placeholderFrame as THREE.Texture },
+        uGlowLod: { value: new THREE.Vector3(0, 0, -1) },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -241,6 +269,8 @@ export function BurstScene() {
         uWet: { value: new THREE.Vector3() },
         uWetK: { value: 0 },
         uFade: { value: 1 },
+        uNeonS: { value: new THREE.Vector3() },
+        uDark: { value: 0 },
       },
       transparent: true,
       premultipliedAlpha: true,
@@ -286,6 +316,8 @@ export function BurstScene() {
       idle.current = null;
       liquidState.current?.film.dispose();
       liquidState.current?.floor.dispose();
+      liquidState.current?.filmGlow.dispose();
+      liquidState.current?.floorGlow.dispose();
       liquidState.current = null;
       shardState.current?.fracture?.geometry.dispose();
       shardState.current?.pose?.dispose();
@@ -386,6 +418,8 @@ export function BurstScene() {
     if (current && current.key === key) return current;
     current?.film.dispose();
     current?.floor.dispose();
+    current?.filmGlow.dispose();
+    current?.floorGlow.dispose();
     const sim = new LiquidSim({
       cx: flaskRuntime.restX,
       cy: flaskRuntime.restY,
@@ -398,9 +432,10 @@ export function BurstScene() {
     });
     const film = frameTexture(sim.W, sim.H);
     const floor = frameTexture(sim.FW, sim.FH);
-    gl.initTexture(film);
-    gl.initTexture(floor);
-    const next = { key, sim, film, floor, packed: -1 };
+    const filmGlow = glowTexture(film);
+    const floorGlow = glowTexture(floor);
+    for (const texture of [film, floor, filmGlow, floorGlow]) gl.initTexture(texture);
+    const next = { key, sim, film, floor, packed: -1, filmGlow, floorGlow, glowPacked: -1 };
     liquidState.current = next;
     return next;
   }
@@ -501,6 +536,13 @@ export function BurstScene() {
     ls.packed = 0;
     gl.initTexture(film);
     gl.initTexture(floor);
+    if (themeRuntime.dark > 0) {
+      ls.filmGlow.needsUpdate = true;
+      ls.floorGlow.needsUpdate = true;
+      ls.glowPacked = 0;
+      gl.initTexture(ls.filmGlow);
+      gl.initTexture(ls.floorGlow);
+    }
     sampleShatter(ss.track, 0, ss.pose.image.data as Float32Array);
     ss.pose.needsUpdate = true;
     gl.initTexture(ss.pose);
@@ -628,6 +670,28 @@ export function BurstScene() {
     const channels = [c.x, c.y, c.z].map(toLinear);
     sigma.set(...(channels.map((v) => -Math.log(Math.min(0.97, Math.max(0.015, v))) / depth) as [number, number, number]));
     body.set(channels[0], channels[1], channels[2]);
+    // Mode sombre : fluorescent (lumière de sa couleur, halo) ; 0 : rendu du clair tel quel
+    const night = useBizarreTuning.getState().dark;
+    const dk = themeRuntime.dark;
+    const neonHex = neonOf(colorRuntime.mid, night.neonLight);
+    const neon = srgb(neonHex, u.uNeon.value as THREE.Vector3);
+    neon.set(toLinear(neon.x), toLinear(neon.y), toLinear(neon.z));
+    (u.uFluo.value as THREE.Vector4).set(night.fluo, night.fluoDepth, night.fluoEdge, night.room);
+    const haloPx = night.haloRadius * lu;
+    (u.uHalo.value as THREE.Vector4).set(night.halo, haloPx, 0.8, night.mist);
+    const glowing = dk > 0 && night.halo > 0;
+    const lod = u.uGlowLod.value as THREE.Vector3;
+    if (glowing) {
+      if (ls.glowPacked !== ls.packed) {
+        ls.filmGlow.needsUpdate = true;
+        ls.floorGlow.needsUpdate = true;
+        ls.glowPacked = ls.packed;
+      }
+      u.uFilmGlow.value = ls.filmGlow;
+      u.uFloorGlow.value = ls.floorGlow;
+      const level = Math.max(0, Math.round(Math.log2(haloPx / sim.cell)));
+      lod.set(level, level, -1);
+    } else lod.set(0, 0, -1);
 
     // Gouttes en vol (ligaments compris)
     const aA = dropGeometry.getAttribute('aA') as THREE.InstancedBufferAttribute;
@@ -691,6 +755,9 @@ export function BurstScene() {
     aC.needsUpdate = true;
 
     (dropMaterial.uniforms.uView.value as THREE.Vector2).set(width, height);
+    // Halo des gouttes (sombre) : niveaux de mip de la passe, réduits après son rendu
+    drops.texture.mipmapsAutoUpdate = glowing && n > 0;
+    if (glowing && n > 0) lod.z = Math.max(0, Math.round(Math.log2(haloPx)) - 1);
     const previous = gl.getRenderTarget();
     gl.getClearColor(scratch.clear);
     const clearAlpha = gl.getClearAlpha();
@@ -718,7 +785,11 @@ export function BurstScene() {
     su.uPose.value = ss.pose;
     su.uScale.value = flaskRuntime.rest.scale * (1 + b.swell);
     su.uExposure.value = b.blur;
-    srgb(colorRuntime.mid, su.uWet.value as THREE.Vector3);
+    // Gouttes sur les éclats : fluorescentes en sombre
+    const wet = srgb(colorRuntime.mid, su.uWet.value as THREE.Vector3);
+    srgb(neonHex, su.uNeonS.value as THREE.Vector3);
+    if (dk > 0) wet.lerp(su.uNeonS.value as THREE.Vector3, dk);
+    su.uDark.value = dk;
     su.uWetK.value = b.wet;
     su.uFade.value = 1;
     shadow.uniforms.uFloor.value = floorY;

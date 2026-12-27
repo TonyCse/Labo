@@ -11,6 +11,7 @@ import { FlaskGround } from '../flask/FlaskGround';
 import { stepScroll } from '../scroll';
 import { useBizarre } from '../store';
 import { Balloon } from './Balloon';
+import { Astre } from './Astre';
 import { BizarreWords } from './BizarreWords';
 import { BurstScene } from './BurstScene';
 import { Cards } from './Cards';
@@ -52,6 +53,7 @@ export default function BizarreCanvas() {
         <ReadyStage>
           <DotField />
           <GlassButton />
+          <Astre />
           <BizarreWords />
           <FlaskGround />
           {/* Reste de la page : compilé après l'arrivée de l'accueil (même ordre de montage qu'avant) */}

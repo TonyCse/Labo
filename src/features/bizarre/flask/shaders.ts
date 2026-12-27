@@ -88,7 +88,7 @@ vec3 backdrop(vec2 px, float aa, float soft) {
     w /= float(WORD_TAPS);
   }
   if (w.a <= 0.0) return bg;
-  return mix(bg, toSrgb(w.rgb / w.a), w.a);
+  return mix(bg, wordTone(toSrgb(w.rgb / w.a)), w.a);
 }
 `;
 

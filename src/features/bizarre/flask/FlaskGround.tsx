@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { burstRuntime, burstShape } from '../burst';
 import { srgb } from '../canvas/srgb';
 import { colorRuntime } from '../colors';
+import { themeRuntime } from '../theme';
 import { useBizarreTuning } from '../tuning';
 import { flaskRuntime } from './flaskRuntime';
 
@@ -80,7 +81,10 @@ export function FlaskGround() {
   useEffect(() => () => material.dispose(), [material]);
 
   useFrame(({ size }) => {
-    const { ground, burst } = useBizarreTuning.getState();
+    const { ground, burst, dark: night } = useBizarreTuning.getState();
+    // Mode sombre : l'ombre de contact s'efface (invisible sur le noir), la lueur grandit
+    const k = themeRuntime.dark;
+    const mix = (n: number) => THREE.MathUtils.lerp(1, n, k);
     const on = flaskRuntime.present ? burstShape(burstRuntime.t, burst.duration).ground : 0;
     const u = material.uniforms;
     const R = flaskRuntime.radius;
@@ -90,14 +94,16 @@ export function FlaskGround() {
     const lift = R > 0 ? (flaskRuntime.restY - flaskRuntime.y) / R : 0;
     const spread = Math.max(0.5, 1 + ground.shadowLift * 0.5 * lift);
     (u.uView.value as THREE.Vector2).set(size.width, size.height);
-    (u.uQuad.value as THREE.Vector4).set(x - 3 * R, bottom - 0.6 * R, 6 * R, 1.4 * R);
+    // Quad élargi en sombre : sur le noir, la queue de la lueur se verrait à son bord (sur le papier, non)
+    const half = 3 * R * mix(1.5);
+    (u.uQuad.value as THREE.Vector4).set(x - half, bottom - 0.6 * R, 2 * half, 1.4 * R);
     (u.uGlowCenter.value as THREE.Vector2).set(x + ground.glowX * R, bottom + ground.glowY * R);
-    (u.uGlowSize.value as THREE.Vector2).set(ground.glowWidth * R, ground.glowHeight * R);
-    u.uGlow.value = on * ground.glow * Math.max(0, 1 - ground.glowLift * lift);
+    (u.uGlowSize.value as THREE.Vector2).set(ground.glowWidth * mix(night.glowWidth) * R, ground.glowHeight * mix(night.glowHeight) * R);
+    u.uGlow.value = Math.min(1, on * ground.glow * mix(night.glow) * Math.max(0, 1 - ground.glowLift * lift));
     (u.uGlowColor.value as THREE.Vector3).copy(srgb(colorRuntime.mid, toneA)).lerp(srgb(colorRuntime.light, toneB), 0.52);
     (u.uShadowCenter.value as THREE.Vector2).set(x, bottom + 0.06 * R);
     (u.uShadowSize.value as THREE.Vector2).set(ground.shadowWidth * R * spread, ground.shadowHeight * R * spread);
-    u.uShadow.value = on * ground.shadow * Math.max(0, Math.min(1.5, 1 - ground.shadowLift * lift));
+    u.uShadow.value = on * ground.shadow * mix(night.shadow) * Math.max(0, Math.min(1.5, 1 - ground.shadowLift * lift));
     srgb(colorRuntime.dark, u.uShadowColor.value as THREE.Vector3);
   });
 

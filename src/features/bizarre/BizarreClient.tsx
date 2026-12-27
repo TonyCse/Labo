@@ -12,6 +12,7 @@ import { Overlay } from './debug/Overlay';
 import { parseParams } from './params';
 import { attachScroll } from './scroll';
 import { applyParams, displaySpec, useBizarre } from './store';
+import { initialTheme } from './theme';
 import { useBizarreTuning } from './tuning';
 
 // Partie client de /bizarre : lit les paramètres de l'URL, branche le défilement (accueil, manifeste),
@@ -49,7 +50,7 @@ export function BizarreClient() {
   const debug = useBizarre((s) => s.debug);
 
   useEffect(() => {
-    useBizarre.setState({ reducedMotion: prefersReducedMotion(), quality: detectQualityTier() });
+    useBizarre.setState({ reducedMotion: prefersReducedMotion(), quality: detectQualityTier(), theme: initialTheme() });
     applyParams(parseParams(window.location.search), { writeUrl: false });
     // Premier pas du défilement (position restaurée au rechargement) avant le premier coloris
     const detach = attachScroll();
