@@ -96,7 +96,7 @@ d.setAttribute('data-bz-color',c);d.style.setProperty('--bz-accent',accents[c]);
 if(q.get('freeze')==='1')d.setAttribute('data-bz-freeze','');
 if(q.get('overlay')==='1')d.setAttribute('data-bz-overlay','');
 var th=q.get('theme');if(th!=='dark'&&th!=='light'){try{th=localStorage.getItem('${THEME_KEY}');}catch(e){th=null;}}
-d.setAttribute('data-bz-theme',th==='dark'?'dark':'light');
+d.setAttribute('data-bz-theme',th==='dark'?'dark':'light');if(th==='dark')d.setAttribute('data-bz-dark','');
 var n=performance.getEntriesByType('navigation')[0];
 if(n&&(n.type==='reload'||n.type==='back_forward')&&parseFloat(sessionStorage.getItem('${SCROLL_KEY}'))>${DEEP_FROM}){d.setAttribute('data-bz-deep','');setTimeout(function(){d.removeAttribute('data-bz-deep');},5000);}
 }catch(e){}})();`;

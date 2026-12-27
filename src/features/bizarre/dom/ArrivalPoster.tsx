@@ -57,8 +57,12 @@ export function ArrivalPoster() {
         draw();
       });
     window.addEventListener('resize', draw);
+    // Mode sombre basculé pendant qu'elle sert (avant l'arrivée, ou sans WebGL : la trame reste) : retracée
+    const themed = new MutationObserver(draw);
+    themed.observe(document.documentElement, { attributeFilter: ['data-bz-dark'] });
     return () => {
       alive = false;
+      themed.disconnect();
       window.removeEventListener('resize', draw);
     };
   }, []);

@@ -380,6 +380,29 @@ export const BZ_TUNING = {
     /** Netteté des textures (décalage du niveau de mip, négatif : plus net). */
     lodBias: -0.25,
   },
+  dark: {
+    /**
+     * Mode sombre (2026-12-27, demandé : look « Encre », papier et encre inversés ; la page passe au noir pendant
+     * l'éclipse de l'interrupteur, `themeRuntime.dark`). Papier, points de base, points des amas, encre des mots
+     * géants (dégradé : `word` en haut, le papier au pied des capitales). Gardés alignés avec `--bz-bg` /
+     * `--bz-ink` de `html[data-bz-dark]` (bizarre.css).
+     */
+    paper: '#0e0e12',
+    base: '#3b3c44',
+    ink: '#ecece8',
+    word: '#ecece8',
+    /** Fiole sur le noir : buée (teinte, forces : × celles de `flaskGlass`), anneau gris, voile du col. */
+    fogColor: '#2c2e36',
+    fog: 0.75,
+    ringColor: '#9ea7ba',
+    neckGray: '#24262d',
+    neckFog: 0.8,
+    /** Sol : l'ombre de contact s'efface, la lueur grandit (× celles de `ground`). */
+    shadow: 0,
+    glow: 1.1,
+    glowWidth: 0.85,
+    glowHeight: 1.5,
+  },
   flask: {
     /**
      * Pose de la fiole : col incliné dans le plan de l'écran (°, vers la droite) et vers l'objectif (°,

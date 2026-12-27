@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { ASTRES } from '../astres.constants';
 import { isPartVisible } from '../params';
 import { useBizarre } from '../store';
-import { themeRuntime } from '../theme';
+import { themeRuntime, writeDark } from '../theme';
 import { useBizarreTuning } from '../tuning';
 import { ASTRE_FS } from './astreShader';
 import { backgroundUniforms } from './backgroundGlsl';
@@ -18,8 +18,9 @@ import { GLASS_VS } from './glassShader';
 // fois la scène prête et les textures chargées, il tombe d'au-dessus de l'écran à sa place (`stepArrive`). La
 // bascule avance en temps réel vers le thème choisi (`themeRuntime.path` et `t`) : vers la nuit, la lune tombe
 // du haut de l'écran devant le soleil, éclipse, le soleil s'éteint et la lune s'éclaire (`moonSky`) ; vers le
-// jour, le soleil tombe du haut de l'écran devant la lune, qui s'efface derrière lui (`sunSky`). Gel, mouvement réduit : d'emblée. Dessiné par-dessus toute la scène (l'en-tête reste au-dessus
-// du canvas d'un bout à l'autre de la page).
+// jour, le soleil tombe du haut de l'écran devant la lune, qui s'efface derrière lui (`sunSky`) ; la page suit
+// l'éclipse (`writeDark`). Gel, mouvement réduit : d'emblée. Dessiné par-dessus toute la scène (l'en-tête reste
+// au-dessus du canvas d'un bout à l'autre de la page).
 
 interface Spring {
   x: number;
@@ -153,6 +154,8 @@ interface Sky {
   /** Soleil devant la lune (vers le jour), sinon la lune devant lui ; rayon de la lune (× celui du soleil). */
   front: number;
   moonR: number;
+  /** Part sombre de la page (`themeRuntime.dark`) : elle s'assombrit quand la lune couvre le soleil, s'éclaire quand le soleil la couvre. */
+  dark: number;
 }
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -198,6 +201,8 @@ function moonSky(sky: Sky, k: number, drop: number, size: number, scale: number,
   sky.bead = sky.sunVis;
   sky.front = 0;
   sky.moonR = MOON_R;
+  // Page : un peu plus sombre à mesure que la lune couvre le soleil, puis la nuit tombe
+  sky.dark = Math.max(0.35 * smooth(coverage(moonY / scale, sR), 0.5, 1), smooth(n, 0, 0.45));
 }
 
 const lightDir = new THREE.Vector2();
@@ -236,6 +241,8 @@ function sunSky(sky: Sky, k: number, drop: number, size: number, scale: number, 
   lightDir.set(NIGHT_DIR.x, NIGHT_DIR.y).lerp(UP, near).normalize();
   phaseLight(sky.light, lightDir, THREE.MathUtils.lerp(NIGHT_PHASE, Math.acos(lz), near));
   sky.earth = 0.05 * (1 - near);
+  // Page : un peu plus claire à mesure que le soleil couvre la lune, puis le jour revient
+  sky.dark = 1 - Math.max(0.35 * smooth(coverage(sunY / scale, sR), 0.5, 1), smooth(d, 0, 0.45));
 }
 
 function loadMap(url: string, repeat: boolean, onLoad: (texture: THREE.Texture) => void) {
@@ -330,7 +337,7 @@ export function Astre() {
     press: { x: 0, v: 0 } as Spring,
     arrive: { phase: 'idle', age: 0, y: 0, v: 0, g: 1, e: 0.25, contact: -1, v0: 0 } as Arrive,
     warm: 0,
-    sky: { total: 1, sunY: 0, moonY: 0, sunVis: 1, moonVis: 0, light: new THREE.Vector3(0, 0, 1), earth: 0.05, glow: 0, ecl: 0, bead: 0, front: 0, moonR: 1.035 } as Sky,
+    sky: { total: 1, sunY: 0, moonY: 0, sunVis: 1, moonVis: 0, light: new THREE.Vector3(0, 0, 1), earth: 0.05, glow: 0, ecl: 0, bead: 0, front: 0, moonR: 1.035, dark: 0 } as Sky,
   });
 
   useEffect(() => {
@@ -362,7 +369,10 @@ export function Astre() {
     window.addEventListener('resize', invalidate);
     void document.fonts?.ready.then(invalidate);
     if (process.env.NODE_ENV !== 'production') Object.assign(window, { __bizarreTheme: themeRuntime });
+    // La page suit l'éclipse dessinée ici (`writeDark`), plus la minuterie de `setTheme`
+    themeRuntime.live = true;
     return () => {
+      themeRuntime.live = false;
       r.observer?.disconnect();
       r.observer = null;
       r.measured = null;
@@ -411,6 +421,8 @@ export function Astre() {
       tr.t = target > tr.t ? Math.min(target, tr.t + step) : Math.max(target, tr.t - step);
       if (tr.t >= 1) settle(tr.path === 'moon');
     }
+    // Page : part sombre au fil de l'éclipse (astre pas encore mesuré : d'emblée)
+    writeDark(size > 0 ? sky(r.sky, tr.t, restY, size, 1, t).dark : dark ? 1 : 0);
 
     const visible = drawable && (a.phase === 'fall' || a.phase === 'done');
     // Chauffe : dessiné deux images à sa place, transparent, dès que la scène est prête (premier usage du
@@ -458,7 +470,7 @@ export function Astre() {
     u.uPixel.value = 1 / dpr;
     u.uScale.value = scale;
     u.uHover.value = r.hover.x;
-    u.uOnDark.value = themeRuntime.page;
+    u.uOnDark.value = themeRuntime.dark;
     u.uAlpha.value = warm ? 0 : 1;
     if (!still) {
       u.uTime.value += dt;
